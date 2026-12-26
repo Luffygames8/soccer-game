@@ -42,6 +42,10 @@ export function parseSave(text: string): GameState {
   if (version > SCHEMA) throw new NewerSaveError('This save was made by a newer version of the game. Update before opening it.');
   if (version < 1) fail('This save is too old to migrate');
   need(Number.isInteger(version), 'schema');
+  // Newer match rules mean a newer game too: leave the save alone rather than call it damaged.
+  if (Number.isInteger((raw as Obj).rules) && ((raw as Obj).rules as number) > RULES_VERSION) {
+    throw new NewerSaveError('This save was made by a newer version of the game. Update before opening it.');
+  }
   try {
     repair(raw as Obj);
     check(raw as Obj);

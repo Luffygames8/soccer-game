@@ -7,7 +7,7 @@ import {
 import type { Club, GameState, Person, SeasonLine } from './types';
 import { ovr, roleScore } from './ratings';
 
-export const SCHEMA = 6;
+export const SCHEMA = 7;
 
 export function emptyLine(season: number, clubId: string): SeasonLine {
   return {
@@ -54,8 +54,10 @@ export function makePerson(seed: number, spec: PersonSpec, taken: Set<string>): 
   const rng = new Rng(seed, 'person', key);
   const nat = spec.nat ?? rng.weighted(Object.keys(NAMES), (n) => NAT_WEIGHT[n]);
   const pool = NAMES[nat];
-  let first = rng.pick(pool.first), last = rng.pick(pool.last);
-  for (let i = 0; i < 30 && taken.has(`${first} ${last}`); i++) { first = rng.pick(pool.first); last = rng.pick(pool.last); }
+  // Keyed players draw names apart, so a clash with someone else's name changes nothing but the name.
+  const naming = spec.key === undefined ? rng : new Rng(seed, 'name', spec.key);
+  let first = naming.pick(pool.first), last = naming.pick(pool.last);
+  for (let i = 0; i < 30 && taken.has(`${first} ${last}`); i++) { first = naming.pick(pool.first); last = naming.pick(pool.last); }
   // Luck can miss the last free names, so look for one before accepting a repeat.
   if (taken.has(`${first} ${last}`)) {
     const free = pool.first.flatMap((f) => pool.last.map((l) => [f, l])).find(([f, l]) => !taken.has(`${f} ${l}`));
@@ -91,8 +93,8 @@ export function drawPeak(rng: Rng): number {
 }
 
 /** Youth intake: ceiling first, then a gap determined by maturation timing. */
-export function makeProspect(seed: number, id: string, role: Role, years: number, day: number, taken: Set<string>, key = id, nat?: string): Person {
-  const rng = new Rng(seed, 'prospect', key);
+export function makeProspect(seed: number, id: string, role: Role, years: number, day: number, taken: Set<string>, key?: string, nat?: string): Person {
+  const rng = new Rng(seed, 'prospect', key ?? id);
   const ceiling = drawPeak(rng);
   const curve = rng.weighted(['early', 'standard', 'late'] as const, (c) => (c === 'standard' ? 60 : 20));
   const [lo, hi] = curve === 'early' ? [5, 13] : curve === 'standard' ? [10, 22] : [16, 28];

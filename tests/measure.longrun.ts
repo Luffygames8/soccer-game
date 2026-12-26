@@ -29,6 +29,7 @@ test('build comparison', () => {
   let poolSigned = 0, saveKB = 0;
   for (const seed of SEEDS) {
     let s = createCareer(seed);
+    const inPool = new Set(Object.values(s.people).filter((p) => p.squad === 'pool').map((p) => p.id));
     for (let season = 0; season < HORIZON; season++) {
       const start = new Map(Object.values(s.people).filter((p) => p.squad === 'academy').map((p) => [p.id, ovr(p)]));
       for (let i = 0; i < 14; i++) s = playMatch(s);
@@ -68,7 +69,8 @@ test('build comparison', () => {
     emergencies += s.emergencies.length;
     saveKB += JSON.stringify(s).length / 1024;
     // Pool players any club went on to register.
-    poolSigned += s.transfers.filter((x) => x.to && !x.from && s.people[x.personId]?.cost !== undefined).length;
+    // Those present at the start, and every later intake (ids beginning y).
+    poolSigned += new Set(s.transfers.filter((x) => x.to && !x.from && (inPool.has(x.personId) || x.personId.startsWith('y'))).map((x) => x.personId)).size;
     // Graduates of clubs that built coaching, turning professional after it was built, and whether they played.
     for (const x of s.projects ?? []) {
       if (x.kind !== 'coaching') continue;

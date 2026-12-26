@@ -58,10 +58,12 @@ export function advanceTo(s: GameState, day: number): void {
   while (s.day < day) tick(s);
 }
 
+const EMERGENCY_STANDARD = 50;
+
 function emergencyCover(s: GameState, clubId: string, role: Role): Person {
   const id = `p${++s.serial}`;
   const rng = new Rng(s.seed, 'emergency', id);
-  const p = makePerson(s.seed, { id, role, age: rng.int(21, 28), target: 50, ceiling: 52, day: s.day }, takenNames(s));
+  const p = makePerson(s.seed, { id, role, age: rng.int(21, 28), target: EMERGENCY_STANDARD, ceiling: 52, day: s.day }, takenNames(s));
   p.clubId = clubId;
   p.squad = 'senior';
   p.contract = { wage: 500 * 100, until: s.season };
@@ -192,9 +194,10 @@ function coverSquad(s: GameState, clubId: string): void {
     const line = short ?? thin;
     const fits = (p: Person) => ROLE_LINE[p.role] === line;
     const best = (a: Person, b: Person) => ovr(b) - ovr(a) || a.id.localeCompare(b.id);
-    // A stretched club takes the cheapest player who will do, not the best one it is allowed.
-    const stretched = s.rules >= 4 && s.clubs[clubId].cash < projectReserve(s, clubId);
-    const choice = stretched ? (a: Person, b: Person) => wageDemand(s, a) - wageDemand(s, b) || best(a, b) : best;
+    // A stretched computer club takes the cheapest player who is at least emergency standard.
+    const stretched = clubId !== s.userClub && s.rules >= 4 && s.clubs[clubId].cash < projectReserve(s, clubId);
+    const poor = (p: Person) => +(ovr(p) < EMERGENCY_STANDARD);
+    const choice = stretched ? (a: Person, b: Person) => poor(a) - poor(b) || wageDemand(s, a) - wageDemand(s, b) || best(a, b) : best;
     const graduate = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18 && !promoteError(s, p)).sort(best)[0];
     const free = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
       && !s.dossiers[p.id]?.shortlisted && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')).sort(choice)[0];
@@ -271,6 +274,17 @@ export function rollover(s: GameState): void {
   for (const c of s.fixtureClubs) {
     const squad = members(s, c, 'senior').sort((a, b) => ovr(b) - ovr(a));
     const bar = squad.length > 17 ? ovr(squad[17]) - 4 : 0;
+    // A computer club below its reserve renews only enough for a legal squad, the best in each line first.
+    // Judged once, before anyone leaves. The manager's own renewals are never cut this way.
+    const stretched = c !== s.userClub && s.rules >= 4 && s.clubs[c].cash < projectReserve(s, c);
+    const essential = new Set<string>();
+    if (stretched) {
+      const cover = lineCounts(squad.filter((x) => x.contract!.until > s.season));
+      for (const p of squad.filter((x) => x.contract!.until <= s.season)) {
+        const line = ROLE_LINE[p.role];
+        if (cover[line] < COVERAGE[line]) { cover[line]++; essential.add(p.id); }
+      }
+    }
     for (const p of squad.filter((x) => x.contract!.until <= s.season)) {
       // A signed agreement cannot be cancelled by the calendar: cover them until it settles.
       if (s.bids.some((b) => b.status === 'agreed' && b.personId === p.id)) { p.contract!.until = s.season + 1; continue; }
@@ -280,9 +294,7 @@ export function rollover(s: GameState): void {
       const needed = counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]];
       const rise = wage - p.contract!.wage;
       const room = spendable(s, c, rise).wageRoom >= 0;
-      // A club below its reserve keeps only who it must.
-      const stretched = s.rules >= 4 && s.clubs[c].cash < projectReserve(s, c);
-      if (!user && (needed || (ovr(p) >= bar && room && !stretched))) {
+      if (!user && (stretched ? essential.has(p.id) : needed || (ovr(p) >= bar && room))) {
         // A rise waits if an agreed deal needs the money; staying on current terms costs it nothing.
         p.contract = { wage: room && !fundingError(s, c, rise) ? wage : p.contract!.wage, until: s.season + 1 + new Rng(s.seed, 'renew', p.id, s.season).int(0, 2) };
       } else {
@@ -340,7 +352,7 @@ export function rollover(s: GameState): void {
       const rng = new Rng(s.seed, 'intake', id);
       // Goalkeeper pathway first, then rotate through positions.
       const role = i === 0 && !have.some((p) => p.role === 'GK') ? 'GK' : INTAKE_ROLES[(s.season + club + i) % INTAKE_ROLES.length];
-      const p = makeProspect(s.seed, id, role, rng.int(16, 17), s.day, taken);
+      const p = makeProspect(s.seed, id, role, rng.int(16, 17), s.day, taken, id);
       p.clubId = c; p.squad = 'academy'; p.discoveredBy = c;
       s.people[id] = p;
       if (c === s.userClub) intake++;
