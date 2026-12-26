@@ -1,5 +1,6 @@
-import { youthCoaching } from './projects';
-import { FAMILIES, FAMILY_SKILLS, ROLE_WEIGHTS, YEAR, type Role } from './rules';
+import { project, youthCoaching } from './projects';
+import { coached, fillPlaces, hasPlaces, placesOf } from './coaching';
+import { COACHING, FAMILIES, FAMILY_SKILLS, ROLE_WEIGHTS, YEAR, type Role } from './rules';
 import type { GameState, Person } from './types';
 import { Rng, clamp } from './rng';
 import { age, ovr, roleScore } from './ratings';
@@ -72,7 +73,10 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
   const start = intervalStart(s);
   const length = Math.max(1, s.day - start);
   const boosts: Record<string, Record<number, number>> = {};
-  for (const id of Object.keys(s.clubs)) boosts[id] = legacyBoost(id);
+  for (const id of Object.keys(s.clubs)) {
+    boosts[id] = legacyBoost(id);
+    fillPlaces(s, id);
+  }
   // Academy sessions only count from the day a player joined the club.
   const joined = new Map<string, number>();
   for (const t of s.transfers) if (t.to && t.day > start) joined.set(`${t.personId}:${t.to}`, t.day);
@@ -93,7 +97,21 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
       years, role: p.role, curve: p.curve, q, coaching: !club ? 40 : p.squad === 'academy' ? youthCoaching(s, club.id, start) : club.coaching, professionalism: p.traits.professionalism,
       readiness, variation, gap: Math.max(0, p.ceiling - ovr(p)), rounds: 14,
     });
+    // A place bought part way through an interval counts from the next one.
+    const bought = club && p.squad === 'academy' && hasPlaces(s, club.id) ? project(s, club.id, 'coaching')! : null;
+    const place = bought && (bought.day <= start || bought.day <= s.season * YEAR)
+      ? placesOf(s, club!.id).find((x) => x.personId === p.id) : undefined;
+    // The first interval a player is fit to train fixes the place, whether or not there is room to grow.
+    if (place && readiness > 0) place.started = true;
+    const before = ovr(p);
     applyGrowth(p, gain, club && p.squad === 'academy' ? boosts[club.id] : {});
+    if (place) {
+      const extra = Math.min((ovr(p) - before) * COACHING.bonus, COACHING.cap - coached(s, p.id));
+      const trained = ovr(p);
+      // No legacy boosts here: they would carry the extra past its cap.
+      if (extra > 0) applyGrowth(p, extra);
+      place.bonus = Math.min(COACHING.cap, place.bonus + Math.max(0, ovr(p) - trained));
+    }
   }
 }
 

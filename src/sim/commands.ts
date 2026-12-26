@@ -1,4 +1,5 @@
 import { buyProject } from './projects';
+import { fillPlaces, setPlaces } from './coaching';
 import { FORMATIONS, LAST_DAY, YEAR, type Approach, type Family, PROJECTS, type ProjectKind } from './rules';
 import { blocking, expiringContracts, pendingDecisions } from './decisions';
 import type { Delegation, GameState } from './types';
@@ -26,7 +27,8 @@ export type Command =
   | { type: 'decide'; storyId: string; choice: string }
   | { type: 'nominate'; personId: string }
   | { type: 'delegate'; key: keyof Delegation; value: boolean }
-  | { type: 'project'; kind: ProjectKind; region?: string };
+  | { type: 'project'; kind: ProjectKind; region?: string }
+  | { type: 'coach'; personIds: string[] };
 
 export function createCareer(seed: number, userClub?: string): GameState {
   const s = newGame(seed, userClub);
@@ -174,7 +176,13 @@ function run(s: GameState, c: Command): string | null {
       assess(s, p.id, s.userClub, 'Nominated by the manager');
       return null;
     }
-    case 'delegate': s.delegation[c.key] = c.value; if (c.key === 'lineup' && c.value) s.lineup = autoLineup(s, s.userClub); return null;
+    case 'coach': return setPlaces(s, c.personIds);
+    case 'delegate':
+      s.delegation[c.key] = c.value;
+      if (c.key === 'lineup' && c.value) s.lineup = autoLineup(s, s.userClub);
+      // Handing coaching back lets the staff choose afresh; places already in training stay.
+      if (c.key === 'coaching' && c.value) s.coaching = (s.coaching ?? []).filter((x) => x.clubId !== s.userClub || x.season !== s.season || x.started);
+      return null;
   }
 }
 
@@ -189,6 +197,8 @@ export function dispatch(state: GameState, command: Command, rev = state.rev): O
   const next = structuredClone(state);
   const error = run(next, command);
   if (error) return { state, error };
+  // A purchase, promotion or release can open or close a coaching place.
+  fillPlaces(next, next.userClub);
   next.rev++;
   return { state: next, error: null };
 }

@@ -182,6 +182,48 @@ async function run(width, height, recruit) {
   }
   await tab('Home');
 
+  /** Recruit path: buy coaching, take a place over from the staff, and keep it through a reload. */
+  const slots = () => page.locator('.screen .place select');
+  const myPlaces = async () => { const s = await saved(); return (s.coaching ?? []).filter((x) => x.clubId === s.userClub && x.season === s.season); };
+  const staffSwitch = () => page.getByRole('checkbox', { name: 'Staff choose the places' });
+  let coachedId = null;
+  if (recruit) {
+    await tab('Club');
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    await button('Review academy coaching').click();
+    await page.waitForTimeout(520);
+    await button(/^Spend £/).click();
+    await page.getByText('✓ Built').waitFor();
+    await tab('Academy');
+    check(await slots().count() === 2 && (await myPlaces()).length === 2, `${tag}: expected two coaching places`);
+    check(await staffSwitch().isChecked(), `${tag}: coaching not delegated to staff at first`);
+    await layout('coaching-staff');
+    const held = [await slots().nth(0).inputValue(), await slots().nth(1).inputValue()];
+    const fit = await slots().nth(0).locator('option').evaluateAll((els) => els.filter((o) => o.value && !o.textContent.includes('injured')).map((o) => o.value));
+    coachedId = fit.find((id) => !held.includes(id));
+    check(!!coachedId, `${tag}: no third prospect to choose`);
+    await slots().nth(0).selectOption(coachedId);
+    check(!await staffSwitch().isChecked(), `${tag}: choosing did not take over from the staff`);
+    await page.reload();
+    await page.locator('.clubbar').waitFor();
+    await tab('Academy');
+    check(await slots().nth(0).inputValue() === coachedId && !await staffSwitch().isChecked(), `${tag}: chosen place lost on reload`);
+    check((await myPlaces()).some((x) => x.personId === coachedId && !x.started), `${tag}: chosen place not saved as open`);
+    for (const el of [slots().nth(0), slots().nth(1), page.locator('.screen label.check')]) check((await el.boundingBox()).height >= 44, `${tag}: coaching control under 44px`);
+    await layout('coaching-chosen');
+    await page.locator('.screen .place').last().scrollIntoViewIfNeeded();
+    await layout('coaching-places');
+    await page.setViewportSize({ width: 430, height: 932 });
+    await layout('coaching-430');
+    await page.setViewportSize({ width, height });
+    await tab('Home');
+  } else {
+    await tab('Academy');
+    check((await page.locator('.screen').textContent()).includes('Club > Projects'), `${tag}: no pointer to the coaching project`);
+    await layout('coaching-none');
+    await tab('Home');
+  }
+
   let signed = null;
   if (recruit) {
     await tab('Scout');
@@ -275,6 +317,14 @@ async function run(width, height, recruit) {
   await button('Play match').waitFor();
   check((await page.locator('.fixture').textContent()).includes('Round 2 of 14'), `${tag}: reload lost the match`);
   await reloadTwiceUnchanged('after match');
+  if (recruit) {
+    await tab('Academy');
+    const row = page.locator('.screen .row', { hasText: 'Locked · training has begun' });
+    check(await row.count() > 0 && (await myPlaces()).some((x) => x.personId === coachedId && x.started), `${tag}: chosen place not locked after a match`);
+    check(await slots().count() === 2 - await row.count(), `${tag}: a locked place can still be changed`);
+    await layout('coaching-locked');
+    await tab('Home');
+  }
 
   let queued = null;
   for (let round = 2; round <= 14; round++) {
@@ -294,6 +344,23 @@ async function run(width, height, recruit) {
   const award = page.getByRole('button', { name: /Player of the season/ }).first();
   if (await award.count()) { await award.click(); await layout('award'); }
   for (const t of ['Academy', 'Club', 'Scout', 'Squad']) { await tab(t); await layout(t.toLowerCase() + '-s2'); }
+  if (recruit) {
+    await tab('Academy');
+    const past = (await saved()).coaching.find((x) => x.personId === coachedId && x.season === 0);
+    const who = (await saved()).people[coachedId];
+    // The season end may have promoted or released him: look wherever he is now listed.
+    const listed = page.locator('.screen .row:has(.portrait)', { hasText: `${who.first[0]}. ${who.last}` }).first();
+    if (who.clubId !== (await saved()).userClub) await page.getByRole('tab', { name: 'Alumni' }).click();
+    else if (who.squad === 'senior') await tab('Squad');
+    else await page.getByRole('tab', { name: 'Prospects' }).click();
+    if (past && await listed.count()) {
+      await listed.click();
+      await page.getByRole('tab', { name: 'Career' }).click();
+      const text = await page.locator('.screen section', { hasText: 'Individual coaching' }).textContent();
+      check(/Season 1 (under )?\+0\.\d extra overall/.test(text), `${tag}: coaching history reads ${text}`);
+      await layout('coaching-history');
+    } else failures.push(`${tag}: no coached prospect to show history for (${who.squad})`);
+  }
   await playMatch();
   if (recruit) {
     await tab('Squad');

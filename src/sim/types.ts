@@ -156,7 +156,7 @@ export interface SeasonSummary {
   surprise: string; decision: string; next: string;
 }
 
-export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean; offers?: boolean }
+export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean; offers?: boolean; coaching?: boolean }
 
 /** A senior trial signing agreed outside a window. Holds its fee, wage and squad place until it settles. */
 export interface Signing {
@@ -166,6 +166,9 @@ export interface Signing {
 }
 
 export interface Project { clubId: string; kind: ProjectKind; region?: string; season: number; day: number }
+
+/** One academy player's individual coaching for one season. `started` fixes it for that season. */
+export interface CoachingPlace { clubId: string; season: number; personId: string; bonus: number; started: boolean }
 
 export interface GameState {
   schema: number; rules: number; seed: number; rev: number;
@@ -191,5 +194,6 @@ export interface GameState {
   serial: number;
   signings?: Signing[];
   projects?: Project[];
+  coaching?: CoachingPlace[];
   fixtureMode?: 'veteran';
 }

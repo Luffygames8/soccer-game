@@ -2,7 +2,7 @@ import { REGIONS } from './data';
 import type { GameState } from './types';
 import { SCHEMA } from './generate';
 import { isPrice } from './money';
-import { SPONSOR_RANGE, PROJECTS } from './rules';
+import { COACHING, SPONSOR_RANGE, PROJECTS } from './rules';
 import { APPROACH, FORMATIONS, ROLES, ROUND_DAYS, RULES_VERSION, YEAR } from './rules';
 
 export class SaveError extends Error {}
@@ -201,6 +201,24 @@ function check(s: Obj): void {
   need(new Set(built.map((x) => `${x.clubId}:${x.season}`)).size === built.length, 'two projects in a season');
   // Money spent on a project must have something to show for it, or it could be bought again.
   for (const t of s.txns as Obj[]) if (t.kind === 'project') need(built.some((x) => t.key === `project:${x.clubId}:${x.kind}`), 'project payment');
+  const offers = (s.delegation as Obj).coaching;
+  need(offers === undefined || typeof offers === 'boolean', 'delegation coaching');
+  const places = s.coaching === undefined ? [] : rows(s.coaching, 'coaching');
+  // Sums of rounded skill points, so allow for the last decimal.
+  const cap = COACHING.cap + 1e-3;
+  const totals = new Map<string, number>(), taken = new Map<string, number>();
+  for (const x of places) {
+    club(x.clubId, 'coaching'); person(x.personId, 'coaching');
+    need(Number.isInteger(x.season) && (x.season as number) >= 0 && (x.season as number) <= (s.season as number), 'coaching season');
+    need(num(x.bonus) && x.bonus >= 0 && typeof x.started === 'boolean', 'coaching place');
+    need(built.some((b) => b.clubId === x.clubId && b.kind === 'coaching' && (b.season as number) <= (x.season as number)), 'coaching without the project');
+    const who = `${x.personId}:${x.season}`, where = `${x.clubId}:${x.season}`;
+    totals.set(who, (totals.get(who) ?? 0) + (x.bonus as number));
+    taken.set(where, (taken.get(where) ?? 0) + 1);
+  }
+  need(new Set(places.map((x) => `${x.clubId}:${x.season}:${x.personId}`)).size === places.length, 'duplicate coaching place');
+  need([...taken.values()].every((n) => n <= COACHING.places), 'too many coaching places');
+  need([...totals.values()].every((v) => v <= cap), 'coaching over its limit');
   for (const t of rows(s.transfers, 'transfers')) { fields(t, 'transfer', ['day', 'fee']); person(t.personId, 'transfer'); clubOrNull(t.from, 'transfer'); clubOrNull(t.to, 'transfer'); }
   for (const p of rows(s.promises, 'promises')) {
     fields(p, 'promise', ['made'], ['id', 'fixtureId']);

@@ -1,6 +1,6 @@
 # Status
 
-**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 3 · **Rules version** 2 · `main` untouched.
+**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 4 · **Rules version** 3 · `main` untouched.
 
 ## State
 Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. The independent re-review of `5c7d066` found two more medium issues, fixed below; that patch has not yet been re-reviewed.
@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 103 pass (was 37) |
+| Unit and scenario tests | `npm test` | 114 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -75,7 +75,7 @@ Seeds 21–28 (not used before), 25 seasons, `tests/measure.longrun.ts`:
 The 0.6 award adjustment is unchanged and stays provisional. Slightly more shots and fewer goals per shot follow from average keepers being above 65. Emergency and debt counts are small enough to be chance.
 
 ## Club projects
-Optional, from the Club screen: one a season, each once ever. **Regional scouting desk** £500k: trips to, and reports on players from, one region take 6 days instead of 7. **Academy coaching** £750k: +5 coaching for academy players (cap 100, ceilings unchanged), from the next training interval. A confirm step shows cost, effect and what stays in the bank.
+Optional, from the Club screen: one a season, each once ever. **Regional scouting desk** £500k: trips to, and reports on players from, one region take 6 days instead of 7. **Academy coaching** £750k: two individual places a season (below; +5 for every academy player under rules 2). A confirm step shows cost, effect and what stays in the bank.
 
 Money that must stay in the bank: the larger of eight weeks' payroll and overhead and the projected shortfall of the next 52 weeks, across the season end (certain income only: smallest gates, and only the fewest home games next season's rounds can hold). While deals are agreed: their fees, plus the eight weeks, plus the shortfall, also measured to the day they are paid. The board allowance is not reduced; `project` spending is not recurring. Computer clubs use the same check after rollover and build half the time they can afford it. They send no scouts, so they never buy the desk.
 
@@ -92,6 +92,35 @@ Seeds 21–28, 25 seasons, against the rules 2 build above:
 | Emergency signings / roster shortages | 0 / 0 | 5 / 1 |
 
 Emergency signings are back to the corrected baseline's level (5 and 1 at `ac13dc4`). Saving delays coaching but every computer club built it in the end, so it is not yet much of an identity choice. The desk and a manager's own purchases are not covered by these runs.
+
+## Individual coaching (rules 3)
+The coaching project now names two academy players a season (18 or under when it opens). Each gets +10% of the training growth they actually earn, at most +0.5 overall a season across clubs. No instant points, ceiling change or senior benefit. A place locks at the player's first fit training interval, whether or not they grow. Staff pick from what the manager can also see; choosing yourself turns that off, with a reminder each season. Computer clubs build when they can afford it, have two prospects worth it, have recently promoted someone and have the cushion their policy wants. Careers started earlier keep +5 until their next rollover; saves are schema 4.
+
+Seeds 21–28, 25 seasons, computer clubs (`measure`), against the funding-corrected build:
+
+| | Blanket +5 | Two places |
+|---|---|---|
+| Coaching built by 56 computer clubs | 56 | 56 (38 in seasons 0–1, 17 in 2–4, 1 later) |
+| Academy ability gained per player per season | 3.13 | 3.13 |
+| Youth minutes per club per season | 328 | 313 |
+| Senior median ability, year 25 | 69.3 | 69.5 |
+| Emergency signings / shortages / debt club-seasons | 5 / 1 / 1 | 4 / 0 / 0 |
+| Player awards to keepers, of 200 | 37 | 21 |
+
+Paired manager runs (`paired`, 8 seeds × 15 seasons; manager signs prospects, scouts Iberia, agrees one waiting transfer a season, reloads yearly):
+
+| | Save | Desk first | Coaching first |
+|---|---|---|---|
+| Days per trip | 7.0 | 6.0 | 6.1 |
+| Academy trial signings | 73 | 70 | 73 |
+| Players turned professional | 111 | 124 | 116 |
+| Waiting deals agreed / failed for money | 87 / 0 | 84 / 0 | 86 / 0 |
+| Debt seasons / shortages / emergencies | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Mean extra ability per coached player-season | – | 0.29 | 0.29 |
+
+The extra 0.29 (about a tenth of a season's growth) is the measured effect; none reached the cap. Matched-teammate comparisons (senior minutes, graduation) are printed by the run but are confounded by who gets picked and too small to support a claim.
+
+**The desk barely matters.** A manager can only act on match days or when play pauses, so a report arriving a day sooner almost never changes a choice: the same number of trips and no more signings.
 
 ## Funding rules (third review, of `531f912`)
 While a deal waits for a window, anything that adds wages or spends cash (promotion, renewal, signing, scouting, a second deal) is refused if certain income would no longer pay it. A surplus is never counted in advance; a deficit is. Cuts are always allowed, and so is anything needed for 18 seniors and line cover. A deal that will wait must itself survive the wait, which also lowers the largest offer shown. At season end, staff keep a good player on current terms when a rise would take promised money. The project reserve looks 52 weeks ahead, across the season end. The internal audit found seven further faults in the first fix, all closed. Tests: `funding`. Computer clubs deal only inside open windows, so the eight-seed figures are unchanged, with no agreed deal failing for money.
@@ -134,6 +163,6 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Independent review of `ae67b57` (rules 2) and the club projects commit on issue #1.
-2. Design follow-ups, routine decisions rest with the reviewer: make coaching a harder choice; whether the reserve should look past the season end (a purchase refused on day 0 can be allowed the day before).
+1. Independent review of the coaching commit on issue #1.
+2. Design, for the reviewer: give the desk an effect that matters (or a way to act when a report lands); decide whether computer clubs should all end up with coaching.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.

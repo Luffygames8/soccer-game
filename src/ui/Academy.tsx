@@ -1,10 +1,63 @@
-import { FAMILY_NAMES } from '../sim/rules';
+import { COACHING, FAMILY_NAMES } from '../sim/rules';
+import { candidates, coachingDelegated, hasPlaces, placesOf } from '../sim/coaching';
+import { project } from '../sim/projects';
 import { members } from '../sim/squad';
 import { ovr } from '../sim/ratings';
 import { promoteError } from '../sim/market';
-import { Stadium } from './art';
-import { Header, PlayerRow, Stats, Tabs, useGame } from './common';
-import { ability, playerAge } from './view';
+import { Portrait, Stadium } from './art';
+import { Header, PlayerRow, Section, Stats, Tabs, useGame } from './common';
+import { ability, name, playerAge, shortName } from './view';
+
+/** The two named places. The sim does not record who picked each one, only who is choosing now. */
+function Coaching() {
+  const { s, act, go, tab } = useGame();
+  const [, setClubView] = tab('club', 'Legacy');
+  const me = s.userClub;
+  if (!hasPlaces(s, me)) {
+    if (project(s, me, 'coaching')) return <p className="pad">Individual coaching places start next season. Until then the project adds coaching for every academy player.</p>;
+    return <button className="link pad" onClick={() => { setClubView('Projects'); go({ name: 'club' }); }}>Coaching places come with a project in Club &gt; Projects</button>;
+  }
+  const places = placesOf(s, me);
+  const locked = places.filter((x) => x.started);
+  const open = places.filter((x) => !x.started);
+  const staff = coachingDelegated(s);
+  const pool = candidates(s, me).filter((p) => !locked.some((x) => x.personId === p.id));
+  /** Send the open places as they would be after this one change. */
+  const choose = (slot: number, id: string) => {
+    const next = Array.from({ length: COACHING.places - locked.length }, (_, i) => (i === slot ? id : open[i]?.personId ?? ''));
+    act({ type: 'coach', personIds: next.filter(Boolean) });
+  };
+  return (
+    <Section title="Individual coaching">
+      <p className="meta pad">{COACHING.places} places this season: +{COACHING.bonus * 100}% on earned training growth, at most +{COACHING.cap} overall. A place locks once training begins.</p>
+      <label className="check"><input type="checkbox" checked={staff} onChange={(e) => act({ type: 'delegate', key: 'coaching', value: e.target.checked })} />Staff choose the places</label>
+      <p className="meta pad">{staff ? 'Staff are picking. Choosing a player yourself takes over.' : 'You are choosing. Names stay until you change them.'}</p>
+      {locked.map((x) => {
+        const p = s.people[x.personId];
+        const here = p.clubId === me && p.squad === 'academy';
+        return <PlayerRow key={x.personId} person={p} sub={`Locked · ${here ? 'training has begun' : 'no longer in the academy'}`} />;
+      })}
+      {Array.from({ length: COACHING.places - locked.length }, (_, i) => {
+        const held = open[i] && s.people[open[i].personId];
+        const n = locked.length + i + 1;
+        return (
+          <div key={n} className="controls place">
+            {held && <button className="icon-btn" aria-label={`Open ${name(held)}`} onClick={() => go({ name: 'player', id: held.id })}><Portrait person={held} years={playerAge(s, held)} club={s.clubs[me]} /></button>}
+            <label>Place {n} · {held ? `can still change${held.injuredUntil > s.day ? ' · injured' : ''}` : 'empty'}
+              <select value={held?.id ?? ''} onChange={(e) => choose(i, e.target.value)}>
+                <option value="">No one</option>
+                {pool.filter((p) => p.id === held?.id || !open.some((x) => x.personId === p.id)).map((p) => (
+                  <option key={p.id} value={p.id}>{shortName(p)} · {p.role} · {playerAge(s, p)} · OVR {Math.round(ovr(p))}{p.injuredUntil > s.day ? ' · injured' : ''}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        );
+      })}
+      {!pool.length && !locked.length && <p className="empty">No academy player aged {COACHING.maxAge} or under yet.</p>}
+    </Section>
+  );
+}
 
 export function Academy() {
   const { s, go, tab } = useGame();
@@ -21,6 +74,7 @@ export function Academy() {
       <Stats items={[[`${kids.length}/12`, 'Players'], [ready.length, 'Ready'], [alumni.length, 'Alumni away']]} />
       <Tabs value={view} onChange={setView} items={['Prospects', 'Training', 'Alumni']} />
       {view === 'Prospects' && <>
+        <Coaching />
         <div className="row head"><span className="who">Player</span><span className="col">Age</span><span className="col">OVR</span><span className="col wide-col">Pot.</span></div>
         {kids.map((p) => <PlayerRow key={p.id} person={p} sub={p.role} cols={[playerAge(s, p), Math.round(ovr(p)), <span className="range">{ability(s, p).potentialLabel}</span>]} />)}
         {kids[0] && <p className="note">Coach: {ready[0] ? `${ready[0].last} could handle senior minutes.` : `${kids[0].last} leads the group but needs more time.`}</p>}

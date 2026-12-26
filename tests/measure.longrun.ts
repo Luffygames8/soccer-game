@@ -57,7 +57,7 @@ test('build comparison', () => {
     }
     for (const c of s.fixtureClubs) { cash.push(s.clubs[c].cash / 1e8); seniorLevel.push(...members(s, c, 'senior').map(ovr)); }
     emergencies += s.emergencies.length;
-    for (const x of (s as { projects?: { kind: string }[] }).projects ?? []) projects[x.kind] = (projects[x.kind] ?? 0) + 1;
+    for (const x of (s as { projects?: { kind: string; season: number }[] }).projects ?? []) { projects[x.kind] = (projects[x.kind] ?? 0) + 1; projects[`${x.kind}@${x.season < 2 ? '0-1' : x.season < 5 ? '2-4' : x.season < 10 ? '5-9' : '10+'}`] = (projects[`${x.kind}@${x.season < 2 ? '0-1' : x.season < 5 ? '2-4' : x.season < 10 ? '5-9' : '10+'}`] ?? 0) + 1; }
   }
   const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
   const mx = mean(keeper.map((k) => k[0])), my = mean(keeper.map((k) => k[1]));

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { REGIONS } from '../sim/data';
 import { project, projectQuote } from '../sim/projects';
 import { commitments, gbp, payroll, spendable } from '../sim/money';
-import { MONEY, PROJECTS, type ProjectKind } from '../sim/rules';
+import { COACHING, MONEY, PROJECTS, type ProjectKind } from '../sim/rules';
 import { avg } from '../sim/media';
 import { benefit, boostsFor, clubsOf, inducted, legacyScore, tier } from '../sim/legacy';
 import { SKILLS } from '../sim/rules';
@@ -58,10 +58,12 @@ function HallOfFame() {
   );
 }
 
-const EFFECTS: Record<ProjectKind, string> = {
-  desk: 'Scout reports in that region arrive one day sooner, same uncertainty.',
-  coaching: '+5 coaching for academy players, their ceilings unchanged.',
-};
+const PLACES = `${COACHING.places} named academy places a season, each +${COACHING.bonus * 100}% on earned training growth, at most +${COACHING.cap} overall. Ceilings unchanged, no senior benefit.`;
+
+/** Before rules 3 an old career still has the squad-wide boost until its next season. */
+const effect = (kind: ProjectKind, rules: number) => kind === 'desk' ? 'Scout reports in that region arrive one day sooner, same uncertainty.'
+  : rules >= 3 ? `${PLACES} Choose them in Academy. Counts from the next round of training.`
+    : `This season: +${PROJECTS.coaching.boost} coaching for every academy player, from the next round of training. From next season it becomes ${PLACES}`;
 
 function Projects() {
   const { s, act } = useGame();
@@ -89,7 +91,7 @@ function Projects() {
         const label = kind === 'desk' ? `${name}, ${region}` : name;
         return (
           <Section key={kind} title={name}>
-            <p className="pad">{EFFECTS[kind]}{kind === 'coaching' && ' Counts from the next round of training.'}</p>
+            <p className="pad">{effect(kind, s.rules)}</p>
             {built ? (
               <p className="pad"><b>✓ Built</b> · {seasonLabel(built.season)}{built.region ? ` · ${built.region}` : ''}</p>
             ) : confirm === kind ? (

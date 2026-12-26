@@ -1,5 +1,5 @@
-import { buyProject, projectQuote } from './projects';
-import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL_SIZE, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION, AI_BUILD_CHANCE } from './rules';
+import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
+import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL_SIZE, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION } from './rules';
 import type { Fixture, GameState, Person, SeasonLine } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -346,10 +346,15 @@ export function rollover(s: GameState): void {
     }
   }
   startSeason(s);
-  // Computer-run clubs build under the same rules, and sometimes choose to save. They send no scouts,
-  // so a scouting desk would do nothing for them.
+  // Computer-run clubs build under the same money rules, when their youth policy makes it worth it. They
+  // send no scouts, so a scouting desk would do nothing for them. Places are filled after the intake.
   for (const c of s.fixtureClubs) {
-    if (c !== s.userClub && !projectQuote(s, c, 'coaching').error && new Rng(s.seed, 'project', c, s.season).chance(AI_BUILD_CHANCE)) buyProject(s, c, 'coaching');
+    if (c !== s.userClub) aiCoaching(s, c);
+    fillPlaces(s, c);
+  }
+  // A manager who took the choice over has to make it again each season, so say so.
+  if (hasPlaces(s, s.userClub) && !coachingDelegated(s)) {
+    s.inbox.push({ id: `in-coach-${s.season}`, day: s.day, rank: 2, link: 'academy', title: 'Choose your individual coaching places', body: 'You pick them yourself, and nobody is named for this season yet.' });
   }
   s.history[s.history.length - 1].next = `${intake} new academy players have arrived. ${s.clubs[champion].short} are the side to catch.`;
   if (intake) s.inbox.push({ id: `in-intake-${s.season}`, day: s.day, title: `Academy intake: ${intake} new players`, body: 'See the Academy tab.', rank: 2, link: 'academy' });

@@ -1,3 +1,4 @@
+import { coachingDelegated } from '../sim/coaching';
 import { useState } from 'react';
 import { VOTE_SHARES, type Electorate } from '../sim/rules';
 import { parseSave, serialize } from '../sim/save';
@@ -88,7 +89,7 @@ export function AwardPage({ id }: { id: string }) {
 export function Settings() {
   const { s, act, newCareer, loadState, go } = useGame();
   const [error, setError] = useState('');
-  const labels: Record<keyof Delegation, string> = { lineup: 'Team selection', interviews: 'Interviews', contracts: 'Renewals and graduates', training: 'Routine training', squad: 'Emergency squad cover', offers: 'Decline offers for my players' };
+  const labels: Record<keyof Delegation, string> = { lineup: 'Team selection', interviews: 'Interviews', contracts: 'Renewals and graduates', training: 'Routine training', squad: 'Emergency squad cover', offers: 'Decline offers for my players', coaching: 'Individual coaching places' };
   const download = () => {
     const url = URL.createObjectURL(new Blob([serialize(s)], { type: 'application/json' }));
     const link = Object.assign(document.createElement('a'), { href: url, download: `career-season-${s.season + 1}.json` });
@@ -99,8 +100,8 @@ export function Settings() {
     <>
       <Header title="Settings">back</Header>
       <Section title="Delegate to staff">
-        {(Object.keys(labels) as (keyof Delegation)[]).filter((k) => k !== 'training').map((k) => (
-          <label key={k} className="check"><input type="checkbox" checked={!!s.delegation[k]} onChange={(e) => act({ type: 'delegate', key: k, value: e.target.checked })} />{labels[k]}</label>
+        {(Object.keys(labels) as (keyof Delegation)[]).filter((k) => k !== 'training' && (k !== 'coaching' || s.rules >= 3)).map((k) => (
+          <label key={k} className="check"><input type="checkbox" checked={k === 'coaching' ? coachingDelegated(s) : !!s.delegation[k]} onChange={(e) => act({ type: 'delegate', key: k, value: e.target.checked })} />{labels[k]}</label>
         ))}
       </Section>
       <Section title="Save">

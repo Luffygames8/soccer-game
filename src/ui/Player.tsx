@@ -50,8 +50,15 @@ function Career({ person }: { person: Person }) {
   const lines = [...person.seasons].sort((a, b) => b.season - a.season);
   const moves = s.transfers.filter((t) => t.personId === person.id);
   const report = s.dossiers[person.id]?.observations;
+  // Your own club's places only. Anything small reads the same, so no figure hints at room to grow.
+  const coaching = (s.coaching ?? []).filter((x) => x.personId === person.id && x.clubId === s.userClub && x.started).sort((a, b) => b.season - a.season);
   return (
     <>
+      {coaching.length > 0 && (
+        <Section title="Individual coaching">
+          <ul className="timeline">{coaching.map((x) => <li key={x.season}><b>{seasonLabel(x.season)}</b> {x.bonus < 0.1 ? 'under +0.1' : `+${x.bonus.toFixed(1)}`} extra overall{x.season === s.season ? ' so far' : ''}</li>)}</ul>
+        </Section>
+      )}
       <Section title="Season by season (league)">
         <table className="data">
           <thead><tr><th className="left">Season</th><th className="left">Club</th><th>Apps</th><th>Mins</th><th>{person.role === 'GK' ? 'Sv' : 'G'}</th><th>{person.role === 'GK' ? 'CS' : 'A'}</th></tr></thead>

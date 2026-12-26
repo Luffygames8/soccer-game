@@ -68,7 +68,8 @@ test('the desk saves a day in its own region only, and needs one', () => {
 });
 
 test('coaching lifts academy input by five, caps at 100, and waits for the next interval', () => {
-  const s = must(createCareer(1), { type: 'project', kind: 'coaching' }), me = s.userClub;
+  // The second match rules, before coaching became individual.
+  const s = must({ ...createCareer(1), rules: 2 }, { type: 'project', kind: 'coaching' }), me = s.userClub;
   const base = s.clubs[me].coaching;
   expect(youthCoaching(s, me, s.day)).toBe(base + 5);
   s.clubs[me].coaching = 98;
@@ -80,7 +81,7 @@ test('coaching lifts academy input by five, caps at 100, and waits for the next 
 });
 
 test('ceilings are untouched and senior players gain nothing', () => {
-  const plain = createCareer(1), me = plain.userClub;
+  const plain = { ...createCareer(1), rules: 2 }, me = plain.userClub;
   const built = must(plain, { type: 'project', kind: 'coaching' });
   const [a, b] = [playMatch(plain), playMatch(built)];
   for (const p of Object.values(a.people).filter((x) => x.clubId === me)) {

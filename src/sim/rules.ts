@@ -1,6 +1,6 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
-/** 2: goalkeepers influence saves. A career moves up only at a season boundary. */
-export const RULES_VERSION = 2;
+/** 2: goalkeepers influence saves. 3: academy coaching is individual. A career moves up only at a season boundary. */
+export const RULES_VERSION = 3;
 /** Rules 2 keeper effect: half of the old influence on shot volume now acts on each shot on target. */
 export const KEEPER = { average: 65, span: 20, conversion: 0.15, scale: 28 };
 /** The chance a shot of this quality would have against an average keeper, given it is on target. */
@@ -112,5 +112,12 @@ export const PROJECTS = {
   coaching: { name: 'Academy coaching', price: 750_000 * POUND, boost: 5 },
 };
 export type ProjectKind = keyof typeof PROJECTS;
-/** How often a computer-run club that can afford coaching chooses to build it rather than save. */
-export const AI_BUILD_CHANCE = 0.5;
+/**
+ * Individual coaching places (rules 3). `bonus` multiplies earned training growth and `cap` is in overall
+ * points a season. `cushion` is what a computer-run club wants left over, as a share of the price.
+ * Under rules 2 the same project added `PROJECTS.coaching.boost` for every academy player.
+ */
+export const COACHING = {
+  places: 2, bonus: 0.1, cap: 0.5, maxAge: 18, worthwhile: 8,
+  cushion: { academy: 0, trader: 0.5, challenger: 0.5, veteran: 1 },
+};

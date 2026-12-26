@@ -75,5 +75,7 @@ export function tripDays(s: GameState, clubId: string, region: string | null): n
 export function youthCoaching(s: GameState, clubId: string, since: number): number {
   const bought = project(s, clubId, 'coaching');
   const base = s.clubs[clubId].coaching;
+  // From rules 3 the project buys individual places instead (coaching.ts).
+  if (s.rules >= 3) return base;
   return bought && (bought.day <= since || bought.day <= s.season * YEAR) ? Math.min(100, base + PROJECTS.coaching.boost) : base;
 }
