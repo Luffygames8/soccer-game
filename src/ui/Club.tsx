@@ -61,7 +61,7 @@ function HallOfFame() {
 const PLACES = `${COACHING.places} named academy places a season, each +${COACHING.bonus * 100}% on earned training growth, at most +${COACHING.cap} overall. Ceilings unchanged, no senior benefit.`;
 
 /** Before rules 3 an old career still has the squad-wide boost until its next season. */
-const effect = (kind: ProjectKind, rules: number) => kind === 'desk' ? 'Scout reports in that region arrive one day sooner, same uncertainty.'
+const effect = (kind: ProjectKind, rules: number) => kind === 'desk' ? `Scout reports in that region arrive one day sooner, same uncertainty.${rules >= 4 ? ' Twice a season a local contact passes on one name, if anyone there is still unseen.' : ''}`
   : rules >= 3 ? `${PLACES} Choose them in Academy. Counts from the next round of training.`
     : `This season: +${PROJECTS.coaching.boost} coaching for every academy player, from the next round of training. From next season it becomes ${PLACES}`;
 

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { createCareer, fullSeasonEnd, must, playMatch } from './helpers';
+import { createCareer, fullSeasonEnd, must, playMatch, settle } from './helpers';
+import { LOCAL_CONTACT, localTip } from '../src/sim/scout';
 import { NAMES, REGIONS } from '../src/sim/data';
 import { nextFixture } from '../src/sim/season';
 import { NewerSaveError, parseSave, serialize } from '../src/sim/save';
@@ -130,4 +131,45 @@ test('a name already taken changes only the name', () => {
 test('a save with newer match rules is called newer, not damaged', () => {
   const s = createCareer(1);
   expect(() => parseSave(JSON.stringify({ ...s, rules: s.rules + 1 }))).toThrow(NewerSaveError);
+});
+
+const withDesk = (seed = 1) => must(createCareer(seed), { type: 'project', kind: 'desk', region: 'Iberia' });
+const tips = (s: GameState) => Object.values(s.dossiers).filter((d) => d.observations[0]?.scout === LOCAL_CONTACT);
+
+test('a desk hears of one local player at each intake, and nothing is spent or sent', () => {
+  let s = midSeason(withDesk());
+  expect(tips(s)).toHaveLength(1);
+  const [d] = tips(s), p = s.people[d.personId];
+  expect([NAMES[p.nat].region, d.observations.length, p.discoveredBy]).toEqual(['Iberia', 1, s.userClub]);
+  expect(p.poolDeadline! - d.observations[0].day).toBeGreaterThanOrEqual(20);
+  expect(p.poolDeadline! - d.observations[0].day).toBeLessThanOrEqual(45);
+  expect([s.assignments, s.finds ?? [], s.txns.filter((t) => t.kind === 'scouting')]).toEqual([[], [], []]);
+  expect(s.inbox.some((m) => m.title === `Local tip: ${p.first} ${p.last}`)).toBe(true);
+  s = parseSave(serialize(s));
+  localTip(s, 1);
+  expect(tips(s)).toHaveLength(1);
+  expect(tips(finish(s))).toHaveLength(2);
+});
+
+test('the tip is chosen without reading ability, and needs a desk and a lead', () => {
+  const a = midSeason(withDesk());
+  const changed = withDesk();
+  for (const p of Object.values(changed.people)) if (p.squad === 'pool') { p.ceiling = 99; p.skills = p.skills.map(() => 90); }
+  expect(tips(midSeason(changed)).map((d) => d.personId)).toEqual(tips(a).map((d) => d.personId));
+  expect(tips(midSeason(createCareer(1)))).toHaveLength(0);
+  const none = withDesk();
+  for (const p of pool(none, 'Iberia')) p.nat = 'England';
+  localTip(none, 1);
+  expect(tips(none)).toHaveLength(0);
+});
+
+test('a tip does not end the wait for a report, and old-rules careers get none', () => {
+  let s = withDesk();
+  while (s.day < 165) s = playMatch(s);
+  s = must(settle(s), { type: 'scout', scoutId: s.scouts[0].id, personId: pool(s, 'Nordics')[0].id, region: null });
+  const due = s.assignments[0].due;
+  s = must(settle(s), { type: 'advance' });
+  expect([tips(s).length, s.day]).toEqual([1, due]);
+  const old = { ...withDesk(), rules: 3 };
+  expect(tips(midSeason(old))).toHaveLength(0);
 });

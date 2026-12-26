@@ -1,36 +1,48 @@
-// Measured, not asserted: what a scouting desk is worth for the players its searches turn up. Only names
-// first found by a regional search count: the two opening trialists and anyone else are left out. A control
-// that never searches must show nothing. ARM=none,quick npm run longrun -- desk
+// Measured, not asserted: what the desk's local tips are worth. Both arms own the desk in the same world;
+// one has tips switched off. Only names first found by a regional search or a tip count: the two opening
+// trialists are left out, and a control with neither must show nothing.
+// REGION=Iberia SEEDS=101,102 ARM=tips,quick npm run longrun -- desk
 import { expect, test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCareer, dispatch, must, settle } from './helpers';
 import { nextFixture } from '../src/sim/season';
-import { MONEY, YEAR } from '../src/sim/rules';
+import { MONEY, PROJECTS, YEAR } from '../src/sim/rules';
+import { LOCAL_CONTACT } from '../src/sim/scout';
 import { age } from '../src/sim/ratings';
 import type { GameState } from '../src/sim/types';
 
-const SEEDS = (process.env.SEEDS ?? Array.from({ length: 24 }, (_, i) => 21 + i).join()).split(',').map(Number);
+const SEEDS = (process.env.SEEDS ?? Array.from({ length: 12 }, (_, i) => 101 + i).join()).split(',').map(Number);
 const SEASONS = 8;
-const REGION = 'Iberia';
+const REGION = process.env.REGION ?? 'Iberia';
 const WANTED = 65;
 
-function arm(desk: boolean, active: boolean, search: boolean) {
-  const t = { searches: 0, refunds: 0, leads: 0, followUps: 0, reportsInTime: 0, lostToRivalFirst: 0, signings: 0, turnedPro: 0, resultStops: 0, scoutingCost: 0, seasonsWithReport: 0, firstReportDay: 0, openingSignings: 0, openingCost: 0 };
+function arm(tips: boolean, active: boolean, search: boolean) {
+  PROJECTS.desk.tips = tips ? 1 : 0;
+  const t = { searches: 0, refunds: 0, leads: 0, followUps: 0, reportsInTime: 0, lostToRivalFirst: 0, signings: 0, turnedPro: 0, resultStops: 0, scoutingCost: 0, seasonsWithReport: 0, firstReportDay: 0, openingSignings: 0, openingCost: 0, tips: 0, debuts: 0, seasonsWithLead: 0, firstLeadDay: 0, offerStops: 0, tipStops: 0 };
   const found: string[] = [];
   for (const seed of SEEDS) {
     let s: GameState = createCareer(seed);
-    if (desk) s = must(s, { type: 'project', kind: 'desk', region: REGION });
+    s = must(s, { type: 'project', kind: 'desk', region: REGION });
     if (active) s = must(s, { type: 'pauseReports', value: true });
     const out = new Map<string, { personId: string | null; due: number }>();
-    const mine = new Set<string>(), signed = new Set<string>(), seen = new Set<number>();
+    const mine = new Set<string>(), signed = new Set<string>(), seen = new Set<number>(), led = new Map<number, number>();
+    const END = SEASONS * YEAR; // nothing after the eighth season is counted
     // Scored by the day the report lands, not the day the manager next looks.
     const note = () => {
-      for (const f of s.finds ?? []) for (const id of f.personIds) if (!mine.has(id)) { mine.add(id); t.leads++; found.push(`${seed}:${id}`); }
+      const lead = (id: string, day: number) => {
+        if (mine.has(id) || day >= END) return false;
+        mine.add(id); t.leads++; found.push(`${seed}:${id}`);
+        const season = Math.floor(day / YEAR);
+        led.set(season, Math.min(led.get(season) ?? Infinity, day - season * YEAR));
+        return true;
+      };
+      for (const f of s.finds ?? []) for (const id of f.personIds) lead(id, f.day);
+      for (const d of Object.values(s.dossiers)) if (d.observations[0]?.scout === LOCAL_CONTACT && lead(d.personId, d.observations[0].day)) t.tips++;
       for (const [id, { personId, due }] of out) {
         if (s.assignments.some((x) => x.id === id)) continue;
         out.delete(id);
         if (!personId) { t.refunds += +!!s.txns.some((x) => x.key === `scoutrefund:${id}`); continue; }
-        if (!mine.has(personId)) continue;
+        if (!mine.has(personId) || due >= END) continue;
         if (s.transfers.some((x) => x.personId === personId && x.day <= due && x.to !== s.userClub)) { t.lostToRivalFirst++; continue; }
         t.reportsInTime++;
         const season = Math.floor(due / YEAR);
@@ -39,6 +51,7 @@ function arm(desk: boolean, active: boolean, search: boolean) {
     };
     const manage = () => {
       note();
+      if (s.day >= END) return;
       for (const id of Object.keys(s.dossiers).sort()) {
         const p = s.people[id], d = s.dossiers[id];
         if (p.squad !== 'pool' || age(p, s.day) > 18 || d.observations.length < 2 || (d.estimate!.potLow + d.estimate!.potHigh) / 2 < WANTED) continue;
@@ -68,8 +81,11 @@ function arm(desk: boolean, active: boolean, search: boolean) {
           s = settle(s);
           const watching = s.assignments.some((a) => a.personId && a.due <= target.day && a.due > s.day);
           const before = new Set((s.finds ?? []).map((f) => f.id));
+          const tipped = s.inbox.filter((m) => m.id.startsWith('in-tip-')).length;
           s = must(s, { type: active && watching ? 'advance' : 'play' });
+          if (s.inbox.filter((m) => m.id.startsWith('in-tip-')).length > tipped && !s.fixtures.find((f) => f.id === target.id)!.result) t.tipStops++;
           note();
+          if (!s.fixtures.find((f) => f.id === target.id)!.result && s.bids.some((b) => b.status === 'open' && b.seller === s.userClub)) t.offerStops++;
           if (active) {
             if ((s.finds ?? []).some((f) => !before.has(f.id))) t.resultStops++;
             manage();
@@ -90,22 +106,27 @@ function arm(desk: boolean, active: boolean, search: boolean) {
       }
       if (!active) s = must(s, { type: 'pauseReports', value: false });
     }
+    for (const day of led.values()) { t.seasonsWithLead++; t.firstLeadDay += day; }
+    t.debuts += [...signed].filter((id) => s.people[id].seasons.some((l) => l.clubId === s.userClub && l.apps > 0)).length;
     t.turnedPro += s.milestones.filter((m) => m.clubId === s.userClub && m.type === 'professional' && signed.has(m.personId)).length;
   }
-  return { ...t, firstReportDay: Math.round((t.firstReportDay / Math.max(1, t.seasonsWithReport)) * 10) / 10, scoutingCost: (t.scoutingCost - t.refunds * MONEY.assignment) / 100, openingCost: t.openingCost / 100, found };
+  PROJECTS.desk.tips = 1;
+  const costPerSigning = t.signings ? Math.round((t.scoutingCost - t.refunds * MONEY.assignment) / 100 / t.signings) : null;
+  return { ...t, costPerSigning, firstLeadDay: Math.round((t.firstLeadDay / Math.max(1, t.seasonsWithLead)) * 10) / 10, firstReportDay: Math.round((t.firstReportDay / Math.max(1, t.seasonsWithReport)) * 10) / 10, scoutingCost: (t.scoutingCost - t.refunds * MONEY.assignment) / 100, openingCost: t.openingCost / 100, found };
 }
 
-test('what a scouting desk is worth', { timeout: 1_800_000 }, () => {
-  // ARM=desk,active runs one arm, so they can run side by side. ARM=control,quick never searches.
+test('what local tips are worth', { timeout: 1_800_000 }, () => {
+  // ARM=tips,active runs one arm, so they can run side by side. ARM=control,quick never searches, tips off.
   const wanted = process.env.ARM;
   const arms: Record<string, ReturnType<typeof arm>> = {};
-  for (const [name, desk, search] of [['control', false, false], ['none', false, true], ['desk', true, true]] as const) {
+  for (const [name, tips, search] of [['control', false, false], ['plain', false, true], ['tips', true, true]] as const) {
     for (const mode of ['quick', 'active']) {
-      if (!wanted || wanted === `${name},${mode}`) arms[`${name} ${mode}`] = arm(desk, mode === 'active', search);
+      if (!wanted || wanted === `${name},${mode}`) arms[`${name} ${mode}`] = arm(tips, mode === 'active', search);
     }
   }
-  for (const [name, x] of Object.entries(arms)) if (name.startsWith('control')) expect([x.leads, x.reportsInTime, x.signings, x.turnedPro]).toEqual([0, 0, 0, 0]);
+  for (const x of Object.values(arms)) expect(x.seasonsWithLead).toBeLessThanOrEqual(SEEDS.length * SEASONS);
+  for (const [name, x] of Object.entries(arms)) if (name.startsWith('control')) expect([x.leads, x.reportsInTime, x.signings, x.turnedPro, x.debuts]).toEqual([0, 0, 0, 0, 0]);
   mkdirSync('test-output', { recursive: true });
-  writeFileSync(`test-output/desk${wanted ? `-${wanted.replace(',', '-')}` : ''}.json`, JSON.stringify({ seeds: SEEDS, seasons: SEASONS, arms }));
+  writeFileSync(`test-output/desk-${REGION.replace(' ', '')}-${(wanted ?? 'all').replace(',', '-')}.json`, JSON.stringify({ seeds: SEEDS, region: REGION, seasons: SEASONS, arms }));
   console.log(JSON.stringify(Object.fromEntries(Object.entries(arms).map(([k, { found, ...x }]) => [k, x]))));
 });

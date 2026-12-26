@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NAMES, REGIONS } from '../sim/data';
-import { assignmentError, followUpError } from '../sim/scout';
+import { assignmentError, followUpError, LOCAL_CONTACT } from '../sim/scout';
 import { gbp } from '../sim/money';
 import { MONEY } from '../sim/rules';
 import { deskCovers, tripDays } from '../sim/projects';
@@ -77,7 +77,8 @@ export function Scout() {
       <div className="row head"><span className="who">Player</span><span className="col">Est.</span><span className="col wide-col">Pot.</span><span className="col">Seen</span></div>
       {known.map(({ d, p }) => {
         const a = ability(s, p);
-        return <PlayerRow key={p.id} person={p} sub={`${playerAge(s, p)} · ${p.role} · ${p.clubId ? s.clubs[p.clubId].short : p.cost !== undefined ? `trial ${gbp(p.cost)}` : 'free'}`}
+        const tipped = p.squad === 'pool' && d.observations.length === 1 && d.observations[0].scout === LOCAL_CONTACT;
+        return <PlayerRow key={p.id} person={p} sub={`${tipped ? 'Local tip · ' : ''}${playerAge(s, p)} · ${p.role} · ${p.clubId ? s.clubs[p.clubId].short : p.cost !== undefined ? `trial ${gbp(p.cost)}` : 'free'}`}
           cols={[a.currentLabel, <span className="range">{a.potentialLabel}</span>, `${Math.round(d.knowledge * 100)}%`]} />;
       })}
       {league.map((p) => <PlayerRow key={p.id} person={p} sub={`${playerAge(s, p)} · ${p.role} · ${s.clubs[p.clubId!].short}`} cols={['—', '—', 'none']} />)}

@@ -48,14 +48,16 @@ export function createCareer(seed: number, userClub?: string): GameState {
  */
 function proceed(s: GameState, day: number, stopOnMail: boolean): boolean {
   const known = new Set(pendingDecisions(s).map((d) => d.id));
-  const mail = s.inbox.length;
+  // A local tip is news, not an interruption: it never stops the wait for a report.
+  const news = () => s.inbox.filter((m) => !m.id.startsWith('in-tip-')).length;
+  const mail = news();
   const found = new Set((s.finds ?? []).map((f) => f.id));
   while (s.day < day) {
     if (pendingDecisions(s).some((d) => d.deadline <= s.day)) return false;
     tick(s);
     if (s.pauseReports && (s.finds ?? []).some((f) => !found.has(f.id))) return true;
     if (pendingDecisions(s).some((d) => !known.has(d.id))) return false;
-    if (stopOnMail && s.inbox.length > mail) return false;
+    if (stopOnMail && news() > mail) return false;
   }
   return false;
 }

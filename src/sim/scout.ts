@@ -1,4 +1,5 @@
-import { deskCovers, tripDays } from './projects';
+import { deskCovers, project, tripDays } from './projects';
+import { PROJECTS } from './rules';
 import { FAMILY_SKILLS, MONEY, ROLE_WEIGHTS, FAMILIES, SKILLS, YEAR } from './rules';
 import { NAMES, REGIONS } from './data';
 import type { Assignment, Dossier, GameState, Observation, Person } from './types';
@@ -84,7 +85,7 @@ export function openingTrialists(s: GameState): Person[] {
 }
 
 /** A newly discovered player: basic file, no match evidence. */
-export function discover(s: GameState, personId: string, scoutId = s.scouts[0].id): void {
+export function discover(s: GameState, personId: string, scoutId = s.scouts[0].id, by?: string): void {
   if (s.dossiers[personId]) return;
   const d = dossier(s, personId);
   const scout = s.scouts.find((x) => x.id === scoutId)!;
@@ -92,7 +93,7 @@ export function discover(s: GameState, personId: string, scoutId = s.scouts[0].i
   publish(s, d, scout.id, scout.judgment, key);
   const e = d.estimate!;
   d.observations.push({
-    day: s.day, scout: scout.name, source: key, opponent: '-', minutes: 0, quality: 0,
+    day: s.day, scout: by ?? scout.name, source: key, opponent: '-', minutes: 0, quality: 0,
     note: 'First file opened from registration details and a short look. No match evidence.',
     knowledge: d.knowledge, current: [e.low, e.high], potential: [e.potLow, e.potHigh], currentMid: e.current,
   });
@@ -107,6 +108,25 @@ export function discover(s: GameState, personId: string, scoutId = s.scouts[0].i
 export const regionLeads = (s: GameState, region: string): Person[] =>
   Object.values(s.people).filter((p) => p.squad === 'pool' && !s.dossiers[p.id] && NAMES[p.nat].region === region);
 const PER_SEARCH = 2;
+
+export const LOCAL_CONTACT = 'Local contact';
+
+/**
+ * The desk's local network: at each intake, one unseen name from its region, chosen by seed with nothing
+ * about ability read. A basic file only. No scout travels, nothing is spent and rivals can still sign them.
+ */
+export function localTip(s: GameState, intake: 0 | 1): void {
+  if (s.rules < 4 || !PROJECTS.desk.tips) return;
+  const desk = project(s, s.userClub, 'desk');
+  const key = `tip:${s.userClub}:${s.season}:${intake}`;
+  if (!desk || s.done[key]) return;
+  const leads = regionLeads(s, desk.region!).sort((a, b) => a.id.localeCompare(b.id));
+  if (!leads.length) return;
+  s.done[key] = true;
+  const p = new Rng(s.seed, 'tip', s.season, intake, desk.region!).pick(leads);
+  discover(s, p.id, s.scouts[0].id, LOCAL_CONTACT);
+  s.inbox.push({ id: `in-tip-${s.season}-${intake}`, day: s.day, rank: 2, link: `player:${p.id}`, title: `Local tip: ${fullName(p)}`, body: `A contact in ${desk.region} passed on the name. Basic details only, and other clubs can sign them.` });
+}
 
 export function assignmentError(s: GameState, scoutId: string, personId: string | null, region: string | null): string | null {
   if (!s.scouts.some((x) => x.id === scoutId)) return 'Unknown scout';

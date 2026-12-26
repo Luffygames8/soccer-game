@@ -7,7 +7,7 @@ import { autoLineup, lineupProblems, members } from './squad';
 import { simulate } from './match';
 import { makeFixtures, table } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
-import { completeAssignments, decayKnowledge } from './scout';
+import { completeAssignments, decayKnowledge, localTip } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
 import { agreedDeal, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand } from './market';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
@@ -44,7 +44,10 @@ export function tick(s: GameState): void {
   completeQueued(s);
   if (d === 8 || d === 172) approachUser(s);
   if (d === 14 || d === 180) aiWindow(s);
-  if (d === POOL.midSeasonDay && s.rules >= 4) fillPool(s, 1, takenNames(s));
+  if (d === POOL.midSeasonDay && s.rules >= 4) {
+    fillPool(s, 1, takenNames(s));
+    localTip(s, 1);
+  }
   if (d === 168 && !s.delegation.contracts) {
     const expiring = members(s, s.userClub, 'senior').filter((p) => p.contract!.until <= s.season);
     if (expiring.length) s.inbox.push({ id: `in-contracts-${s.season}`, day: s.day, rank: 1, link: 'squad', title: `${expiring.length} contracts expire this season`, body: `Renew or lose them: ${expiring.map((p) => p.last).join(', ')}.` });
@@ -367,6 +370,8 @@ export function rollover(s: GameState): void {
     }
   }
   startSeason(s);
+  // After squad cover, so a tipped player is not signed before the name reaches the desk.
+  localTip(s, 0);
   // A search returning at the very end stays open to follow up while a name is still available.
   if (s.finds) s.finds = s.finds.filter((f) => f.personIds.some((id) => s.people[id].squad === 'pool'));
   // Computer-run clubs build under the same money rules, when their youth policy makes it worth it. They
