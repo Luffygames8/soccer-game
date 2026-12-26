@@ -1,0 +1,308 @@
+import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, WINDOWS, type Role } from './rules';
+import type { Bid, GameState, Person } from './types';
+import { Rng, clamp } from './rng';
+import { age, fullName, ovr } from './ratings';
+import { members } from './squad';
+import { gbp, post, spend, spendable, dayOfSeason } from './money';
+import { wageFor, lineCounts } from './generate';
+import { marketFactor } from './media';
+import { addMilestone } from './milestones';
+
+export const windowOpen = (s: GameState): boolean => WINDOWS.some(([a, b]) => dayOfSeason(s) >= a && dayOfSeason(s) <= b);
+
+const ageFactor = (years: number) => (years <= 21 ? 1.1 : years <= 27 ? 1 : years <= 31 ? 0.75 : 0.45);
+
+/** The level a club believes a player is at. The hidden ceiling is never read here. */
+export function perceived(s: GameState, clubId: string, p: Person): number {
+  return ovr(p) + (p.clubId === clubId ? 0 : new Rng(s.seed, 'view', clubId, p.id, s.season).uniform(-3, 3));
+}
+
+const anchor = (r: number) => 1_200_000 * 100 * 1.115 ** (r - 64);
+
+export function valuation(s: GameState, buyer: string, p: Person): { value: number; estimate: number; appeal: number; market: number; standing: number } {
+  const r = perceived(s, buyer, p);
+  const years = age(p, s.day);
+  const same = members(s, buyer, 'senior').filter((x) => x.role === p.role && x.id !== p.id).map(ovr);
+  const best = same.length ? Math.max(...same) : 0;
+  const need = r - best >= 3 ? 1.15 : r - best <= -5 ? 0.85 : 1;
+  // Upside comes from age and visible minutes, not from any hidden peak.
+  const upside = years <= 21 ? 1.2 : years <= 24 ? 1.1 : 1;
+  const m = marketFactor(s, buyer, p);
+  return { value: Math.round((anchor(r) * ageFactor(years) * upside * need * m.market) / 100_000) * 100_000, estimate: Math.round(r), ...m };
+}
+
+export function sellerFloor(s: GameState, p: Person): number {
+  if (!p.clubId || !p.contract) return 0;
+  const left = p.contract.until - s.season;
+  const contract = left < 1 ? 0.7 : left <= 2 ? 1 : 1.15;
+  const counts = lineCounts(members(s, p.clubId, 'senior'));
+  const cover = counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]] ? 1.6 : 1;
+  const plea = s.done[`plea:${p.id}:${s.season}`] ? 0.9 : 1;
+  return Math.round((anchor(ovr(p)) * ageFactor(age(p, s.day)) * contract * cover * plea) / 100_000) * 100_000;
+}
+
+export const wageDemand = (s: GameState, p: Person): number =>
+  Math.max(wageFor(ovr(p)) * (age(p, s.day) <= 19 ? 0.5 : age(p, s.day) <= 21 ? 0.7 : 0.95), 300 * 100);
+export const roundWage = (w: number): number => Math.round(w / 5000) * 5000;
+
+/** Every registration change goes through here, so it happens once and is traceable. */
+export function move(s: GameState, p: Person, to: string | null, squad: Person['squad'], fee: number): void {
+  const from = p.clubId;
+  if (from !== to) {
+    s.transfers.push({ day: s.day, personId: p.id, from, to, fee });
+    for (const pr of s.promises) if (pr.personId === p.id && pr.status === 'open') { pr.status = 'broken'; }
+    for (const b of s.bids) if (b.personId === p.id && b.status === 'open') { b.status = 'withdrawn'; b.reason = 'Player moved'; }
+    s.lineup = s.lineup.map((id) => (id === p.id ? null : id));
+    for (const c of Object.values(s.clubs)) if (c.captainId === p.id) c.captainId = null;
+    p.recent = { form: [], minutes: [] };
+    p.trust = 50;
+    p.focus = null;
+  }
+  p.clubId = to;
+  p.squad = squad;
+  if (!to) p.contract = null;
+  p.unattachedSeasons = 0;
+  delete p.poolDeadline;
+  delete p.cost;
+}
+
+export function signTrialError(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy'): string | null {
+  if (!p || (p.squad !== 'pool' && p.squad !== 'free')) return 'No longer available';
+  const fee = p.cost ?? 0;
+  const years = age(p, s.day);
+  if (to === 'academy') {
+    if (years > 18) return 'Too old for the academy';
+    if (members(s, clubId, 'academy').length >= ACADEMY_PLACES) return 'Academy is full: promote or release a prospect first';
+    if (spendable(s, clubId).fee < fee) return `Not enough transfer money for the ${gbp(fee)} development cost`;
+    return null;
+  }
+  if (years < 17) return 'Too young for a senior contract';
+  if (members(s, clubId, 'senior').length >= SENIOR_MAX) return 'Senior squad is full';
+  const wage = roundWage(wageDemand(s, p));
+  const m = spendable(s, clubId, wage);
+  if (m.wageRoom < 0) return 'No room under the weekly wage cap';
+  if (m.fee < fee) return `Not enough transfer money for the ${gbp(fee)} development cost`;
+  return null;
+}
+
+export function signTrial(s: GameState, clubId: string, personId: string, to: 'senior' | 'academy'): void {
+  const p = s.people[personId];
+  const fee = p.cost ?? 0;
+  const wage = roundWage(wageDemand(s, p));
+  if (fee) {
+    spend(s, clubId, fee, `trial:${p.id}:${s.day}`, 'transfer', `Development cost for ${fullName(p)}`);
+    s.clubs[clubId].board -= fee;
+  }
+  move(s, p, clubId, to, fee);
+  p.contract = to === 'senior' ? { wage, until: s.season + 2 } : null;
+  p.discoveredBy ??= clubId;
+  addMilestone(s, p.id, clubId, 'signed', `Joined ${s.clubs[clubId].name}${to === 'academy' ? ' academy' : ''}`);
+}
+
+export function promoteError(s: GameState, p: Person): string | null {
+  if (!p?.clubId || p.squad !== 'academy') return 'Not an academy player';
+  if (members(s, p.clubId, 'senior').length >= SENIOR_MAX) return 'Senior squad is full';
+  if (spendable(s, p.clubId, roundWage(wageDemand(s, p))).wageRoom < 0) return 'No room under the weekly wage cap';
+  return null;
+}
+export function promote(s: GameState, personId: string): void {
+  const p = s.people[personId];
+  p.squad = 'senior';
+  p.contract = { wage: roundWage(wageDemand(s, p)), until: s.season + 2 };
+  addMilestone(s, p.id, p.clubId!, 'professional', 'First professional contract');
+}
+
+export function releaseError(s: GameState, p: Person): string | null {
+  if (!p?.clubId) return 'Not registered';
+  if (p.squad === 'senior') {
+    const counts = lineCounts(members(s, p.clubId, 'senior'));
+    if (counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]]) return 'That would leave the squad short of cover';
+    if (members(s, p.clubId, 'senior').length <= 18) return 'Senior squad cannot drop below 18';
+  }
+  return null;
+}
+
+/** Why a club cannot let this player go, or null. */
+export const sellError = (s: GameState, p: Person): string | null => releaseError(s, p);
+
+function completeSale(s: GameState, b: Bid): void {
+  const p = s.people[b.personId];
+  const fail = (why: string) => { b.status = 'withdrawn'; b.reason = why; note(why); };
+  const note = (body: string) => {
+    if (b.seller === s.userClub || b.buyer === s.userClub) s.inbox.push({ id: `in-${b.id}-${b.status}`, day: s.day, title: `${fullName(p)}: deal ${b.status}`, body, rank: 3, link: `player:${p.id}` });
+  };
+  if (p.clubId !== b.seller || p.squad !== 'senior') return fail('The player is no longer available');
+  if (sellError(s, p)) return fail(sellError(s, p)!);
+  if (members(s, b.buyer, 'senior').length >= SENIOR_MAX) return fail('Buyer has no squad place');
+  const m = spendable(s, b.buyer, b.wage);
+  if (m.fee < b.fee) return fail('Buyer can no longer fund the fee');
+  if (m.wageRoom < 0) return fail('Buyer has no wage room');
+  if (!post(s, b.buyer, -b.fee, `fee:${b.id}`, 'transfer', `Signed ${fullName(p)}`)) return;
+  s.clubs[b.buyer].board -= b.fee;
+  post(s, b.seller, b.fee, `sale:${b.id}`, 'transfer', `Sold ${fullName(p)}`);
+  const seller = s.clubs[b.seller];
+  seller.board = Math.min(seller.board + Math.round(b.fee * 0.7), Math.max(0, seller.cash));
+  move(s, p, b.buyer, 'senior', b.fee);
+  p.contract = { wage: b.wage, until: s.season + 3 };
+  b.status = 'completed';
+  addMilestone(s, p.id, b.buyer, 'transfer', `Moved from ${s.clubs[b.seller].short} to ${s.clubs[b.buyer].short} for ${gbp(b.fee)}`);
+  note(`${s.clubs[b.buyer].name} signed ${fullName(p)} for ${gbp(b.fee)}.`);
+}
+
+/** Agreed deals wait for an open window and are revalidated there. */
+export function agree(s: GameState, b: Bid): void {
+  b.status = 'agreed';
+  b.reason = windowOpen(s) ? 'Agreed' : 'Agreed; completes when the window opens';
+  if (windowOpen(s)) completeSale(s, b);
+}
+export function completeQueued(s: GameState): void {
+  if (windowOpen(s)) for (const b of s.bids.filter((x) => x.status === 'agreed')) completeSale(s, b);
+}
+
+function newBid(s: GameState, buyer: string, p: Person, fee: number, wage: number, reason: string): Bid {
+  const v = valuation(s, buyer, p);
+  const b: Bid = {
+    id: `b${++s.serial}`, day: s.day, deadline: s.day + 10, personId: p.id, buyer, seller: p.clubId!, fee, wage,
+    countered: false, status: 'open', reason,
+    dossier: { estimate: v.estimate, appeal: Math.round(v.appeal), standing: Math.round(v.standing), market: v.market },
+  };
+  s.bids.push(b);
+  return b;
+}
+
+/** The user bids for another club's senior player. */
+export function userBid(s: GameState, personId: string, fee: number): string | null {
+  const p = s.people[personId];
+  if (!p?.clubId || p.clubId === s.userClub || p.squad !== 'senior') return 'Not available to bid for';
+  const wage = roundWage(wageDemand(s, p) * 1.1);
+  const m = spendable(s, s.userClub, wage);
+  if (fee > m.fee) return `You can commit at most ${gbp(m.fee)}`;
+  if (m.wageRoom < 0) return `Their wage of ${gbp(wage)} a week would break the wage cap`;
+  if (members(s, s.userClub, 'senior').length >= SENIOR_MAX) return 'Your senior squad is full';
+  const blocked = sellError(s, p);
+  if (blocked) return `${s.clubs[p.clubId].short} will not sell: they need the cover`;
+  if (s.done[`rejected:${p.id}:${s.season}`]) return `${s.clubs[p.clubId].short} will not reopen talks this season`;
+  const floor = sellerFloor(s, p);
+  if (fee < floor) {
+    s.done[`rejected:${p.id}:${s.season}`] = true;
+    newBid(s, s.userClub, p, fee, wage, `Rejected: ${s.clubs[p.clubId].short} value them above ${gbp(fee)}`).status = 'rejected';
+    return null;
+  }
+  const rival = members(s, s.userClub, 'senior').filter((x) => x.role === p.role).map(ovr);
+  if (rival.length && Math.max(...rival) >= ovr(p) + 6) {
+    newBid(s, s.userClub, p, fee, wage, 'The player declined: too little chance of playing').status = 'rejected';
+    return null;
+  }
+  agree(s, newBid(s, s.userClub, p, fee, wage, 'Terms agreed'));
+  return null;
+}
+
+export function answerBid(s: GameState, bidId: string, answer: 'accept' | 'decline' | 'counter', counter?: number): string | null {
+  const b = s.bids.find((x) => x.id === bidId);
+  if (!b || b.status !== 'open' || b.seller !== s.userClub) return 'This offer is no longer open';
+  const p = s.people[b.personId];
+  if (answer === 'decline') { b.status = 'rejected'; b.reason = 'You declined'; return null; }
+  if (answer === 'accept') {
+    const blocked = sellError(s, p);
+    if (blocked) return blocked;
+    agree(s, b);
+    return null;
+  }
+  if (b.countered) return 'You have already countered once';
+  if (!counter || counter <= b.fee) return 'A counter must be higher than the offer';
+  b.countered = true;
+  const max = Math.min(valuation(s, b.buyer, p).value, spendable(s, b.buyer, b.wage).fee);
+  if (counter <= max) { b.fee = counter; agree(s, b); }
+  else { b.status = 'withdrawn'; b.reason = `${s.clubs[b.buyer].short} would not pay ${gbp(counter)} and walked away`; }
+  return null;
+}
+
+export function expireBids(s: GameState): void {
+  for (const b of s.bids) if (b.status === 'open' && s.day > b.deadline) { b.status = 'expired'; b.reason = 'No answer by the deadline: declined by default'; }
+}
+
+function weakestRole(s: GameState, clubId: string): { role: Role; level: number } {
+  const squad = members(s, clubId, 'senior');
+  const roles: Role[] = ['GK', 'CB', 'FB', 'DM', 'CM', 'AM', 'W', 'ST'];
+  return roles.map((role) => ({ role, level: Math.max(0, ...squad.filter((p) => p.role === role).map(ovr)) }))
+    .sort((a, b) => a.level - b.level)[0];
+}
+
+/** AI clubs approach for the user's players. One approach per club per window. */
+export function approachUser(s: GameState): void {
+  const windowIndex = dayOfSeason(s) < 100 ? 0 : 1;
+  const mine = members(s, s.userClub, 'senior').filter((p) => !sellError(s, p));
+  const buyers = new Rng(s.seed, 'buyers', s.season, windowIndex).shuffle(s.fixtureClubs.filter((c) => c !== s.userClub));
+  let made = 0;
+  for (const buyer of buyers) {
+    if (made >= 2) break;
+    const club = s.clubs[buyer];
+    const squad = members(s, buyer, 'senior');
+    if (squad.length >= SENIOR_MAX) continue;
+    const options = mine.map((p) => {
+      const v = valuation(s, buyer, p);
+      const incumbent = Math.max(0, ...squad.filter((x) => x.role === p.role).map(ovr));
+      const growth = age(p, s.day) <= 21 ? 8 : age(p, s.day) >= 30 ? -6 : 0;
+      const weight = club.policy === 'academy' ? 2 : club.policy === 'challenger' ? 0.5 : 1;
+      return { p, v, fit: v.estimate - incumbent + growth * weight };
+    }).filter((x) => x.fit > 2 && x.v.standing >= club.minStanding && !s.bids.some((b) => b.personId === x.p.id && b.status === 'open'))
+      .sort((a, b) => b.fit - a.fit);
+    const pick = options[0];
+    if (!pick) continue;
+    const wage = roundWage(wageDemand(s, pick.p) * 1.2);
+    const m = spendable(s, buyer, wage);
+    const fee = Math.min(pick.v.value, m.fee);
+    if (m.wageRoom < 0 || fee < sellerFloor(s, pick.p) * 0.75) continue;
+    newBid(s, buyer, pick.p, fee, wage, `${club.short} see them improving their ${pick.p.role} options`);
+    s.inbox.push({ id: `in-bid-${s.serial}`, day: s.day, title: `${club.short} bid ${gbp(fee)}`, body: `For ${fullName(pick.p)}. Answer by day ${s.day - s.season * 364 + 10} or it is declined.`, rank: 1, link: `player:${pick.p.id}` });
+    made++;
+  }
+}
+
+/** AI-to-AI business: fill the weakest role from unattached players or another AI club. */
+export function aiWindow(s: GameState): void {
+  for (const buyer of new Rng(s.seed, 'aiwindow', s.day).shuffle(s.fixtureClubs.filter((c) => c !== s.userClub))) {
+    const club = s.clubs[buyer];
+    if (members(s, buyer, 'senior').length >= SENIOR_MAX) continue;
+    const need = weakestRole(s, buyer);
+    const candidates = Object.values(s.people)
+      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free'))
+      .map((p) => ({ p, v: valuation(s, buyer, p) }))
+      .filter((x) => x.v.estimate >= need.level + 3 && x.v.standing >= club.minStanding)
+      .sort((a, b) => b.v.estimate - a.v.estimate || a.p.id.localeCompare(b.p.id))
+      .slice(0, 5);
+    for (const { p, v } of candidates) {
+      const wage = roundWage(wageDemand(s, p) * 1.1);
+      const m = spendable(s, buyer, wage);
+      if (m.wageRoom < 0) continue;
+      if (p.squad === 'free') {
+        move(s, p, buyer, 'senior', 0);
+        p.contract = { wage, until: s.season + 2 };
+        break;
+      }
+      const floor = sellerFloor(s, p);
+      const fee = clamp(floor, 0, v.value);
+      if (v.value < floor || m.fee < fee || sellError(s, p)) continue;
+      completeSale(s, newBid(s, buyer, p, fee, wage, `${club.short} strengthened at ${need.role}`));
+      break;
+    }
+  }
+}
+
+/** A rival may take a trialist whose deadline has passed. */
+export function rivalSignings(s: GameState): void {
+  for (const p of Object.values(s.people)) {
+    if (p.squad !== 'pool' || !p.poolDeadline || s.day <= p.poolDeadline) continue;
+    const rng = new Rng(s.seed, 'rival', p.id, p.poolDeadline);
+    delete p.poolDeadline;
+    if (!rng.chance(0.6)) continue;
+    const clubs = rng.shuffle(s.fixtureClubs.filter((c) => c !== s.userClub));
+    const to = age(p, s.day) <= 18 ? 'academy' : 'senior';
+    const taker = clubs.find((c) => !signTrialError(s, c, p, to));
+    if (!taker) continue;
+    signTrial(s, taker, p.id, to);
+    if (s.dossiers[p.id]) s.inbox.push({ id: `in-rival-${p.id}`, day: s.day, title: `${fullName(p)} signed elsewhere`, body: `${s.clubs[taker].name} moved first. Your report stays on file.`, rank: 2, link: `scout:${p.id}` });
+  }
+}
+
+

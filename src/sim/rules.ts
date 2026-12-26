@@ -1,0 +1,99 @@
+// Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
+export const RULES_VERSION = 1;
+
+export const YEAR = 364;
+export const ROUND_DAYS = Array.from({ length: 14 }, (_, r) => 21 + 24 * r);
+export const LAST_DAY = YEAR - 1;
+export const WINDOWS: [number, number][] = [[0, 35], [168, 196]];
+
+export const SKILLS = [
+  'Finishing', 'Off-ball movement', 'Heading', 'Composure',
+  'Passing', 'Vision', 'Crossing', 'Decisions',
+  'First touch', 'Dribbling', 'Technique', 'Balance',
+  'Tackling', 'Marking', 'Positioning', 'Anticipation',
+  'Pace', 'Acceleration', 'Agility', 'Stamina',
+  'Strength', 'Jumping', 'Work rate', 'Aerial timing',
+  'Reflexes', 'Handling', 'One-on-ones', 'Command', 'Distribution', 'Keeper positioning',
+] as const;
+
+export const FAMILIES = ['A', 'C', 'T', 'D', 'M', 'P', 'K'] as const;
+export type Family = (typeof FAMILIES)[number];
+export const FAMILY_NAMES: Record<Family, string> = {
+  A: 'Attack', C: 'Creation', T: 'Control', D: 'Defending', M: 'Movement', P: 'Physical', K: 'Goalkeeping',
+};
+export const FAMILY_SKILLS: Record<Family, number[]> = {
+  A: [0, 1, 2, 3], C: [4, 5, 6, 7], T: [8, 9, 10, 11], D: [12, 13, 14, 15],
+  M: [16, 17, 18, 19], P: [20, 21, 22, 23], K: [24, 25, 26, 27, 28, 29],
+};
+
+export const ROLES = ['GK', 'CB', 'FB', 'DM', 'CM', 'AM', 'W', 'ST'] as const;
+export type Role = (typeof ROLES)[number];
+export const ROLE_NAMES: Record<Role, string> = {
+  GK: 'Goalkeeper', CB: 'Centre back', FB: 'Full back', DM: 'Defensive mid',
+  CM: 'Central mid', AM: 'Attacking mid', W: 'Winger', ST: 'Striker',
+};
+export const ROLE_WEIGHTS: Record<Role, Record<Family, number>> = {
+  GK: { A: 0, C: 5, T: 0, D: 5, M: 5, P: 10, K: 75 },
+  CB: { A: 5, C: 10, T: 5, D: 40, M: 10, P: 30, K: 0 },
+  FB: { A: 5, C: 20, T: 10, D: 25, M: 25, P: 15, K: 0 },
+  DM: { A: 5, C: 20, T: 10, D: 35, M: 10, P: 20, K: 0 },
+  CM: { A: 10, C: 30, T: 20, D: 15, M: 15, P: 10, K: 0 },
+  AM: { A: 20, C: 35, T: 25, D: 5, M: 10, P: 5, K: 0 },
+  W: { A: 20, C: 20, T: 25, D: 5, M: 25, P: 5, K: 0 },
+  ST: { A: 40, C: 10, T: 15, D: 0, M: 15, P: 20, K: 0 },
+};
+export const SECONDARY_ROLES: Record<Role, Role[]> = {
+  GK: [], CB: ['FB', 'DM'], FB: ['W', 'CB'], DM: ['CM', 'CB'],
+  CM: ['AM', 'DM'], AM: ['CM', 'W'], W: ['AM', 'ST'], ST: ['W', 'AM'],
+};
+
+export type Line = 'GK' | 'DEF' | 'MID' | 'FWD';
+export const ROLE_LINE: Record<Role, Line> = {
+  GK: 'GK', CB: 'DEF', FB: 'DEF', DM: 'MID', CM: 'MID', AM: 'MID', W: 'FWD', ST: 'FWD',
+};
+
+export interface Slot { role: Role; line: Line; label: string }
+const slot = (label: string, role: Role, line: Line = ROLE_LINE[role]): Slot => ({ label, role, line });
+export const FORMATIONS: Record<string, Slot[]> = {
+  '4-3-3': [slot('GK', 'GK'), slot('RB', 'FB'), slot('CB', 'CB'), slot('CB', 'CB'), slot('LB', 'FB'),
+    slot('DM', 'DM'), slot('CM', 'CM'), slot('CM', 'CM'), slot('RW', 'W'), slot('ST', 'ST'), slot('LW', 'W')],
+  '4-4-2': [slot('GK', 'GK'), slot('RB', 'FB'), slot('CB', 'CB'), slot('CB', 'CB'), slot('LB', 'FB'),
+    slot('RM', 'W', 'MID'), slot('CM', 'CM'), slot('CM', 'CM'), slot('LM', 'W', 'MID'), slot('ST', 'ST'), slot('ST', 'ST')],
+  '4-2-3-1': [slot('GK', 'GK'), slot('RB', 'FB'), slot('CB', 'CB'), slot('CB', 'CB'), slot('LB', 'FB'),
+    slot('DM', 'DM'), slot('DM', 'DM'), slot('RW', 'W', 'MID'), slot('AM', 'AM'), slot('LW', 'W', 'MID'), slot('ST', 'ST')],
+};
+export type Approach = 'balanced' | 'attack' | 'defend';
+export const APPROACH: Record<Approach, { attack: number; exposure: number }> = {
+  balanced: { attack: 0, exposure: 0 },
+  attack: { attack: 0.12, exposure: 0.1 },
+  defend: { attack: -0.12, exposure: -0.1 },
+};
+
+export const POOL_SIZE = 24;
+export const ACADEMY_PLACES = 12;
+export const SENIOR_MIN = 18;
+export const SENIOR_MAX = 26;
+export const COVERAGE: Record<Line, number> = { GK: 2, DEF: 6, MID: 5, FWD: 3 };
+
+export const PEAK_BANDS: [number, number, number][] = [
+  [45, 59, 38000], [60, 69, 36000], [70, 79, 20000], [80, 84, 4500], [85, 88, 1200],
+  [89, 92, 260], [93, 95, 35], [96, 97, 4], [98, 99, 1],
+];
+
+// Money is stored in integer pence.
+export const POUND = 100;
+export const MONEY = {
+  openingCash: 7_000_000 * POUND,
+  boardCeiling: 4_800_000 * POUND,
+  wageCap: 95_000 * POUND,
+  weeklyDistribution: Math.round((3_120_000 * POUND) / 52),
+  weeklySponsorBase: Math.round((1_040_000 * POUND) / 52),
+  baseGate: 90_000 * POUND,
+  weeklyOverhead: 18_000 * POUND,
+  prizePerPlace: 50_000 * POUND,
+  assignment: 2_000 * POUND,
+  trialFees: [10_000 * POUND, 25_000 * POUND, 50_000 * POUND],
+};
+export const ASSIGNMENT_DAYS = 7;
+export const VOTE_SHARES = { fans: 0.3, press: 0.25, captains: 0.15, coaches: 0.15, players: 0.15 };
+export type Electorate = keyof typeof VOTE_SHARES;

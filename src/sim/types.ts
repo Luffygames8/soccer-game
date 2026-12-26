@@ -1,0 +1,180 @@
+import type { Approach, Electorate, Role } from './rules';
+
+export type Squad = 'senior' | 'academy' | 'pool' | 'free' | 'retired' | 'departed';
+export type Region = 'home' | 'neutral' | 'foreign';
+
+export interface Traits {
+  professionalism: number; impulsiveness: number; outspokenness: number;
+  media: number; empathy: number; resilience: number;
+}
+
+export interface SeasonLine {
+  season: number; clubId: string;
+  apps: number; starts: number; minutes: number; goals: number; assists: number;
+  shots: number; onTarget: number; chances: number; duels: number; duelsWon: number;
+  faced: number; saves: number; xgFaced: number; conceded: number; onPitchConceded: number;
+  cleanSheets: number; ratingSum: number;
+  attachment: number; captain: boolean; title: boolean; score?: number;
+}
+
+export interface Person {
+  id: string; first: string; last: string; nat: string;
+  born: number; appearance: number; foot: 'Right' | 'Left';
+  role: Role; secondary: Role[];
+  skills: number[];
+  ceiling: number; curve: 'early' | 'standard' | 'late';
+  traits: Traits;
+  clubId: string | null; squad: Squad;
+  contract: { wage: number; until: number } | null;
+  fitness: number; injuredUntil: number; confidence: number; frustration: number; trust: number;
+  focus: keyof typeof import('./rules').FAMILY_NAMES | null;
+  reputation: number; standing: number; attention: number;
+  reach: Record<Region, number>; approval: Record<Region, number>;
+  attachment: Record<string, number>;
+  trainingDays: Record<string, number>;
+  seasons: SeasonLine[];
+  recent: { form: number[]; minutes: number[] };
+  discoveredBy: string | null;
+  debut: Record<string, number>;
+  unattachedSeasons: number;
+  attnSum: number; attnWeeks: number;
+  apology?: { clubId: string; cleanApps: number };
+  cost?: number;
+  poolDeadline?: number;
+}
+
+export interface Observation {
+  day: number; scout: string; source: string; opponent: string;
+  minutes: number; quality: number; note: string; knowledge: number;
+  current: [number, number]; potential: [number, number]; currentMid: number;
+}
+
+export interface Dossier {
+  personId: string; knowledge: number; lastObserved: number;
+  observations: Observation[];
+  attrs: number[] | null;
+  estimate: { current: number; low: number; high: number; potLow: number; potHigh: number } | null;
+  strength: string; risk: string; shortlisted: boolean;
+}
+
+export interface Assignment {
+  id: string; scoutId: string; personId: string | null; region: string | null;
+  start: number; due: number;
+}
+
+export interface Club {
+  id: string; name: string; short: string; colors: [string, string]; crest: 'shield' | 'round'; motif: number;
+  policy: 'academy' | 'trader' | 'challenger' | 'veteran';
+  riskWeight: number; minStanding: number;
+  coaching: number; strength: number; capacity: number;
+  cash: number; board: number; sponsor: number; priorSurplus: number; seasonNet: number;
+  reach: Record<Region, number>; establishedReach: Record<Region, number>; reachGain: Record<Region, number>;
+  formation: string; approach: Approach;
+  captainId: string | null;
+}
+
+export interface Fixture {
+  id: string; season: number; round: number; day: number; home: string; away: string;
+  result: MatchResult | null;
+}
+
+export interface Stint { personId: string; clubId: string; role: Role; label: string; from: number; to: number }
+export interface Shot {
+  minute: number; clubId: string; shooter: string; passer: string | null; keeper: string;
+  quality: number; onTarget: boolean; goal: boolean;
+}
+export interface Duel { minute: number; attacker: string; defender: string; attackerWon: boolean }
+export interface PlayerMatch {
+  personId: string; clubId: string; started: boolean; minutes: number; goals: number; assists: number;
+  shots: number; onTarget: number; chances: number; duels: number; duelsWon: number;
+  faced: number; saves: number; xgFaced: number; conceded: number; onPitchConceded: number;
+  cleanSheet: boolean; rating: number; role: Role;
+}
+export interface TeamStats { goals: number; shots: number; onTarget: number; xg: number; possession: number }
+export interface MatchResult {
+  home: TeamStats; away: TeamStats;
+  players: PlayerMatch[];
+  goals: { minute: number; clubId: string; scorer: string; assist: string | null }[];
+  // Full ledger is kept for the current season only; rollover compacts it.
+  stints: Stint[]; shots: Shot[]; duels: Duel[];
+  notes: string[];
+}
+
+export interface Txn { key: string; day: number; clubId: string; amount: number; kind: string; note: string }
+
+export interface Bid {
+  id: string; day: number; deadline: number; personId: string; buyer: string; seller: string;
+  fee: number; wage: number; countered: boolean;
+  status: 'open' | 'agreed' | 'completed' | 'rejected' | 'withdrawn' | 'expired';
+  reason: string; dossier: { estimate: number; appeal: number; standing: number; market: number };
+}
+
+export interface Transfer { day: number; personId: string; from: string | null; to: string | null; fee: number }
+
+export interface Promise_ {
+  id: string; personId: string; clubId: string; fixtureId: string; made: number;
+  status: 'open' | 'kept' | 'broken';
+}
+
+export interface Story {
+  id: string; day: number; type: string; personId: string | null; clubId: string | null;
+  headline: string; body: string; reactions: string[]; verified: boolean;
+  effects: string[];
+  decision?: { options: { id: string; label: string }[]; deadline: number; chosen: string | null };
+}
+
+export interface Candidate {
+  personId: string; clubId: string; merit: number; p: number; d: number; c: number; t: number;
+  group: string; minutes: number; goals: number; assists: number; cleanSheets: number;
+  shares: Record<Electorate, number>; total: number;
+}
+export interface Award {
+  id: string; season: number; day: number; kind: 'player' | 'youth'; winners: string[];
+  candidates: Candidate[]; note: string;
+}
+
+export interface Milestone { id: string; day: number; personId: string; clubId: string; type: string; text: string }
+
+export interface LegacyScore {
+  total: number;
+  parts: { service: number; performance: number; team: number; moments: number; awards: number; attachment: number; academy: number; leadership: number };
+}
+export interface Nomination { personId: string; clubId: string; failed: number; lastVote: string[]; reason: string }
+export interface Induction {
+  id: string; personId: string; clubId: string; season: number; day: number; score: LegacyScore;
+  votes: { member: string; yes: boolean; why: string }[]; skill: number;
+  snapshot: { name: string; age: number; from: number; to: number; apps: number; goals: number; assists: number; titles: number; awards: number };
+}
+
+export interface SeasonSummary {
+  season: number; table: { clubId: string; points: number; gd: number; rank: number }[];
+  champion: string; userRank: number; topScorer: { personId: string; goals: number } | null;
+  surprise: string; decision: string; next: string;
+}
+
+export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean }
+
+export interface GameState {
+  schema: number; rules: number; seed: number; rev: number;
+  season: number; day: number; userClub: string; fixtureClubs: string[];
+  clubs: Record<string, Club>;
+  people: Record<string, Person>;
+  scouts: { id: string; name: string; judgment: number }[];
+  dossiers: Record<string, Dossier>;
+  assignments: Assignment[];
+  fixtures: Fixture[];
+  lots: Record<string, number>;
+  lineup: (string | null)[];
+  delegation: Delegation;
+  txns: Txn[]; ledgerCarry: Record<string, number>;
+  bids: Bid[]; transfers: Transfer[]; promises: Promise_[];
+  stories: Story[]; cooldowns: Record<string, number>;
+  awards: Award[]; milestones: Milestone[];
+  nominations: Nomination[]; inductions: Induction[];
+  history: SeasonSummary[];
+  done: Record<string, true>;
+  inbox: { id: string; day: number; title: string; body: string; rank: number; link?: string }[];
+  emergencies: { day: number; clubId: string; personId: string }[];
+  serial: number;
+  fixtureMode?: 'veteran';
+}

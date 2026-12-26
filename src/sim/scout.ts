@@ -1,0 +1,160 @@
+import { ASSIGNMENT_DAYS, FAMILY_SKILLS, MONEY, ROLE_WEIGHTS, FAMILIES, SKILLS, YEAR } from './rules';
+import { NAMES, REGIONS } from './data';
+import type { Assignment, Dossier, GameState, Observation, Person } from './types';
+import { Rng, clamp } from './rng';
+import { fullName, ovr } from './ratings';
+import { spend, spendable } from './money';
+
+export function widths(k: number): { current: number; potential: number } {
+  // The epsilon stops floating point noise pushing an exact half-width up a step.
+  return { current: Math.ceil(1 + 8 * (1 - k) - 1e-9), potential: Math.ceil(2 + 10 * (1 - k) - 1e-9) };
+}
+
+export function estimateCentre(truth: number, width: number, bias: number, noise: number, judgment: number): number {
+  return Math.round(truth + width * (0.6 * bias + 0.4 * noise) * (1.4 - 0.6 * judgment));
+}
+
+export function dossier(s: GameState, personId: string): Dossier {
+  return (s.dossiers[personId] ??= {
+    personId, knowledge: 0.15, lastObserved: s.day, observations: [], attrs: null, estimate: null,
+    strength: 'Unknown', risk: 'Unknown', shortlisted: false,
+  });
+}
+
+function relevantSkills(p: Person): number[] {
+  return FAMILIES.filter((f) => ROLE_WEIGHTS[p.role][f] >= 10).flatMap((f) => FAMILY_SKILLS[f]);
+}
+
+/** Publish (and cache) an estimate. Draws are keyed by scout, player and observation id. */
+function publish(s: GameState, d: Dossier, scoutId: string, judgment: number, obsKey: string): void {
+  const p = s.people[d.personId];
+  const w = widths(d.knowledge);
+  const bias = new Rng(s.seed, 'bias', scoutId, p.id);
+  const noise = new Rng(s.seed, 'noise', obsKey, p.id);
+  const draw = (r: Rng) => r.uniform(-1, 1);
+  const current = estimateCentre(ovr(p), w.current, draw(bias), draw(noise), judgment);
+  const peak = estimateCentre(p.ceiling, w.potential, draw(bias), draw(noise), judgment);
+  const future = Math.max(peak, current);
+  d.estimate = {
+    current: clamp(current, 1, 99), low: clamp(current - w.current, 1, 99), high: clamp(current + w.current, 1, 99),
+    potLow: clamp(future - w.potential, 1, 99), potHigh: clamp(future + w.potential, 1, 99),
+  };
+  d.attrs = p.skills.map((v) => clamp(estimateCentre(v, w.current, draw(bias), draw(noise), judgment), 1, 99));
+}
+
+export function observe(s: GameState, personId: string, scoutId: string, obsKey: string, source: string, opponent: string, minutes: number, quality: number): void {
+  const d = dossier(s, personId);
+  if (d.observations.some((o) => o.source === obsKey)) return;
+  const scout = s.scouts.find((x) => x.id === scoutId)!;
+  const p = s.people[personId];
+  d.knowledge = Math.min(1, d.knowledge + (0.12 + 0.12 * scout.judgment) * quality);
+  d.lastObserved = s.day;
+  publish(s, d, scout.id, scout.judgment, obsKey);
+  const skills = relevantSkills(p);
+  const eye = new Rng(s.seed, 'eye', obsKey);
+  const seen = (sign: 1 | -1) => skills.reduce((best, i) =>
+    sign * (p.skills[i] + eye.uniform(-6, 6)) > sign * (p.skills[best] + eye.uniform(-6, 6)) ? i : best, skills[0]);
+  const good = SKILLS[seen(1)].toLowerCase(), weak = SKILLS[seen(-1)].toLowerCase();
+  const stage = quality === 1 ? 'in a competitive match' : quality === 0.6 ? 'in a short cameo' : 'in training only';
+  d.strength = `Their ${good} stood out ${stage}.`;
+  d.risk = minutes === 0 ? `No match evidence yet; ${weak} looked a concern in training.` : `Their ${weak} was tested against ${opponent} and did not convince.`;
+  const e = d.estimate!;
+  const obs: Observation = {
+    day: s.day, scout: scout.name, source: obsKey, opponent, minutes, quality,
+    note: `${source}: ${d.strength} ${d.risk}`, knowledge: d.knowledge,
+    current: [e.low, e.high], potential: [e.potLow, e.potHigh], currentMid: e.current,
+  };
+  d.observations.push(obs);
+}
+
+/** A newly discovered player: basic file, no match evidence. */
+export function discover(s: GameState, personId: string, scoutId = s.scouts[0].id): void {
+  if (s.dossiers[personId]) return;
+  const d = dossier(s, personId);
+  const scout = s.scouts.find((x) => x.id === scoutId)!;
+  const key = `first:${personId}:${s.day}`;
+  publish(s, d, scout.id, scout.judgment, key);
+  const e = d.estimate!;
+  d.observations.push({
+    day: s.day, scout: scout.name, source: key, opponent: '-', minutes: 0, quality: 0,
+    note: 'First file opened from registration details and a short look. No match evidence.',
+    knowledge: d.knowledge, current: [e.low, e.high], potential: [e.potLow, e.potHigh], currentMid: e.current,
+  });
+  const p = s.people[personId];
+  if (p.squad === 'pool') {
+    p.poolDeadline = s.day + new Rng(s.seed, 'deadline', p.id, s.day).int(20, 45);
+    p.discoveredBy ??= s.userClub;
+  }
+}
+
+export function assignmentError(s: GameState, scoutId: string, personId: string | null, region: string | null): string | null {
+  if (!s.scouts.some((x) => x.id === scoutId)) return 'Unknown scout';
+  if (s.assignments.some((a) => a.scoutId === scoutId)) return 'This scout is already out on an assignment';
+  if (personId) {
+    const p = s.people[personId];
+    if (!p || p.squad === 'retired' || p.squad === 'departed') return 'Player is no longer active';
+    if (p.clubId === s.userClub) return 'Already one of yours';
+    if (s.assignments.some((a) => a.personId === personId)) return 'Another scout is already watching';
+  } else if (!region || !(REGIONS as readonly string[]).includes(region)) return 'Unknown region';
+  if (spendable(s, s.userClub).cash < MONEY.assignment) return 'Not enough uncommitted money';
+  return null;
+}
+
+export function assign(s: GameState, scoutId: string, personId: string | null, region: string | null): void {
+  const a: Assignment = { id: `a${++s.serial}`, scoutId, personId, region, start: s.day, due: s.day + ASSIGNMENT_DAYS };
+  spend(s, s.userClub, MONEY.assignment, `scout:${a.id}`, 'scouting', 'Scouting assignment');
+  s.assignments.push(a);
+}
+
+export function completeAssignments(s: GameState): void {
+  for (const a of s.assignments.filter((x) => x.due <= s.day)) {
+    const scout = s.scouts.find((x) => x.id === a.scoutId)!;
+    const rng = new Rng(s.seed, 'trip', a.id);
+    if (a.personId) {
+      const p = s.people[a.personId];
+      if (p.squad !== 'retired' && p.squad !== 'departed') {
+        let opponent = 'a regional youth side', minutes = 0, quality = 0.4, source = 'Training session';
+        if (p.squad === 'senior') {
+          const last = [...s.fixtures].reverse().find((f) => f.result && f.day >= s.day - 30 && f.result.players.some((m) => m.personId === p.id));
+          if (last) {
+            const m = last.result!.players.find((x) => x.personId === p.id)!;
+            opponent = s.clubs[last.home === m.clubId ? last.away : last.home].short;
+            minutes = m.minutes; quality = m.minutes >= 45 ? 1 : 0.6; source = 'League match';
+          }
+        } else if (rng.chance(0.5)) {
+          opponent = rng.pick(['a strong academy XI', 'a county select side', 'an older reserve team']);
+          minutes = rng.chance(0.7) ? 90 : 25; quality = minutes >= 45 ? 1 : 0.6; source = 'Competitive youth fixture';
+        }
+        observe(s, p.id, scout.id, a.id, source, opponent, minutes, quality);
+        s.inbox.push({ id: `in-${a.id}`, day: s.day, title: `Scout report: ${fullName(p)}`, body: `${scout.name} filed after ${minutes ? `${minutes} minutes against ${opponent}` : 'a training session'}.`, rank: 2, link: `scout:${p.id}` });
+      }
+    } else {
+      const found = Object.values(s.people)
+        .filter((p) => p.squad === 'pool' && !s.dossiers[p.id] && NAMES[p.nat].region === a.region)
+        .sort((x, y) => x.id.localeCompare(y.id));
+      const picks = rng.shuffle(found).slice(0, 2);
+      for (const p of picks) discover(s, p.id, scout.id);
+      s.inbox.push({
+        id: `in-${a.id}`, day: s.day, title: `${a.region} trip: ${picks.length ? `${picks.length} found` : 'nobody new'}`,
+        body: picks.length ? picks.map(fullName).join(', ') : 'No unseen prospect from this region is available.', rank: 2, link: 'scout',
+      });
+    }
+  }
+  s.assignments = s.assignments.filter((x) => x.due > s.day);
+}
+
+/** Old evidence fades; snapshots stay. */
+export function decayKnowledge(s: GameState): void {
+  for (const d of Object.values(s.dossiers)) {
+    if (s.day - d.lastObserved >= YEAR) d.knowledge = Math.max(0.15, d.knowledge - 0.1);
+  }
+}
+
+/** Coaching staff view of your own player's ceiling: a range, stable within a season. */
+export function ownPotential(s: GameState, p: Person): [number, number] {
+  const k = 0.6, w = widths(k);
+  const bias = new Rng(s.seed, 'staff', p.clubId ?? '', p.id);
+  const noise = new Rng(s.seed, 'staffnoise', p.id, s.season);
+  const centre = Math.max(estimateCentre(p.ceiling, w.potential, bias.uniform(-1, 1), noise.uniform(-1, 1), 0.65), Math.round(ovr(p)));
+  return [clamp(centre - w.potential, 1, 99), clamp(centre + w.potential, 1, 99)];
+}
