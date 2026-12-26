@@ -28,6 +28,7 @@ export function App() {
   const [, redraw] = useState(0);
   const live = useRef<GameState | null>(null);
   const lastSlow = useRef(0);
+  const lastFollow = useRef(0);
   const scrolls = useRef<number[]>([]);
   const main = useRef<HTMLElement>(null);
   const restore = useRef(0);
@@ -84,6 +85,11 @@ export function App() {
       if (Date.now() - lastSlow.current < 500) return null; // double tap
       lastSlow.current = Date.now();
     } else if (answers.has(command.type) && Date.now() - lastSlow.current < 500) return null; // second tap of a double tap
+    // A follow-up closes its list, moving other spend buttons under the thumb: ignore an immediate second tap.
+    if (command.type === 'followUp' || command.type === 'scout') {
+      if (Date.now() - lastFollow.current < 500) return null;
+      if (command.type === 'followUp') lastFollow.current = Date.now();
+    }
     const out = dispatch(live.current!, command, state.rev);
     if (out.error) { setNotice(out.error); return null; }
     if (out.state === live.current) return null;

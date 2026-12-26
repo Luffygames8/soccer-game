@@ -157,7 +157,7 @@ export function Player({ id }: { id: string }) {
             <div className="actions">
               <button className="secondary" onClick={() => act({ type: 'shortlist', personId: id })}>{d?.shortlisted ? 'Remove from shortlist' : 'Shortlist'}</button>
               <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · {tripDays(s, s.userClub, NAMES[p.nat].region)} days · {gbp(MONEY.assignment)}</button>
-              {scoutError && <p className="meta">{scoutError}</p>}
+              <p className="meta">{scoutError ?? `Report due ${dateLabel(s.day + tripDays(s, s.userClub, NAMES[p.nat].region))}.`}</p>
               {trial && agreed && <p className="meta">Agreed with {s.clubs[agreed.clubId].short}: joins when the window opens. {gbp(agreed.fee)} and {gbp(agreed.wage)}/wk are set aside.</p>}
               {trial && !agreed && <>
                 <button className="primary" disabled={!!trialError} onClick={() => act({ type: 'signTrial', personId: id, to })}>{to === 'academy' ? 'Sign to academy' : queue ? 'Agree now, joins next window' : 'Sign to senior squad'} · {gbp(p.cost ?? 0)}</button>

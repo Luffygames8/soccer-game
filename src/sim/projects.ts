@@ -62,6 +62,12 @@ export function buyProject(s: GameState, clubId: string, kind: ProjectKind, regi
   return null;
 }
 
+/** Whether the club's desk was in place for this region on that day. */
+export function deskCovers(s: GameState, clubId: string, region: string, day = s.day): boolean {
+  const desk = project(s, clubId, 'desk');
+  return !!desk && desk.region === region && desk.day <= day;
+}
+
 /** Days a scouting assignment takes: the desk saves one in its own region. */
 export function tripDays(s: GameState, clubId: string, region: string | null): number {
   const desk = project(s, clubId, 'desk');

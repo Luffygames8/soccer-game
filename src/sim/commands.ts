@@ -5,7 +5,7 @@ import { blocking, expiringContracts, pendingDecisions } from './decisions';
 import type { Delegation, GameState } from './types';
 import { newGame } from './generate';
 import { nextFixture, playRound, rollover, seasonComplete, startSeason, tick } from './season';
-import { assign, assignmentError, discover, dossier, openingTrialists } from './scout';
+import { assign, assignmentError, discover, dossier, followUpError, openingTrialists } from './scout';
 import { answerBid, move, promote, promoteError, releaseError, renew, renewError, signTrial, signTrialError, userBid, queueTrial, queueTrialError, windowOpen } from './market';
 import { decide } from './media';
 import { assess, clubsOf, inducted } from './legacy';
@@ -17,6 +17,8 @@ export type Command =
   | { type: 'lineup'; xi: (string | null)[] } | { type: 'autoLineup' }
   | { type: 'tactics'; formation: string; approach: Approach }
   | { type: 'scout'; scoutId: string; personId: string | null; region: string | null }
+  | { type: 'followUp'; findId: string; personId: string }
+  | { type: 'pauseReports'; value: boolean }
   | { type: 'shortlist'; personId: string }
   | { type: 'signTrial'; personId: string; to: 'senior' | 'academy' }
   | { type: 'bid'; personId: string; fee: number }
@@ -42,16 +44,20 @@ export function createCareer(seed: number, userClub?: string): GameState {
 /**
  * Move towards `day`, stopping on arrival of any new decision and never past one that would lapse.
  * A screen is left paused on the choice rather than having it made by the calendar.
+ * True if it stopped for search results the manager asked to see; reports due the same day arrive together.
  */
-function proceed(s: GameState, day: number, stopOnMail: boolean): void {
+function proceed(s: GameState, day: number, stopOnMail: boolean): boolean {
   const known = new Set(pendingDecisions(s).map((d) => d.id));
   const mail = s.inbox.length;
+  const found = new Set((s.finds ?? []).map((f) => f.id));
   while (s.day < day) {
-    if (pendingDecisions(s).some((d) => d.deadline <= s.day)) return;
+    if (pendingDecisions(s).some((d) => d.deadline <= s.day)) return false;
     tick(s);
-    if (pendingDecisions(s).some((d) => !known.has(d.id))) return;
-    if (stopOnMail && s.inbox.length > mail) return;
+    if (s.pauseReports && (s.finds ?? []).some((f) => !found.has(f.id))) return true;
+    if (pendingDecisions(s).some((d) => !known.has(d.id))) return false;
+    if (stopOnMail && s.inbox.length > mail) return false;
   }
+  return false;
 }
 
 const WAITING = 'Answer what is waiting first, or let it lapse';
@@ -69,7 +75,7 @@ function run(s: GameState, c: Command): string | null {
       if (seasonComplete(s)) return 'The season is over';
       const next = nextFixture(s)!;
       if (blocking(s, next.day).length) return WAITING;
-      proceed(s, next.day, false);
+      if (proceed(s, next.day, false)) return null;
       // Something new arrived on the way: the career is saved paused, with the match still to play.
       if (s.day < next.day || blocking(s, next.day).length) return null;
       playRound(s); return null;
@@ -78,7 +84,7 @@ function run(s: GameState, c: Command): string | null {
       if (!seasonComplete(s)) return 'There are matches left to play';
       const end = s.season * YEAR + LAST_DAY;
       if (blocking(s, end).length) return WAITING;
-      proceed(s, end, false);
+      if (proceed(s, end, false)) return null;
       if (s.day < end || blocking(s, end).length) return null;
       if (!c.letContractsLapse && expiringContracts(s).length) return 'Renew the expiring contracts, or confirm that they may leave';
       rollover(s); return null;
@@ -105,6 +111,13 @@ function run(s: GameState, c: Command): string | null {
       assign(s, c.scoutId, c.personId, c.region);
       return null;
     }
+    case 'followUp': {
+      const err = followUpError(s, c.findId, c.personId);
+      if (err) return err;
+      assign(s, (s.finds!.find((f) => f.id === c.findId)!).scoutId, c.personId, null);
+      return null;
+    }
+    case 'pauseReports': s.pauseReports = c.value; return null;
     case 'shortlist': { const d = dossier(s, c.personId); d.shortlisted = !d.shortlisted; return null; }
     case 'signTrial': {
       const p = s.people[c.personId];

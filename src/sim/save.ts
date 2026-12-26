@@ -161,7 +161,10 @@ function check(s: Obj): void {
       for (const k of ['current', 'potential']) need(list(o[k], 'observation').length === 2, 'observation range');
     }
   }
+  const busy = new Set<unknown>();
   for (const a of rows(s.assignments, 'assignments')) {
+    need(!busy.has(a.scoutId) && !busy.has(a.id), 'assignment scout');
+    busy.add(a.scoutId).add(a.id);
     fields(a, 'assignment', ['start', 'due'], ['id']);
     need(scoutIds.includes(a.scoutId), 'assignment scout');
     personOrNull(a.personId, 'assignment');
@@ -206,6 +209,20 @@ function check(s: Obj): void {
   need(new Set(built.map((x) => `${x.clubId}:${x.season}`)).size === built.length, 'two projects in a season');
   // Money spent on a project must have something to show for it, or it could be bought again.
   for (const t of s.txns as Obj[]) if (t.kind === 'project') need(built.some((x) => t.key === `project:${x.clubId}:${x.kind}`), 'project payment');
+  need(s.pauseReports === undefined || typeof s.pauseReports === 'boolean', 'report pause');
+  if (s.finds !== undefined) {
+    need(Array.isArray(s.finds), 'search results');
+    const out = new Set<unknown>();
+    const ids = new Set<unknown>((s.assignments as Obj[]).map((a) => a.id));
+    for (const f of s.finds as Obj[]) {
+      need(isObject(f) && typeof f.id === 'string' && (s.scouts as Obj[]).some((x) => x.id === f.scoutId) && !out.has(f.scoutId), 'search result');
+      need(!ids.has(f.id), 'search result');
+      out.add(f.scoutId);
+      ids.add(f.id);
+      need((REGIONS as readonly unknown[]).includes(f.region) && Number.isInteger(f.day) && (f.day as number) >= 0 && (f.day as number) <= (s.day as number), 'search result date');
+      need(Array.isArray(f.personIds) && (f.personIds as unknown[]).every((id) => typeof id === 'string' && Object.hasOwn(s.people as Obj, id)), 'search result names');
+    }
+  }
   const offers = (s.delegation as Obj).coaching;
   need(offers === undefined || typeof offers === 'boolean', 'delegation coaching');
   const places = s.coaching === undefined ? [] : rows(s.coaching, 'coaching');

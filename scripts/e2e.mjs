@@ -33,7 +33,7 @@ async function run(width, height, recruit) {
   };
   const tab = (name) => page.locator('nav').getByRole('button', { name, exact: true }).click();
   const button = (name) => page.getByRole('button', { name }).first();
-  const paused = page.locator('.screen .card[role="status"]');
+  const paused = page.locator('.screen .card.urgent[role="status"]');
   const offerCards = page.locator('.screen .card.urgent', { hasText: ' offer £' });
   const note = (what) => console.log(`${tag}: ${what}`);
   /** The two stored records, exactly as they sit on the device. */
@@ -395,9 +395,149 @@ async function run(width, height, recruit) {
   await context.close();
 }
 
+/** Regional trial with a desk: search, pause, results, follow-up, and an offer due the same day. */
+async function scoutingTrial(width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
+  const page = await context.newPage();
+  page.on('dialog', (d) => d.accept());
+  page.on('pageerror', (e) => failures.push(`${width} scouting: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width} scouting: console ${m.text()}`); });
+  const tag = `${width}-scouting`;
+  const tab = (name) => page.locator('nav').getByRole('button', { name, exact: true }).click();
+  const button = (name) => page.getByRole('button', { name }).first();
+  const saved = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const req = indexedDB.open('football-annual', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('career');
+      const current = tx.objectStore('career').get('current');
+      tx.oncomplete = () => { db.close(); resolve(JSON.parse(current.result)); };
+    };
+  }));
+  const layout = async (name) => {
+    const bad = await page.evaluate(() => {
+      const main = document.querySelector('.screen');
+      return {
+        overflow: main.scrollWidth > main.clientWidth,
+        clipped: [...main.querySelectorAll('button, .col, h1, h2, b, small')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.textContent.slice(0, 30)),
+        small: [...main.querySelectorAll('.search-back button, .follow button, .send button, label.check, .card.urgent button, .found .row')].filter((e) => { const r = e.getBoundingClientRect(); return r.height < 44 || r.width < 44; }).map((e) => e.textContent.slice(0, 20)),
+      };
+    });
+    check(!bad.overflow, `${tag} ${name}: horizontal overflow`);
+    check(!bad.clipped.length, `${tag} ${name}: clipped ${bad.clipped.slice(0, 4).join(' | ')}`);
+    check(!bad.small.length, `${tag} ${name}: targets under 44px ${bad.small.slice(0, 4).join(' | ')}`);
+    await page.screenshot({ path: `${out}/${tag}-${name}.png` });
+  };
+  const reload = async () => { await page.reload(); await page.locator('.clubbar').or(page.locator('nav')).first().waitFor(); };
+  const results = page.locator('.screen section', { has: page.getByRole('heading', { name: 'Search results' }) });
+  const card = page.locator('.screen .search-back');
+  const pauseBox = () => page.getByRole('checkbox', { name: 'Pause Play when a search returns names' });
+
+  await page.goto(url);
+  await button('Play match').waitFor();
+  await tab('Club');
+  await page.getByRole('tab', { name: 'Projects' }).click();
+  await page.locator('.screen select').selectOption('Home counties');
+  await button('Review regional scouting desk').click();
+  await page.waitForTimeout(520);
+  await button(/^Spend £/).click();
+  await page.getByText('✓ Built').waitFor();
+
+  await tab('Scout');
+  await page.locator('.controls select').selectOption('Home counties');
+  check(!await pauseBox().isChecked(), `${tag}: report pause not off by default`);
+  check((await page.locator('.send small').allTextContents()).every((t) => t === 'Report due S1 · W1 · 6 days'), `${tag}: due date beside Send is wrong`);
+  await pauseBox().check();
+  await layout('booking');
+  await button(/^Send ·/).click();
+  await button(/^Send ·/).click();
+  const booked = await saved();
+  check(booked.pauseReports === true && booked.assignments.length === 2, `${tag}: pause choice or two searches not saved`);
+
+  await tab('Home');
+  await page.waitForTimeout(520);
+  await button('Play match').click();
+  await card.waitFor();
+  const stopped = await saved();
+  check(stopped.day === 6 && !stopped.fixtures.some((f) => f.result), `${tag}: Play did not pause on the report day before the match (day ${stopped.day})`);
+  check(stopped.finds?.length === 2 && await card.count() === 1, `${tag}: two searches not combined into one card`);
+  const names = stopped.finds.flatMap((f) => f.personIds).map((id) => `${stopped.people[id].first} ${stopped.people[id].last}`);
+  const told = await card.textContent();
+  check(names.every((n) => told.includes(n)), `${tag}: card does not name everyone found: ${told}`);
+  await layout('search-back');
+  await reload();
+  await card.waitFor();
+
+  // Saved-state injection: an offer due today, and one found name that has since become unavailable.
+  const edited = await saved();
+  const mine = Object.values(edited.people).find((p) => p.clubId === edited.userClub && p.squad === 'senior');
+  const bidId = `b${++edited.serial}`;
+  edited.bids.push({ id: bidId, day: edited.day, deadline: edited.day, personId: mine.id, buyer: edited.fixtureClubs.find((c) => c !== edited.userClub), seller: edited.userClub,
+    fee: 10_000_000, wage: 100_000, countered: false, status: 'open', reason: 'e2e offer', dossier: { estimate: 60, appeal: 50, standing: 50, market: 10_000_000 } });
+  const gone = edited.finds[1].personIds[0];
+  edited.people[gone].squad = 'free';
+  await tab('Club');
+  await button('Settings').click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'same-day.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(edited)) });
+  const refused = page.locator('.screen [role="alert"]');
+  await card.or(refused).first().waitFor();
+  if (await refused.count()) throw new Error(`${tag}: injected save refused: ${await refused.textContent()}`);
+  await card.waitFor({ timeout: 5000 });
+  const offer = page.locator('.screen .card.urgent', { hasText: ' offer £' });
+  check((await offer.textContent()).includes('0 days left'), `${tag}: same-day offer not shown beside the results`);
+  check(await button('Play match').isDisabled(), `${tag}: Play enabled with an offer due today`);
+  await layout('same-day-offer');
+  await offer.getByRole('button', { name: 'Decline', exact: true }).click();
+  check((await saved()).bids.find((b) => b.id === bidId).status === 'rejected', `${tag}: same-day offer could not be answered`);
+  check(await card.count() === 1 && await button('Play match').isEnabled(), `${tag}: answering the offer lost the results card or left Play blocked`);
+
+  await card.getByRole('button', { name: 'Open Scout' }).click();
+  const follow = results.getByRole('button', { name: /^Follow up/ });
+  check(await follow.count() === 4, `${tag}: expected four follow-ups, found ${await follow.count()}`);
+  check(await follow.nth(2).isDisabled() && (await results.textContent()).includes('No longer available to follow'), `${tag}: unavailable follow-up lacks a visible reason`);
+  check(/£\S+ · report due S\d+ · W\d+/.test(await follow.first().textContent()), `${tag}: follow-up lacks fee or due date`);
+  await layout('results');
+  await results.locator('.found .row').last().click();
+  await page.getByRole('heading', { name: 'Scout report' }).waitFor();
+  await page.getByRole('button', { name: 'Back' }).click();
+  check(await follow.count() === 4, `${tag}: Back did not return to the results`);
+  await reload();
+  await tab('Scout');
+  check(await follow.count() === 4, `${tag}: results lost on reload`);
+
+  const before = await saved();
+  const chosen = before.finds[0].personIds[0];
+  await follow.first().dblclick();
+  const after = await saved();
+  check(after.assignments.length === 1 && after.assignments[0].personId === chosen, `${tag}: follow-up not booked exactly once`);
+  check(after.txns.length === before.txns.length + 1, `${tag}: follow-up charged ${after.txns.length - before.txns.length} times`);
+  check(await follow.count() === 2, `${tag}: the sent scout's list did not close`);
+  await reload();
+  await tab('Scout');
+  check(await follow.count() === 2 && (await saved()).assignments[0]?.personId === chosen && await pauseBox().isChecked(), `${tag}: follow-up state lost on reload`);
+  await layout('followed');
+
+  await tab('Home');
+  for (let i = 0; i < 5 && !await page.getByRole('heading', { name: 'Full time' }).count(); i++) {
+    await tab('Home');
+    // Answers within half a second of Play are ignored as part of the same double tap.
+    await page.waitForTimeout(520);
+    if (await button('Decline all offers').count()) await button('Decline all offers').click();
+    await page.waitForTimeout(520);
+    await button('Play match').click();
+  }
+  await page.getByRole('heading', { name: 'Full time' }).waitFor({ timeout: 5000 });
+  await tab('Home');
+  check(await card.count() === 0, `${tag}: search card still up after the match`);
+  await context.close();
+}
+
 await run(375, 812, true);
 await run(430, 932, false);
+await scoutingTrial(375, 812);
+await scoutingTrial(430, 932);
 await browser.close();
 server.httpServer.close();
-console.log(failures.length ? `FAIL\n${failures.join('\n')}` : 'PASS: 375x812 recruit/counter path (scout out) and 430x932 decline-all path (no scout)');
+console.log(failures.length ? `FAIL\n${failures.join('\n')}` : 'PASS: 375x812 recruit/counter path (scout out) and 430x932 decline-all path (no scout), plus the desk scouting trial at both widths');
 process.exit(failures.length ? 1 : 0);

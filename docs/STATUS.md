@@ -1,6 +1,6 @@
 # Status
 
-**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 5 · **Rules version** 3 · `main` untouched.
+**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 6 · **Rules version** 3 · `main` untouched.
 
 ## State
 Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. The independent re-review of `5c7d066` found two more medium issues, fixed below; that patch has not yet been re-reviewed.
@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 118 pass (was 37) |
+| Unit and scenario tests | `npm test` | 125 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -134,6 +134,23 @@ The extra 0.29 (about a tenth of a season's growth) is the measured effect; none
 
 **The desk barely matters.** A manager can only act on match days or when play pauses, so a report arriving a day sooner almost never changes a choice: the same number of trips and no more signings.
 
+## Regional scouting trial
+With a desk, a search in its region lists the names found, each with a follow-up: the returning scout watches that player at the usual £2k and six days. It closes when that scout is sent out again. A setting, off by default and open to everyone, stops Play on the day a search returns names. Nothing is sent or spent automatically. Saves are schema 6.
+
+The follow-up is a shortcut: the same assignment was already possible from the player screen, desk or not. The desk's real edge stays one day per trip.
+
+Measured (`desk`, seeds 21–44, 8 seasons, one region, Iberia; no more searches in a season after an empty one). *Quick* acts on match days; *active* stops for results and reports. *Wide* is a third name per desk search, **not in the game**.
+
+| | None quick | Desk quick | Wide quick | None active | Desk active | Wide active |
+|---|---|---|---|---|---|---|
+| Reports before a rival signed | 213 | 214 | 200 | 230 | 237 | 229 |
+| Lost to a rival first | 15 | 12 | 11 | 0 | 0 | 0 |
+| Prospects signed | 49 | 54 | 47 | 74 | 73 | 72 |
+| First report of a season, mean day | 23.4 | 22.5 | 22.3 | 12.5 | 10.9 | 10.8 |
+| Signed players turned professional | 24 | 22 | 23 | 30 | 30 | 27 |
+
+Acting promptly matters far more than the desk. A third name did not help: the region runs out first. Over half of all searches were empty even with the manager giving up after one. At career start unseen players number 12–14 in the home counties and 0–4 in each other region (four seeds sampled). The arms are not identical worlds after the first season (trips shift later player generation), so small gaps are noise.
+
 ## Funding rules (third review, of `531f912`)
 While a deal waits for a window, anything that adds wages or spends cash (promotion, renewal, signing, scouting, a second deal) is refused if certain income would no longer pay it. A surplus is never counted in advance; a deficit is. Cuts are always allowed, and so is anything needed for 18 seniors and line cover. A deal that will wait must itself survive the wait, which also lowers the largest offer shown. At season end, staff keep a good player on current terms when a rise would take promised money. The project reserve looks 52 weeks ahead, across the season end. The internal audit found seven further faults in the first fix, all closed. Tests: `funding`. Computer clubs deal only inside open windows, so the eight-seed figures are unchanged, with no agreed deal failing for money.
 
@@ -175,6 +192,6 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Independent review of the coaching commit on issue #1.
-2. Design, for the reviewer: give the desk an effect that matters (or a way to act when a report lands); decide whether computer clubs should all end up with coaching.
+1. Independent review of the coaching timing and scouting commits on issue #1.
+2. For the reviewer: regional supply limits any desk benefit; decide on more prospects per region or a different desk edge. Do not add a third name per search as measured.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.

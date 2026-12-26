@@ -1,4 +1,5 @@
-import { tripDays } from './projects';
+import { deskCovers, tripDays } from './projects';
+import { PROJECTS } from './rules';
 import { FAMILY_SKILLS, MONEY, ROLE_WEIGHTS, FAMILIES, SKILLS, YEAR } from './rules';
 import { NAMES, REGIONS } from './data';
 import type { Assignment, Dossier, GameState, Observation, Person } from './types';
@@ -120,6 +121,17 @@ export function assign(s: GameState, scoutId: string, personId: string | null, r
   const a: Assignment = { id: `a${++s.serial}`, scoutId, personId, region, start: s.day, due: s.day + tripDays(s, s.userClub, personId ? NAMES[s.people[personId].nat].region : region) };
   spend(s, s.userClub, MONEY.assignment, `scout:${a.id}`, 'scouting', 'Scouting assignment');
   s.assignments.push(a);
+  // Once a scout is out again, their last search can no longer be followed up.
+  if (s.finds) s.finds = s.finds.filter((f) => f.scoutId !== scoutId);
+}
+
+/** The desk's follow-up: send the returning scout straight to one of the names, at the usual fee and time. */
+export function followUpError(s: GameState, findId: string, personId: string): string | null {
+  const find = (s.finds ?? []).find((f) => f.id === findId);
+  if (!find || !find.personIds.includes(personId)) return 'That search can no longer be followed up';
+  if (!deskCovers(s, s.userClub, find.region, find.day)) return 'Follow-ups come with a scouting desk in that region';
+  if (s.people[personId].squad !== 'pool') return 'No longer available to follow';
+  return assignmentError(s, find.scoutId, personId, null);
 }
 
 export function completeAssignments(s: GameState): void {
@@ -148,7 +160,8 @@ export function completeAssignments(s: GameState): void {
       const found = Object.values(s.people)
         .filter((p) => p.squad === 'pool' && !s.dossiers[p.id] && NAMES[p.nat].region === a.region)
         .sort((x, y) => x.id.localeCompare(y.id));
-      const picks = rng.shuffle(found).slice(0, 2);
+      const picks = rng.shuffle(found).slice(0, 2 + (deskCovers(s, s.userClub, a.region!, s.day) ? PROJECTS.desk.extraFinds : 0));
+      if (picks.length) (s.finds ??= []).push({ id: a.id, scoutId: scout.id, region: a.region!, day: s.day, personIds: picks.map((p) => p.id) });
       for (const p of picks) discover(s, p.id, scout.id);
       s.inbox.push({
         id: `in-${a.id}`, day: s.day, title: `${a.region} trip: ${picks.length ? `${picks.length} found` : 'nobody new'}`,

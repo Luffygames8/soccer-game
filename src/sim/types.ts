@@ -64,6 +64,9 @@ export interface Assignment {
   start: number; due: number;
 }
 
+/** A regional search that found someone, kept until that scout is sent out again or the season ends. */
+export interface Find { id: string; scoutId: string; region: string; day: number; personIds: string[] }
+
 export interface Club {
   id: string; name: string; short: string; colors: [string, string]; crest: 'shield' | 'round'; motif: number;
   policy: 'academy' | 'trader' | 'challenger' | 'veteran';
@@ -178,6 +181,9 @@ export interface GameState {
   scouts: { id: string; name: string; judgment: number }[];
   dossiers: Record<string, Dossier>;
   assignments: Assignment[];
+  finds?: Find[];
+  /** Play stops when a regional search comes back with names. Off unless chosen. */
+  pauseReports?: boolean;
   fixtures: Fixture[];
   lots: Record<string, number>;
   lineup: (string | null)[];

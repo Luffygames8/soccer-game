@@ -51,6 +51,8 @@ export function Home() {
   const home = next?.home === s.userClub;
   const opponent = next ? s.clubs[home ? next.away : next.home] : null;
   const pending = s.assignments.filter((a) => next && a.due <= next.day);
+  const playedToday = s.fixtures.some((f) => f.day === s.day && f.result && (f.home === s.userClub || f.away === s.userClub));
+  const arrived = s.pauseReports && !playedToday ? (s.finds ?? []).filter((f) => f.day === s.day) : [];
 
   const openLink = (link?: string) => {
     if (!link) return;
@@ -96,6 +98,13 @@ export function Home() {
         </div>
       )}
 
+      {arrived.length > 0 && (
+        <div className="card search-back" role="status">
+          <p><b>Search back: {[...new Set(arrived.map((f) => f.region))].join(', ')}.</b> Found {arrived.flatMap((f) => f.personIds).map((id) => `${s.people[id].first} ${s.people[id].last}`).join(', ')}.</p>
+          <button className="secondary wide" onClick={() => go({ name: 'scout' })}>Open Scout</button>
+        </div>
+      )}
+
       {next && opponent ? (
         <div className="fixture">
           <div className="versus"><Crest club={club} size={44} /><div><h2>{club.short} v {opponent.short}</h2><p className="meta">League · Round {next.round + 1} of 14 · {home ? 'Home' : 'Away'} · {dateLabel(next.day)}</p></div><Crest club={opponent} size={44} /></div>
@@ -113,7 +122,10 @@ export function Home() {
         <div className="fixture">
           <h2 className="center">Season {s.season + 1} is complete</h2>
           {expiring.length > 0 && <p className="warn">Contracts ending: {expiring.map((p) => p.last).join(', ')}. Renew them from the squad, or let them leave.</p>}
-          <button className="primary" disabled={pausing.length > 0} onClick={() => act({ type: 'endSeason', letContractsLapse: expiring.length > 0 })}>
+          <button className="primary" disabled={pausing.length > 0} onClick={() => {
+            act({ type: 'endSeason', letContractsLapse: expiring.length > 0 });
+            document.querySelector('.screen')?.scrollTo({ top: 0 });
+          }}>
             {expiring.length ? `Let ${expiring.length} leave and finish season` : 'Finish season'}
           </button>
         </div>

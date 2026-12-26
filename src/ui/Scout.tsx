@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { REGIONS } from '../sim/data';
-import { assignmentError } from '../sim/scout';
+import { NAMES, REGIONS } from '../sim/data';
+import { assignmentError, followUpError } from '../sim/scout';
 import { gbp } from '../sim/money';
 import { MONEY } from '../sim/rules';
-import { tripDays } from '../sim/projects';
+import { deskCovers, tripDays } from '../sim/projects';
 import { members } from '../sim/squad';
 import { Header, PlayerRow, Section, Tabs, useGame } from './common';
 import { ability, dateLabel, playerAge } from './view';
@@ -12,6 +12,8 @@ export function Scout() {
   const { s, act, tab } = useGame();
   const [view, setView] = tab('scout', 'Prospects');
   const [region, setRegion] = useState<string>(REGIONS[0]);
+  const days = tripDays(s, s.userClub, region);
+  const finds = (s.finds ?? []).filter((f) => deskCovers(s, s.userClub, f.region, f.day));
   const known = Object.values(s.dossiers).map((d) => ({ d, p: s.people[d.personId] }))
     .filter(({ p }) => p.clubId !== s.userClub && p.squad !== 'retired' && p.squad !== 'departed')
     .filter(({ d, p }) => (view === 'Shortlist' ? d.shortlisted : view === 'League' ? p.squad === 'senior' : p.squad !== 'senior'))
@@ -21,7 +23,37 @@ export function Scout() {
 
   return (
     <>
-      <Header title="Scout" sub={`${gbp(MONEY.assignment)} per assignment · ${tripDays(s, s.userClub, region)} days to search ${region}`} />
+      <Header title="Scout" sub={`${gbp(MONEY.assignment)} per assignment · ${days} days to search ${region}`} />
+      {finds.length > 0 && (
+        <Section title="Search results">
+          {finds.map((f) => {
+            const scout = s.scouts.find((x) => x.id === f.scoutId)!;
+            return (
+              <div key={f.id}>
+                <p className="meta pad">{f.region} · {scout.name} · back {dateLabel(f.day)}. Sending {scout.name} out again, here or elsewhere, closes these follow-ups.</p>
+                <div className="row head"><span className="who">Player</span><span className="col">Est.</span><span className="col wide-col">Pot.</span><span className="col">Seen</span></div>
+                {f.personIds.map((id) => {
+                  const p = s.people[id];
+                  const a = ability(s, p);
+                  const why = followUpError(s, f.id, id);
+                  const due = s.day + tripDays(s, s.userClub, NAMES[p.nat].region);
+                  const whyId = `why-${f.id}-${id}`;
+                  return (
+                    <div key={id} className="found">
+                      <PlayerRow person={p} sub={`${playerAge(s, p)} · ${p.role} · ${p.clubId ? s.clubs[p.clubId].short : p.squad === 'pool' && p.cost !== undefined ? `trial ${gbp(p.cost)}` : 'unattached'}`}
+                        cols={[a.currentLabel, <span className="range">{a.potentialLabel}</span>, a.knowledge === null ? '—' : `${Math.round(a.knowledge * 100)}%`]} />
+                      <div className="follow">
+                        <button className="secondary wide" disabled={!!why} aria-describedby={why ? whyId : undefined} onClick={() => act({ type: 'followUp', findId: f.id, personId: id })}>Follow up {p.last} · {gbp(MONEY.assignment)} · report due {dateLabel(due)}</button>
+                        {why && <p id={whyId} className="warn">{why}</p>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </Section>
+      )}
       <Section title="Your scouts">
         {s.scouts.map((sc) => {
           const a = s.assignments.find((x) => x.scoutId === sc.id);
@@ -29,11 +61,17 @@ export function Scout() {
           return (
             <div key={sc.id} className="row static">
               <span className="who"><b>{sc.name}</b><small>Judgment {Math.round(sc.judgment * 100)} · {a ? `${a.personId ? `watching ${s.people[a.personId].last}` : `touring ${a.region}`} until ${dateLabel(a.due)} (${a.due - s.day} days)` : 'free'}</small></span>
-              {!a && <button className="secondary" disabled={!!err} title={err ?? undefined} onClick={() => act({ type: 'scout', scoutId: sc.id, personId: null, region })}>Send · {gbp(MONEY.assignment)}</button>}
+              {!a && (
+                <span className="send">
+                  <button className="secondary" disabled={!!err} title={err ?? undefined} onClick={() => act({ type: 'scout', scoutId: sc.id, personId: null, region })}>Send · {gbp(MONEY.assignment)}</button>
+                  <small>{err ?? `Report due ${dateLabel(s.day + days)} · ${days} days`}</small>
+                </span>
+              )}
             </div>
           );
         })}
         <div className="controls"><label>Region to search<select value={region} onChange={(e) => setRegion(e.target.value)}>{REGIONS.map((r) => <option key={r}>{r}</option>)}</select></label></div>
+        <label className="check"><input type="checkbox" checked={!!s.pauseReports} onChange={(e) => act({ type: 'pauseReports', value: e.target.checked })} />Pause Play when a search returns names</label>
       </Section>
       <Tabs value={view} onChange={setView} items={['Prospects', 'League', 'Shortlist']} />
       <div className="row head"><span className="who">Player</span><span className="col">Est.</span><span className="col wide-col">Pot.</span><span className="col">Seen</span></div>

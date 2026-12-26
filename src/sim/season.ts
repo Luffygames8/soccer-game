@@ -346,6 +346,8 @@ export function rollover(s: GameState): void {
     }
   }
   startSeason(s);
+  // A search returning at the very end stays open to follow up while a name is still available.
+  if (s.finds) s.finds = s.finds.filter((f) => f.personIds.some((id) => s.people[id].squad === 'pool'));
   // Computer-run clubs build under the same money rules, when their youth policy makes it worth it. They
   // send no scouts, so a scouting desk would do nothing for them. Places are filled after the intake.
   for (const c of s.fixtureClubs) {
