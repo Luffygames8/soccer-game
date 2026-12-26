@@ -1,0 +1,109 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createCareer, dispatch, type Command } from '../sim/commands';
+import type { GameState } from '../sim/types';
+import { loadCareer, writeCareer } from '../storage/db';
+import { Icon } from './art';
+import { GameContext, type Route } from './common';
+import { Home } from './Home';
+import { Squad } from './Squad';
+import { Scout } from './Scout';
+import { Academy } from './Academy';
+import { Club } from './Club';
+import { Compare, Player } from './Player';
+import { AwardPage, Feed, Match, Settings, TablePage } from './Pages';
+
+const TABS = [['home', 'Home'], ['squad', 'Squad'], ['scout', 'Scout'], ['academy', 'Academy'], ['club', 'Club']] as const;
+const freshSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
+const slow = new Set<Command['type']>(['play', 'advance', 'endSeason']);
+
+export function App() {
+  const [state, setState] = useState<GameState | null>(null);
+  const [notice, setNotice] = useState('');
+  const [blocked, setBlocked] = useState('');
+  const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
+  const tabs = useRef<Record<string, string>>({});
+  const [, redraw] = useState(0);
+  const live = useRef<GameState | null>(null);
+  const lastSlow = useRef(0);
+  const scrolls = useRef<number[]>([]);
+  const main = useRef<HTMLElement>(null);
+  const restore = useRef(0);
+
+  const commit = useCallback((next: GameState) => {
+    live.current = next;
+    setState(next);
+    // A test fixture never overwrites a real career.
+    if (!next.fixtureMode) writeCareer(next).catch(() => setNotice('Could not save on this device. Export your career from Club settings.'));
+  }, []);
+
+  useEffect(() => {
+    loadCareer().then(({ state: saved, warning }) => {
+      if (warning) setNotice(warning);
+      commit(saved ?? createCareer(freshSeed()));
+    }).catch((e: Error) => setBlocked(e.message));
+  }, [commit]);
+
+  const route = stack[stack.length - 1];
+  useLayoutEffect(() => { if (main.current) main.current.scrollTop = restore.current; restore.current = 0; }, [stack]);
+
+  if (blocked) return <main className="screen"><h1>Your save was left untouched</h1><p>{blocked}</p></main>;
+  if (!state) return <main className="screen"><p className="empty">Opening your career…</p></main>;
+
+  const go = (r: Route) => {
+    scrolls.current[stack.length - 1] = main.current?.scrollTop ?? 0;
+    if (TABS.some(([t]) => t === r.name)) setStack([r]);
+    else setStack([...stack, r]);
+  };
+  const back = () => {
+    if (stack.length < 2) return;
+    restore.current = scrolls.current[stack.length - 2] ?? 0;
+    setStack(stack.slice(0, -1));
+  };
+  const act = (command: Command): boolean => {
+    if (slow.has(command.type)) {
+      if (Date.now() - lastSlow.current < 500) return false; // double tap
+      lastSlow.current = Date.now();
+    }
+    const out = dispatch(live.current!, command, state.rev);
+    if (out.error) { setNotice(out.error); return false; }
+    if (out.state === live.current) return false;
+    setNotice('');
+    commit(out.state);
+    return true;
+  };
+  const tab = (key: string, initial: string): [string, (v: string) => void] =>
+    [tabs.current[key] ?? initial, (v) => { tabs.current[key] = v; redraw((n) => n + 1); }];
+  const newCareer = () => { tabs.current = {}; commit(createCareer(freshSeed())); setStack([{ name: 'home' }]); };
+
+  const page = () => {
+    switch (route.name) {
+      case 'home': return <Home />;
+      case 'squad': return <Squad />;
+      case 'scout': return <Scout />;
+      case 'academy': return <Academy />;
+      case 'club': return <Club />;
+      case 'player': return <Player key={route.id} id={route.id} />;
+      case 'compare': return <Compare id={route.id} other={route.other} />;
+      case 'table': return <TablePage />;
+      case 'match': return <Match id={route.id} />;
+      case 'feed': return <Feed />;
+      case 'award': return <AwardPage id={route.id} />;
+      case 'settings': return <Settings />;
+    }
+  };
+
+  const root = stack[0].name;
+  return (
+    <GameContext.Provider value={{ s: state, act, go, back, tab, newCareer, loadState: (s) => { tabs.current = {}; commit(s); } }}>
+      <div className="app">
+        <main ref={main} className="screen">{page()}</main>
+        {notice && <button className="toast" role="alert" onClick={() => setNotice('')}>{notice} <span>Dismiss</span></button>}
+        <nav>
+          {TABS.map(([t, label]) => (
+            <button key={t} aria-current={root === t ? 'page' : undefined} onClick={() => go({ name: t })}><Icon name={t} />{label}</button>
+          ))}
+        </nav>
+      </div>
+    </GameContext.Provider>
+  );
+}

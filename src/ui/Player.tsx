@@ -1,0 +1,218 @@
+import { useState } from 'react';
+import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, type Family } from '../sim/rules';
+import { gbp, spendable } from '../sim/money';
+import { assignmentError } from '../sim/scout';
+import { promoteError, releaseError, renewError, roundWage, sellerFloor, signTrialError, wageDemand, windowOpen } from '../sim/market';
+import { members } from '../sim/squad';
+import { nextFixture } from '../sim/season';
+import { inducted } from '../sim/legacy';
+import { ovr } from '../sim/ratings';
+import type { Person } from '../sim/types';
+import { Portrait } from './art';
+import { Header, Section, Stats, Tabs, useGame } from './common';
+import { ability, dateLabel, name, playerAge, seasonLabel } from './view';
+
+function Attributes({ person, only }: { person: Person; only?: number[] }) {
+  const { s } = useGame();
+  const a = ability(s, person);
+  if (!a.attrs) return <p className="empty">Unknown. Send a scout to build a file.</p>;
+  const fams = FAMILIES.filter((f) => (person.role === 'GK' ? f === 'K' || ROLE_WEIGHTS.GK[f] : f !== 'K'));
+  return (
+    <>
+      {fams.map((f) => {
+        const ids = FAMILY_SKILLS[f].filter((i) => !only || only.includes(i));
+        if (!ids.length) return null;
+        return (
+          <Section key={f} title={FAMILY_NAMES[f]}>
+            {ids.map((i) => (
+              <div key={i} className="attr">
+                <span>{SKILLS[i]}</span>
+                <span className="bar"><i style={{ width: `${a.attrs![i]}%` }} /></span>
+                <b>{a.own ? a.attrs![i] : `${Math.max(1, a.attrs![i] - a.attrWidth)}–${Math.min(99, a.attrs![i] + a.attrWidth)}`}</b>
+              </div>
+            ))}
+          </Section>
+        );
+      })}
+      {!a.own && <p className="meta pad">Ranges are your scout's estimate.</p>}
+    </>
+  );
+}
+
+const keySkills = (p: Person) => FAMILIES.filter((f) => ROLE_WEIGHTS[p.role][f]).sort((a, b) => ROLE_WEIGHTS[p.role][b] - ROLE_WEIGHTS[p.role][a])
+  .slice(0, 3).flatMap((f) => FAMILY_SKILLS[f].slice(0, 2));
+
+function Career({ person }: { person: Person }) {
+  const { s } = useGame();
+  const milestones = s.milestones.filter((m) => m.personId === person.id).sort((a, b) => a.day - b.day);
+  const lines = [...person.seasons].sort((a, b) => b.season - a.season);
+  const moves = s.transfers.filter((t) => t.personId === person.id);
+  const report = s.dossiers[person.id]?.observations;
+  return (
+    <>
+      <Section title="Season by season (league)">
+        <table className="data">
+          <thead><tr><th className="left">Season</th><th className="left">Club</th><th>Apps</th><th>Mins</th><th>{person.role === 'GK' ? 'Sv' : 'G'}</th><th>{person.role === 'GK' ? 'CS' : 'A'}</th></tr></thead>
+          <tbody>{lines.map((l) => <tr key={`${l.season}${l.clubId}`}><td className="left">{seasonLabel(l.season)}</td><td className="left">{s.clubs[l.clubId].short}</td><td>{l.apps}</td><td>{l.minutes}</td><td>{person.role === 'GK' ? l.saves : l.goals}</td><td>{person.role === 'GK' ? l.cleanSheets : l.assists}</td></tr>)}</tbody>
+        </table>
+        {!lines.length && <p className="empty">No senior appearances yet.</p>}
+      </Section>
+      <Section title="Milestones">
+        <ul className="timeline">{milestones.map((m) => <li key={m.id}><b>{dateLabel(m.day)}</b> {m.text}</li>)}</ul>
+        {!milestones.length && <p className="empty">Nothing recorded yet.</p>}
+      </Section>
+      {moves.length > 0 && <Section title="Moves"><ul className="timeline">{moves.map((t, i) => <li key={i}><b>{dateLabel(t.day)}</b> {t.from ? s.clubs[t.from].short : 'Unattached'} → {t.to ? s.clubs[t.to].short : 'Unattached'}{t.fee ? ` · ${gbp(t.fee)}` : ''}</li>)}</ul></Section>}
+      {report && report.length > 0 && (
+        <Section title="Scouting file, original first">
+          {report.map((o, i) => (
+            <div key={i} className="note">
+              <p className="meta">{dateLabel(o.day)} · {o.scout}{i === 0 ? ' · original report' : ''} · {o.minutes} minutes seen</p>
+              <p>Current {o.current[0]}–{o.current[1]} · potential {o.potential[0]}–{o.potential[1]} · {Math.round(o.knowledge * 100)}% known</p>
+              <p>{o.note}</p>
+            </div>
+          ))}
+        </Section>
+      )}
+    </>
+  );
+}
+
+export function Player({ id }: { id: string }) {
+  const { s, act, go, tab } = useGame();
+  const p = s.people[id];
+  const mine = p.clubId === s.userClub;
+  const retired = p.squad === 'retired' || p.squad === 'departed';
+  const [view, setView] = tab(`player:${id}`, 'Overview');
+  const d = s.dossiers[id];
+  const a = ability(s, p);
+  const years = playerAge(s, p);
+  const club = p.clubId ? s.clubs[p.clubId] : null;
+  const [fee, setFee] = useState(() => (p.squad === 'senior' && !mine ? Math.ceil((sellerFloor(s, p) * 0.9) / 1e7) * 0.1 : 0));
+  const promise = s.promises.filter((x) => x.personId === id).at(-1);
+  const debut = p.clubId ? p.debut[p.clubId] : undefined;
+  const wage = p.contract?.wage ?? roundWage(wageDemand(s, p));
+  const scout = s.scouts.find((x) => !s.assignments.some((y) => y.scoutId === x.id));
+  const scoutError = scout ? assignmentError(s, scout.id, id, null) : 'Both scouts are busy';
+
+  const incumbents = members(s, s.userClub, 'senior').filter((x) => x.role === p.role && x.id !== id).sort((x, y) => ovr(y) - ovr(x));
+  const best = incumbents[0];
+  const call = !a.own && d?.estimate
+    ? d.knowledge < 0.5 ? ['Watch again', 'Too little has been seen to judge.']
+      : (d.estimate.potLow + d.estimate.potHigh) / 2 >= (best ? ovr(best) + 3 : 60) ? ['Sign', `Upside looks above your current ${p.role}.`]
+        : ['Pass', `Unlikely to better your current ${p.role}.`]
+    : null;
+
+  const to = years <= 18 && members(s, s.userClub, 'academy').length < 12 ? 'academy' : 'senior';
+  const trial = p.squad === 'pool' || p.squad === 'free';
+  const trialError = trial ? signTrialError(s, s.userClub, p, to) : null;
+
+  return (
+    <>
+      <Header title={mine ? 'Player' : retired ? 'Career' : 'Scout report'}>back</Header>
+      <div className="identity">
+        <Portrait person={p} size={96} years={years} club={club} />
+        <div>
+          <h2>{name(p)}</h2>
+          <p className="meta">{years} · {p.nat} · {p.foot}-footed</p>
+          <p className="meta">{ROLE_NAMES[p.role]}{p.secondary.length ? ` / ${p.secondary.map((r) => ROLE_NAMES[r]).join(', ')}` : ''}</p>
+          <p className="meta">{retired ? 'Retired' : club ? `${club.name}${p.squad === 'academy' ? ' academy' : ''}` : 'Unattached'}</p>
+        </div>
+      </div>
+      <Tabs value={view} onChange={setView} items={['Overview', 'Attributes', 'Career']} />
+
+      {view === 'Attributes' && <Attributes person={p} />}
+      {view === 'Career' && <Career person={p} />}
+      {view === 'Overview' && (
+        <>
+          {call && !retired && <div className="card"><p><b className="verdict">{call[0]}</b> {call[1]}</p></div>}
+          {!retired && <Stats items={[[a.currentLabel, a.own ? 'Ability' : 'Current est.'], [a.potentialLabel, 'Potential range'],
+            mine ? [`${Math.round(p.fitness)}%`, p.injuredUntil > s.day ? `Injured ${p.injuredUntil - s.day}d` : 'Fitness'] : [a.knowledge === null ? '—' : `${Math.round(a.knowledge * 100)}%`, 'Knowledge']]} />}
+          {!retired && <Stats items={[
+            ...(trial ? [[gbp(p.cost ?? 0), 'Trial fee'] as [string, string]] : mine ? [] : [[gbp(sellerFloor(s, p)), 'Likely price'] as [string, string]]),
+            [`${gbp(wage)}/wk`, p.contract ? 'Wage' : 'Senior wage est.'],
+            [p.contract ? `S${p.contract.until + 1}` : '—', 'Contract to'],
+          ]} />}
+          {trial && p.poolDeadline && <p className="warn pad">Another club may move after {dateLabel(p.poolDeadline)} ({p.poolDeadline - s.day} days){s.assignments.some((x) => x.personId === id && x.due > p.poolDeadline!) ? '. Your scout will not report in time.' : '.'}</p>}
+          {!retired && a.attrs && <Attributes person={p} only={keySkills(p)} />}
+          {d && !mine && <Section title="Scout notes"><ul className="notes"><li><b>Strength:</b> {d.strength}</li><li><b>Risk:</b> {d.risk}</li></ul></Section>}
+          {!mine && !retired && best && a.current !== null && (
+            <p className="meta pad">Your best {p.role}: {name(best)}, ability {Math.round(ovr(best))} against an estimated {a.current} here. <button className="link" onClick={() => go({ name: 'compare', id, other: best.id })}>Compare</button></p>
+          )}
+          {(mine || retired) && s.clubs && inducted(s, id, s.userClub) && <div className="card honour"><p>Member of the {s.clubs[s.userClub].short} Hall of Fame.</p></div>}
+
+          {!retired && !mine && (
+            <div className="actions">
+              <button className="secondary" onClick={() => act({ type: 'shortlist', personId: id })}>{d?.shortlisted ? 'Remove from shortlist' : 'Shortlist'}</button>
+              <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · 7 days · £2k</button>
+              {scoutError && <p className="meta">{scoutError}</p>}
+              {trial && <>
+                <button className="primary" disabled={!!trialError} onClick={() => act({ type: 'signTrial', personId: id, to })}>Sign to {to === 'academy' ? 'academy' : 'senior squad'} · {gbp(p.cost ?? 0)}</button>
+                {trialError && <p className="warn">{trialError}</p>}
+                {to === 'academy' && <button className="secondary" disabled={!!signTrialError(s, s.userClub, p, 'senior')} onClick={() => act({ type: 'signTrial', personId: id, to: 'senior' })}>Sign straight to senior squad · {gbp(roundWage(wageDemand(s, p)))}/wk</button>}
+              </>}
+              {p.squad === 'senior' && <>
+                <label className="field">Offer (£m)<input type="number" min="0" step="0.1" value={fee} onChange={(e) => setFee(Number(e.target.value))} /></label>
+                <p className="meta">You can commit {gbp(spendable(s, s.userClub).fee)}. {windowOpen(s) ? 'The window is open.' : 'Agreed deals complete when the window opens.'}</p>
+                <button className="primary" disabled={!(fee > 0)} onClick={() => act({ type: 'bid', personId: id, fee: Math.round(fee * 1e8) })}>Offer £{fee.toFixed(1)}m</button>
+                {s.bids.filter((b) => b.personId === id && b.buyer === s.userClub).slice(-1).map((b) => <p key={b.id} className="meta">Last offer: {b.status}. {b.reason}</p>)}
+              </>}
+            </div>
+          )}
+
+          {mine && (
+            <>
+              <Section title="Development">
+                <p className="pad">{debut !== undefined ? (debut < 0 ? 'Senior debut came before this career.' : `Senior debut ${dateLabel(debut)}.`) : 'No senior debut yet.'} Trust {Math.round(p.trust)} · Confidence {Math.round(p.confidence)}</p>
+                <div className="controls"><label>Training focus<select value={p.focus ?? ''} onChange={(e) => act({ type: 'focus', personId: id, focus: (e.target.value || null) as Family | null })}>
+                  <option value="">Balanced (delegated)</option>
+                  {FAMILIES.filter((f) => ROLE_WEIGHTS[p.role][f]).map((f) => <option key={f} value={f}>{FAMILY_NAMES[f]}</option>)}
+                </select></label></div>
+                <p className="meta pad">A focus shifts which skills grow. It does not add growth.</p>
+              </Section>
+              <div className="actions">
+                {p.squad === 'academy' && <>
+                  <p className="meta">Promotion costs {gbp(roundWage(wageDemand(s, p)))} a week. First-team competition: {incumbents.slice(0, 3).map((x) => `${x.last} (${Math.round(ovr(x))})`).join(', ') || 'none'}. A promotion does not guarantee a start.</p>
+                  <button className="primary" disabled={!!promoteError(s, p)} onClick={() => act({ type: 'promote', personId: id })}>Promote to senior squad</button>
+                  {promoteError(s, p) && <p className="warn">{promoteError(s, p)}</p>}
+                </>}
+                {p.squad === 'senior' && nextFixture(s) && <>
+                  <button className="secondary" disabled={promise?.status === 'open'} onClick={() => act({ type: 'promise', personId: id })}>{promise?.status === 'open' ? 'Start promised for next match' : 'Promise a start next match'}</button>
+                  {promise && promise.status !== 'open' && <p className="meta">Last promise {promise.status}.</p>}
+                </>}
+                {p.squad === 'senior' && p.contract && p.contract.until <= s.season && <>
+                  <button className="secondary" disabled={!!renewError(s, p)} onClick={() => act({ type: 'renew', personId: id })}>Renew two years · {gbp(roundWage(wageDemand(s, p)))}/wk</button>
+                  <p className="meta">{renewError(s, p) ?? (s.delegation.contracts ? 'Staff will decide at season end unless you renew now.' : 'They leave at season end unless you renew.')}</p>
+                </>}
+                <button className="secondary" onClick={() => go({ name: 'compare', id, other: best?.id })}>Compare players</button>
+                <button className="secondary" disabled={!!releaseError(s, p)} onClick={() => { if (window.confirm(`Release ${name(p)}? This cannot be undone.`)) act({ type: 'release', personId: id }); }}>Release</button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+export function Compare({ id, other }: { id: string; other?: string }) {
+  const { s } = useGame();
+  const [b, setB] = useState(other ?? members(s, s.userClub, 'senior').find((p) => p.id !== id)!.id);
+  const A = s.people[id], B = s.people[b];
+  const x = ability(s, A), y = ability(s, B);
+  return (
+    <>
+      <Header title="Compare">back</Header>
+      <div className="controls"><label>Against<select value={b} onChange={(e) => setB(e.target.value)}>{members(s, s.userClub).filter((p) => p.id !== id).map((p) => <option key={p.id} value={p.id}>{name(p)} ({p.role})</option>)}</select></label></div>
+      <table className="data">
+        <thead><tr><th className="left">Skill</th><th>{A.last}{x.own ? '' : ' (est.)'}</th><th>{B.last}{y.own ? '' : ' (est.)'}</th><th>Gap</th></tr></thead>
+        <tbody>
+          <tr><td className="left"><b>Ability</b></td><td>{x.currentLabel}</td><td>{y.currentLabel}</td><td>{x.current !== null && y.current !== null ? x.current - y.current : '—'}</td></tr>
+          {x.attrs && y.attrs && keySkills(B).concat(keySkills(A)).filter((v, i, all) => all.indexOf(v) === i).map((i) => (
+            <tr key={i}><td className="left">{SKILLS[i]}</td><td>{x.attrs![i]}</td><td>{y.attrs![i]}</td><td>{x.attrs![i] - y.attrs![i] > 0 ? '+' : ''}{x.attrs![i] - y.attrs![i]}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {!x.attrs && <p className="empty">No attribute estimates for {A.last} yet.</p>}
+    </>
+  );
+}
