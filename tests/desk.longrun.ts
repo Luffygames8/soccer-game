@@ -18,7 +18,7 @@ const WANTED = 65;
 
 function arm(tips: boolean, active: boolean, search: boolean) {
   PROJECTS.desk.tips = tips ? 1 : 0;
-  const t = { searches: 0, refunds: 0, leads: 0, followUps: 0, reportsInTime: 0, lostToRivalFirst: 0, signings: 0, turnedPro: 0, resultStops: 0, scoutingCost: 0, seasonsWithReport: 0, firstReportDay: 0, openingSignings: 0, openingCost: 0, tips: 0, debuts: 0, seasonsWithLead: 0, firstLeadDay: 0, offerStops: 0, tipStops: 0 };
+  const t = { searches: 0, refunds: 0, leads: 0, followUps: 0, reportsInTime: 0, lostToRivalFirst: 0, signings: 0, turnedPro: 0, resultStops: 0, scoutingCost: 0, seasonsWithReport: 0, firstReportDay: 0, openingSignings: 0, openingCost: 0, tips: 0, debuts: 0, seasonsWithLead: 0, firstLeadDay: 0, offerStops: 0 };
   const found: string[] = [];
   for (const seed of SEEDS) {
     let s: GameState = createCareer(seed);
@@ -81,9 +81,7 @@ function arm(tips: boolean, active: boolean, search: boolean) {
           s = settle(s);
           const watching = s.assignments.some((a) => a.personId && a.due <= target.day && a.due > s.day);
           const before = new Set((s.finds ?? []).map((f) => f.id));
-          const tipped = s.inbox.filter((m) => m.id.startsWith('in-tip-')).length;
           s = must(s, { type: active && watching ? 'advance' : 'play' });
-          if (s.inbox.filter((m) => m.id.startsWith('in-tip-')).length > tipped && !s.fixtures.find((f) => f.id === target.id)!.result) t.tipStops++;
           note();
           if (!s.fixtures.find((f) => f.id === target.id)!.result && s.bids.some((b) => b.status === 'open' && b.seller === s.userClub)) t.offerStops++;
           if (active) {

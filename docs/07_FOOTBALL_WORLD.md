@@ -70,7 +70,7 @@ For defender and keeper evaluation, also log individual duel attempts, wins and 
 
 **Recruitment pool.** One finite pool of unattached youngsters shared by every club: 12 at home and 6 in each other region, topped up at two intakes a season.
 
-**Club projects.** Optional, one a season, each once: scouting desk £500k (one region, a day faster), academy coaching £750k (two individual places a season: +10% earned training growth, at most +0.5 overall each). Keep agreed deals and running costs funded; the transfer allowance is separate. A desk also lets its region’s search results be followed up directly, at the normal fee and trip length.
+**Club projects.** Optional, one a season, each once: scouting desk £500k (one region, a day faster), academy coaching £750k (two individual places a season: +10% earned training growth, at most +0.5 overall each). Keep agreed deals and running costs funded; the transfer allowance is separate. A desk also lets its region’s search results be followed up directly, at the normal fee and trip length, and twice a season passes on one unseen local name at no cost.
 
 Store integer pence. **Cash** is the actual bank balance. **Budget** is permission to spend part of it. **Wage room** is a separate recurring limit. A fee reduces cash once at settlement. Reservation during negotiations reduces available funds without creating a second expense.
 

@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 136 pass (was 37) |
+| Unit and scenario tests | `npm test` | 139 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -171,6 +171,22 @@ Seeds 21–28, 25 seasons, computer clubs (`measure`):
 
 Clubs register about 76 pool players per 25-season career, through squad cover (which needs no scouting) and, for players the manager has found, rival signings. These runs never scout, so a manager who finds players and signs none can still see "No new leads" until some leave.
 
+## Desk local tips (rules 4)
+At each intake a club with a desk hears of one unseen player in its region, chosen by seed with nothing about ability read. It is a basic file and an inbox note: no scout travels, nothing is spent, rivals can still sign them, and it never stops Play or the wait for a report. Scout marks them "Local tip". Keyed once per season and intake.
+
+Measured (`desk`, both arms own the desk, tips on or off; 12 fresh seeds in each of Iberia, West Africa and the Nordics, 8 seasons; a control with no searches and no tips shows nothing):
+
+| | Quick, no tips | Quick, tips | Active, no tips | Active, tips |
+|---|---|---|---|---|
+| Regional leads (of which tips) | 1199 (0) | 1203 (481) | 1180 (0) | 1199 (458) |
+| Paid searches | 746 | 468 | 728 | 481 |
+| First lead / first report of a season, day | 12.9 / 40.9 | 5.9 / 23.5 | 12.5 / 24.1 | 7.8 / 20.4 |
+| Unique signings / turned professional / debuts | 138 / 50 / 31 | 146 / 53 / 31 | 191 / 70 / 39 | 188 / 65 / 43 |
+| Scouting fees per signing | £22.9k | £18.4k | £17.3k | £15.1k |
+| Scouting fees, all careers | £3.16m | £2.69m | £3.30m | £2.83m |
+
+Tips bring reports earlier and replace paid searches, but add no leads: supply sets the total, so signings are unchanged. The fees saved (about £13k a career over 8 seasons) are nowhere near the desk's £500k.
+
 ## Funding rules (third review, of `531f912`)
 While a deal waits for a window, anything that adds wages or spends cash (promotion, renewal, signing, scouting, a second deal) is refused if certain income would no longer pay it. A surplus is never counted in advance; a deficit is. Cuts are always allowed, and so is anything needed for 18 seniors and line cover. A deal that will wait must itself survive the wait, which also lowers the largest offer shown. At season end, staff keep a good player on current terms when a rise would take promised money. The project reserve looks 52 weeks ahead, across the season end. The internal audit found seven further faults in the first fix, all closed. Tests: `funding`. Computer clubs deal only inside open windows, so the eight-seed figures are unchanged, with no agreed deal failing for money.
 
@@ -212,6 +228,6 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Independent review of the coaching timing and scouting commits on issue #1.
-2. For the reviewer: regional supply limits any desk benefit; decide on more prospects per region or a different desk edge. Do not add a third name per search as measured.
+1. Independent review of the recruitment commits (stages 1–3) on issue #1.
+2. For the reviewer: the £500k desk saves a day and some fees but yields no extra signings; decide its price or benefit. Check the two computer-club thrift rules added with the wider pool.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
