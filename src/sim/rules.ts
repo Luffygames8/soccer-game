@@ -109,7 +109,7 @@ export const SPONSOR_RANGE: [number, number] = [0.9, 1.1];
 
 /** Club projects: one a season, each once ever. Prices are tuning starting points. */
 export const PROJECTS = {
-  desk: { name: 'Regional scouting desk', price: 500_000 * POUND, daysSaved: 1, tips: 1 },
+  desk: { name: 'Regional scouting desk', price: 25_000 * POUND, daysSaved: 1, tips: 1 },
   coaching: { name: 'Academy coaching', price: 750_000 * POUND, boost: 5 },
 };
 export type ProjectKind = keyof typeof PROJECTS;

@@ -138,3 +138,20 @@ test("a player assignment uses the player's own region, whatever the command say
   s = must(s, { type: 'scout', scoutId: s.scouts[0].id, personId: p.id, region: 'Iberia' });
   expect(s.assignments[0].due - s.day).toBe(7);
 });
+
+test('a desk bought at the old price is kept, with what was paid still on the books', () => {
+  const listed = PROJECTS.desk.price;
+  let old;
+  try {
+    PROJECTS.desk.price = 50_000_000;
+    old = must(createCareer(1), { type: 'project', kind: 'desk', region: 'Iberia' });
+  } finally { PROJECTS.desk.price = listed; }
+  expect(listed).toBe(2_500_000);
+  const s = parseSave(serialize(old));
+  expect(s.txns.find((t) => t.kind === 'project')!.amount).toBe(-50_000_000);
+  expect(s.clubs[s.userClub].cash).toBe(old.clubs[old.userClub].cash);
+  expect(dispatch(s, { type: 'project', kind: 'desk', region: 'Iberia' }).error).toBe('Already built');
+  const next = parseSave(serialize(fullSeasonEnd(playSeason(s))));
+  expect(next.projects!.filter((x) => x.clubId === old.userClub)).toEqual(old.projects);
+  expect(dispatch(next, { type: 'project', kind: 'desk', region: 'Iberia' }).error).toBe('Already built');
+});

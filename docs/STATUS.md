@@ -75,7 +75,7 @@ Seeds 21–28 (not used before), 25 seasons, `tests/measure.longrun.ts`:
 The 0.6 award adjustment is unchanged and stays provisional. Slightly more shots and fewer goals per shot follow from average keepers being above 65. Emergency and debt counts are small enough to be chance.
 
 ## Club projects
-Optional, from the Club screen: one a season, each once ever. **Regional scouting desk** £500k: trips to, and reports on players from, one region take 6 days instead of 7. **Academy coaching** £750k: two individual places a season (below; +5 for every academy player under rules 2). A confirm step shows cost, effect and what stays in the bank.
+Optional, from the Club screen: one a season, each once ever. **Regional scouting desk** £25k (on trial; £500k before, and desks already bought keep what was paid): trips to, and reports on players from, one region take 6 days instead of 7. **Academy coaching** £750k: two individual places a season (below; +5 for every academy player under rules 2). A confirm step shows cost, effect and what stays in the bank.
 
 Money that must stay in the bank: the larger of eight weeks' payroll and overhead and the projected shortfall of the next 52 weeks, across the season end (certain income only: smallest gates, and only the fewest home games next season's rounds can hold). While deals are agreed: their fees, plus the eight weeks, plus the shortfall, also measured to the day they are paid. The board allowance is not reduced; `project` spending is not recurring. Computer clubs use the same check after rollover and build half the time they can afford it. They send no scouts, so they never buy the desk.
 

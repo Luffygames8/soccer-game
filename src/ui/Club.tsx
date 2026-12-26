@@ -61,6 +61,8 @@ function HallOfFame() {
 const PLACES = `${COACHING.places} named academy places a season, each +${COACHING.bonus * 100}% on earned training growth, at most +${COACHING.cap} overall. Ceilings unchanged, no senior benefit.`;
 
 /** Before rules 3 an old career still has the squad-wide boost until its next season. */
+// To the pound: a small price must still visibly change the balance.
+const exact = (pence: number) => `${pence < 0 ? '-' : ''}£${Math.round(Math.abs(pence) / 100).toLocaleString('en-GB')}`;
 const effect = (kind: ProjectKind, rules: number) => kind === 'desk' ? `Scout reports in that region arrive one day sooner, same uncertainty.${rules >= 4 ? ' Twice a season a local contact passes on one name, if anyone there is still unseen.' : ''}`
   : rules >= 3 ? `${PLACES} Choose them in Academy. Counts from the next round of training.`
     : `This season: +${PROJECTS.coaching.boost} coaching for every academy player, from the next round of training. From next season it becomes ${PLACES}`;
@@ -98,9 +100,9 @@ function Projects() {
               <div ref={panel} tabIndex={-1} role="group" aria-label={`Confirm ${label}`} className="card urgent">
                 <p><b>Build {label} for {gbp(price)}?</b></p>
                 <table className="data"><tbody>
-                  <tr><td className="left">Cash now</td><td>{gbp(cash)}</td></tr>
-                  <tr><td className="left">Price</td><td>{gbp(price)}</td></tr>
-                  <tr><td className="left">Stays in the bank</td><td>{gbp(q.reserve + q.remaining)}</td></tr>
+                  <tr><td className="left">Cash now</td><td>{exact(cash)}</td></tr>
+                  <tr><td className="left">Price</td><td>{exact(price)}</td></tr>
+                  <tr><td className="left">Stays in the bank</td><td>{exact(q.reserve + q.remaining)}</td></tr>
                   <tr><td className="left">of which reserve</td><td>{gbp(q.reserve)}</td></tr>
                   <tr><td className="left">of which spare</td><td>{gbp(q.remaining)}</td></tr>
                 </tbody></table>
