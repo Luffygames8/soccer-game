@@ -1,4 +1,4 @@
-import { type Role, ROLE_LINE, WINDOWS, YEAR } from './rules';
+import { type Role, ROLE_LINE, WINDOWS, YEAR, SPONSOR_RANGE } from './rules';
 import type { Fixture, GameState, Person, Region, Story } from './types';
 import { Rng, clamp, mean } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -58,7 +58,7 @@ export function transferPlea(s: GameState, p: Person, buyer: string): void {
   });
 }
 
-export const sponsorMultiplier = (globalReach: number): number => clamp(0.9 + 0.002 * globalReach, 0.9, 1.1);
+export const sponsorMultiplier = (globalReach: number): number => clamp(0.9 + 0.002 * globalReach, ...SPONSOR_RANGE);
 
 /** Club reach from one verified story, capped at +5 per region per month. */
 export function clubReach(s: GameState, clubId: string, exposure: number, controversy = false): void {

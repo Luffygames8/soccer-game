@@ -4,7 +4,7 @@ import { test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCareer, fullSeasonEnd, playMatch } from './helpers';
 import { groupOf, performances, shortlist, type Group } from '../src/sim/awards';
-import { commitments, spendable } from '../src/sim/money';
+import { commitments, isRecurring, spendable } from '../src/sim/money';
 import { age } from '../src/sim/ratings';
 
 const SEEDS = [1, 2, 3, 11, 12, 13, 14, 15];
@@ -30,7 +30,7 @@ test('award funnel and money by source', () => {
       for (const c of s.fixtureClubs) {
         const mine = s.txns.filter((t) => t.clubId === c && t.day >= season * 364 && t.day < (season + 1) * 364);
         const sum = (f: (k: string) => boolean) => mine.filter((t) => f(t.kind)).reduce((n, t) => n + t.amount, 0);
-        const recurring = sum((k) => k !== 'transfer' && k !== 'prize');
+        const recurring = sum(isRecurring);
         money[c].recurring += recurring;
         money[c].prizes += sum((k) => k === 'prize');
         money[c].transfers += sum((k) => k === 'transfer');

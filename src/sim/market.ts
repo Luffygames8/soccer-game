@@ -3,7 +3,7 @@ import type { Bid, GameState, Person, Signing } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
 import { members } from './squad';
-import { commitments, dealOrder, gbp, post, spend, spendable, dayOfSeason } from './money';
+import { commitments, dealOrder, gbp, isPrice, post, spend, spendable, dayOfSeason } from './money';
 import { wageFor, lineCounts } from './generate';
 import { marketFactor, pleaKey, transferPlea } from './media';
 import { addMilestone } from './milestones';
@@ -100,6 +100,7 @@ export function move(s: GameState, p: Person, to: string | null, squad: Person['
 function trialChecks(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy', except?: string): string | null {
   if (!p || (p.squad !== 'pool' && p.squad !== 'free')) return 'No longer available';
   if (agreedDeal(s, p.id, except)) return 'Already agreed to join a club';
+  if (!isPrice(p.cost ?? 0)) return 'The terms are not valid';
   const fee = p.cost ?? 0;
   const years = age(p, s.day);
   if (to === 'academy') {
@@ -153,7 +154,8 @@ export function queueTrial(s: GameState, clubId: string, personId: string): void
 function completeSigning(s: GameState, x: Signing): void {
   const p = s.people[x.personId];
   const m = spendable(s, x.clubId, x.wage, x.id);
-  const why = p.squad !== 'pool' && p.squad !== 'free' ? 'No longer available'
+  const why = !isPrice(x.fee) || !isPrice(x.wage) ? 'The terms are not valid'
+    : p.squad !== 'pool' && p.squad !== 'free' ? 'No longer available'
     : seniorPlaces(s, x.clubId, x.id) >= SENIOR_MAX ? 'Senior squad is full'
       : m.wageRoom < 0 ? 'No room under the weekly wage cap' : m.fee < x.fee ? 'The fee can no longer be funded' : null;
   if (why) {
@@ -163,7 +165,10 @@ function completeSigning(s: GameState, x: Signing): void {
   }
   x.status = 'completed'; x.reason = 'Signed';
   if (x.fee) {
-    spend(s, x.clubId, x.fee, `queued:${x.id}`, 'transfer', `Development cost for ${fullName(p)}`);
+    if (!spend(s, x.clubId, x.fee, `queued:${x.id}`, 'transfer', `Development cost for ${fullName(p)}`)) {
+      x.status = 'cancelled'; x.reason = 'The fee was already paid';
+      return;
+    }
     s.clubs[x.clubId].board -= x.fee;
   }
   move(s, p, x.clubId, 'senior', x.fee);
@@ -214,6 +219,7 @@ export const sellError = (s: GameState, p: Person): string | null => releaseErro
 /** Why this deal cannot go through, or null. The same test guards agreement and settlement. */
 export function dealError(s: GameState, b: Bid): string | null {
   const p = s.people[b.personId];
+  if (!isPrice(b.fee) || !isPrice(b.wage)) return 'The terms are not valid';
   if (p.clubId !== b.seller || p.squad !== 'senior') return 'The player is no longer available';
   const blocked = releaseError(s, p, b.id);
   if (blocked) return blocked;
@@ -279,6 +285,7 @@ function newBid(s: GameState, buyer: string, p: Person, fee: number, wage: numbe
 export function userBid(s: GameState, personId: string, fee: number): string | null {
   const p = s.people[personId];
   if (!p?.clubId || p.clubId === s.userClub || p.squad !== 'senior') return 'Not available to bid for';
+  if (!isPrice(fee)) return 'An offer must be a whole, positive amount';
   const wage = roundWage(wageDemand(s, p) * 1.1);
   const m = spendable(s, s.userClub, wage);
   if (fee > m.fee) return `You can commit at most ${gbp(m.fee)}`;
@@ -311,7 +318,7 @@ export function answerBid(s: GameState, bidId: string, answer: 'accept' | 'decli
   // The "new bid" note has done its job once the offer is answered.
   const answered = () => { s.inbox = s.inbox.filter((x) => x.id !== `in-bid-${b.id.slice(1)}`); };
   if (b.countered && answer === 'counter') return 'You have already countered once';
-  if (answer === 'counter' && (!counter || counter <= b.fee)) return 'A counter must be higher than the offer';
+  if (answer === 'counter' && (!isPrice(counter) || counter <= b.fee)) return 'A counter must be higher than the offer';
   answered();
   if (answer === 'decline') { b.status = 'rejected'; b.reason = 'You declined'; transferPlea(s, p, b.buyer); return null; }
   if (answer === 'accept') return agree(s, b);

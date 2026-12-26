@@ -3,12 +3,12 @@
 **Branch** `claude/awesome-thompson-el0eox` · **Save schema** 1 (unchanged) · **Rules version** 1 · `main` untouched.
 
 ## State
-Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. Not yet re-reviewed independently on GitHub.
+Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. The independent re-review of `5c7d066` found two more medium issues, fixed below; that patch has not yet been re-reviewed.
 
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 71 pass (was 37) |
+| Unit and scenario tests | `npm test` | 77 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -32,36 +32,44 @@ Also: out-of-window senior trials can be agreed and queued; the public transfer 
 - A double tap on Play could answer an offer that appeared under the thumb.
 - Two old overcommitted deals could fail the wrong one of the two.
 
+## Second review (of `5c7d066`)
+| Finding | Fix |
+|---|---|
+| An imported deal with a negative fee paid the buyer | Bid, signing and contract terms and prospect costs must be whole, non-negative pence; commands and settlement check again. Free deals stay legal |
+| Prize money raised the recurring-income allowance | One `isRecurring` filter excludes transfers and prizes. Prize cash is kept |
+
+The audit of that patch found related gaps, also closed: sponsor and capacity could make income negative; fractional cash or board could leave a career unable to save; duplicate or already-paid deal keys could settle one side only. Tests: `phase11-review2`. Saves carrying an inflated allowance correct at their next rollover.
+
 ## Awards
 Keepers have one shot-stopping measure (goals prevented per on-target shot, 80%) and clean sheets (20%). Award performance is 60% a role-standardised score and 40% the old composite (`RESCALE` in `awards.ts`). Legacy scoring keeps the composite, so its thresholds mean what they did. No quota.
 
 | Seeds (25 seasons each) | | GK | DEF | MID | FWD |
 |---|---|---|---|---|---|
-| 1–3 | eligible | 611 | 2352 | 2107 | 1773 |
-| 1–3 | shortlisted before → after | 86 → 56 | 105 → 134 | 88 → 95 | 96 → 90 |
-| 1–3 | won before → after | 31 → 12 | 11 → 22 | 10 → 15 | 23 → 26 |
-| 11–15 (held out) | eligible | 1018 | 3923 | 3497 | 3036 |
-| 11–15 | shortlisted before → after | 154 → 89 | 168 → 199 | 126 → 152 | 177 → 185 |
-| 11–15 | won before → after | 44 → 19 | 24 → 40 | 15 → 21 | 42 → 45 |
+| 1–3 | eligible | 612 | 2359 | 2149 | 1708 |
+| 1–3 | shortlisted before → after | 86 → 56 | 105 → 112 | 88 → 102 | 96 → 105 |
+| 1–3 | won before → after | 31 → 10 | 11 → 17 | 10 → 13 | 23 → 35 |
+| 11–15 (held out) | eligible | 1018 | 3918 | 3571 | 2954 |
+| 11–15 | shortlisted before → after | 154 → 87 | 168 → 192 | 126 → 163 | 177 → 183 |
+| 11–15 | won before → after | 44 → 13 | 24 → 35 | 15 → 27 | 42 → 50 |
 
 "Before" is the reviewed build playing its own careers, so eligible counts differ slightly. Metric change alone left keeper wins unchanged; a full rescale cut them to about 1%.
 
-**For design:** in `match.ts` keeper quality only reduces the opponent's shot volume. An on-target shot scores with probability quality / 0.40 (as `07` specifies) whoever is in goal, so a keeper's save record is chance. Giving keeper skill a small effect on conversion would make the award measure skill; it changes every match and the written formula, so it is not done.
+**For design** (a handoff on issue #1 now proposes a change; not started): in `match.ts` keeper quality only reduces the opponent's shot volume. An on-target shot scores with probability quality / 0.40 (as `07` specifies) whoever is in goal, so a keeper's save record is chance. Giving keeper skill a small effect on conversion would make the award measure skill; it changes every match and the written formula, so it is not done.
 
 ## Money (8 seeds × 25 seasons, £m per club)
 | | Seeds 1–3 before → after | Seeds 11–15 before → after |
 |---|---|---|
-| Median recurring operating balance per season | −0.1 → 0.0 | −0.1 → 0.0 |
-| Median seasons in operating deficit, of 25 | 17 → 15 | 15 → 14 |
-| Median total prizes | 4.4 → 4.6 | 4.5 → 4.5 |
-| Median total net transfer flow | −0.2 → −0.1 | −0.3 → −0.2 |
-| Cash min / median / max at year 25 | 0.3 / 5.9 / 23.8 → −1.1 / 9.2 / 29.3 | −1.2 / 7.0 / 27.0 → −0.7 / 9.1 / 37.7 |
-| Median spendable at year 25 | 3.5 → 4.8 | 4.3 → 4.8 |
+| Median recurring operating balance per season | −0.1 → −0.1 | −0.1 → 0.0 |
+| Median seasons in operating deficit, of 25 | 17 → 15 | 15 → 13 |
+| Median total prizes | 4.4 → 4.6 | 4.5 → 4.6 |
+| Median total net transfer flow | −0.2 → −0.7 | −0.3 → −0.7 |
+| Cash min / median / max at year 25 | 0.3 / 5.9 / 23.8 → −1.0 / 6.6 / 35.3 | −1.2 / 7.0 / 27.0 → 1.8 / 8.6 / 37.7 |
+| Median spendable at year 25 | 3.5 → 4.1 | 4.3 → 4.8 |
 
-No tax or cap added. Typical clubs lose money on operations in more than half of seasons and rely on prizes; the typical club also ends at the £4.8m allowance ceiling, so the open question is what to invest in. `npm run longrun` writes `test-output/balance.json`.
+No tax or cap added. Typical clubs lose money on operations in about half of seasons or more and rely on prizes; many still end at the £4.8m allowance ceiling, so the open question is what to invest in. `npm run longrun` writes `test-output/balance.json`.
 
 ## Long careers (seeds 1–3, 25 seasons)
-28–32 s each on the build container (includes validating every state); save 3.16–3.28 MB; senior median ability 68–69, p10 58.6–60.4; 12–14 inductions; 0 roster shortages; 0 emergency signings.
+29–30 s each on the build container (includes validating every state); save 3.18–3.27 MB; senior median ability 69, p10 60.4–60.7; 10–16 inductions; 0 roster shortages; 0–1 emergency signings per run.
 
 ## Known gaps and weaknesses
 1. No real device, screen reader, large-text or landscape testing. Browser runs never produced an interview decision (unit-tested only) or used the auto-decline toggle.
@@ -85,5 +93,5 @@ No tax or cap added. Typical clubs lose money on operations in more than half of
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Independent re-review of this branch on issue #1.
-2. Design decisions: keeper effect on shot conversion; what clubs can spend money on.
+1. Independent re-review of the second corrective patch on issue #1.
+2. Owner decision on the goalkeeper and club-investment handoff on issue #1 (versioned match rule; one optional project per season). Not started.

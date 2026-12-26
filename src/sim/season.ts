@@ -7,7 +7,7 @@ import { simulate } from './match';
 import { makeFixtures, table } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge } from './scout';
-import { commitments, dayOfSeason, gbp, payroll, post, spendable, weeklySettlement } from './money';
+import { commitments, dayOfSeason, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
 import { agreedDeal, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand } from './market';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
 import { decideAwards } from './awards';
@@ -294,7 +294,7 @@ export function rollover(s: GameState): void {
 
   // 5. New season: money, intake, cover, schedule.
   for (const c of Object.values(s.clubs)) {
-    const recurring = s.txns.filter((t) => t.clubId === c.id && t.day >= s.season * YEAR && t.kind !== 'transfer').reduce((t, x) => t + x.amount, 0);
+    const recurring = s.txns.filter((t) => t.clubId === c.id && t.day >= s.season * YEAR && isRecurring(t.kind)).reduce((t, x) => t + x.amount, 0);
     c.priorSurplus = recurring;
     c.sponsor = sponsorMultiplier(avg(c.reach));
     // Money already promised stays funded; the new allowance is worked out on what is left.

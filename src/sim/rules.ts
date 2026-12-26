@@ -97,3 +97,6 @@ export const MONEY = {
 export const ASSIGNMENT_DAYS = 7;
 export const VOTE_SHARES = { fans: 0.3, press: 0.25, captains: 0.15, coaches: 0.15, players: 0.15 };
 export type Electorate = keyof typeof VOTE_SHARES;
+
+/** A sponsor's weekly payment scales within this band. */
+export const SPONSOR_RANGE: [number, number] = [0.9, 1.1];

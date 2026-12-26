@@ -1,5 +1,7 @@
 import type { GameState } from './types';
 import { SCHEMA } from './generate';
+import { isPrice } from './money';
+import { SPONSOR_RANGE } from './rules';
 import { APPROACH, FORMATIONS, ROLES, ROUND_DAYS, YEAR } from './rules';
 
 export class SaveError extends Error {}
@@ -18,6 +20,10 @@ const num = Number.isFinite as (v: unknown) => v is number;
 const str = (v: unknown): v is string => typeof v === 'string';
 const obj = (v: unknown, what: string): Obj => { need(isObject(v), what); return v as Obj; };
 const list = (v: unknown, what: string): unknown[] => { need(Array.isArray(v), what); return v as unknown[]; };
+/** Money that is posted or compared against a price must be whole pence; unlike a price it may be negative. */
+const pence = (v: unknown, what: string): void => need(Number.isSafeInteger(v), what);
+/** Deal terms are whole, non-negative pence: anything else would pay the wrong way or in fractions. */
+const prices = (v: Obj, what: string, keys: string[]): void => { for (const k of keys) need(isPrice(v[k]), `${what} ${k}`); };
 const rows = (v: unknown, what: string): Obj[] => list(v, what).map((x) => obj(x, what));
 const fields = (v: Obj, what: string, numbers: string[], strings: string[] = []): void => {
   for (const k of numbers) need(num(v[k]), `${what} ${k}`);
@@ -78,6 +84,10 @@ function check(s: Obj): void {
     const c = obj(value, `club ${id}`);
     need(c.id === id, `club ${id}`);
     fields(c, `club ${id}`, ['riskWeight', 'minStanding', 'coaching', 'strength', 'capacity', 'cash', 'board', 'sponsor'], ['name', 'short']);
+    pence(c.cash, `club ${id} cash`); pence(c.board, `club ${id} board`);
+    // Both scale weekly income: outside these a club would be charged for its own sponsor or crowd.
+    need((c.sponsor as number) >= SPONSOR_RANGE[0] && (c.sponsor as number) <= SPONSOR_RANGE[1], `club ${id} sponsor`);
+    need(Number.isSafeInteger(c.capacity) && (c.capacity as number) > 0, `club ${id} capacity`);
     for (const k of ['reach', 'establishedReach', 'reachGain']) { numberMap(c[k], `club ${id} ${k}`); fields(c[k] as Obj, `club ${id}`, ['home', 'neutral', 'foreign']); }
     need(has(FORMATIONS, c.formation) && has(APPROACH, c.approach), `club ${id} tactics`);
     list(c.colors, `club ${id} colours`);
@@ -96,7 +106,12 @@ function check(s: Obj): void {
     need(squads.includes(p.squad as string), `${what} squad`);
     clubOrNull(p.clubId, `registration of ${id}`);
     need((p.clubId !== null) === (p.squad === 'senior' || p.squad === 'academy'), `registration of ${id}`);
-    if (p.squad === 'senior' || p.contract !== null) fields(obj(p.contract, `${what} contract`), `${what} contract`, ['wage', 'until']);
+    if (p.squad === 'senior' || p.contract !== null) {
+      const contract = obj(p.contract, `${what} contract`);
+      fields(contract, `${what} contract`, ['until']);
+      prices(contract, `${what} contract`, ['wage']);
+    }
+    if (p.cost !== undefined) prices(p, what, ['cost']);
     for (const k of ['reach', 'approval']) fields(obj(p[k], what), what, ['home', 'neutral', 'foreign']);
     fields(obj(p.traits, what), what, ['professionalism', 'impulsiveness', 'outspokenness', 'media', 'empathy', 'resilience']);
     for (const k of ['attachment', 'trainingDays', 'debut']) numberMap(p[k], `${what} ${k}`);
@@ -118,6 +133,7 @@ function check(s: Obj): void {
   numberMap(s.lots, 'lots');
   numberMap(s.cooldowns, 'cooldowns');
   numberMap(s.ledgerCarry, 'ledger');
+  for (const v of Object.values(s.ledgerCarry as Obj)) pence(v, 'ledger');
   obj(s.done, 'done');
 
   for (const x of rows(s.scouts, 'scouts')) fields(x, 'scout', ['judgment'], ['id', 'name']);
@@ -143,22 +159,30 @@ function check(s: Obj): void {
 
   checkFixtures(s, clubIds as string[], club, person);
 
-  for (const t of rows(s.txns, 'transactions')) { fields(t, 'transaction', ['day', 'amount'], ['key', 'kind']); club(t.clubId, 'transaction'); }
+  for (const t of rows(s.txns, 'transactions')) { fields(t, 'transaction', ['day', 'amount'], ['key', 'kind']); pence(t.amount, 'transaction amount'); club(t.clubId, 'transaction'); }
+  const done = s.done as Obj;
+  const settled = (key: string) => has(done, `txn:${key}`);
   const bidIds: unknown[] = [];
   for (const b of rows(s.bids, 'bids')) {
-    fields(b, 'bid', ['day', 'deadline', 'fee', 'wage'], ['id', 'reason']);
+    fields(b, 'bid', ['day', 'deadline'], ['id', 'reason']);
+    prices(b, 'bid', ['fee', 'wage']);
     person(b.personId, 'bid'); club(b.buyer, 'bid'); club(b.seller, 'bid');
     need(['open', 'agreed', 'completed', 'rejected', 'withdrawn', 'expired'].includes(b.status as string), 'bid status');
     obj(b.dossier, 'bid');
+    // A settlement key that already exists would make one side of the deal pay nothing.
+    if (b.status === 'open' || b.status === 'agreed') need(!settled(`fee:${b.id}`) && !settled(`sale:${b.id}`), 'bid already paid');
     bidIds.push(b.id);
   }
   need(new Set(bidIds).size === bidIds.length, 'duplicate bid');
   const signings = s.signings === undefined ? [] : rows(s.signings, 'signings');
   for (const x of signings) {
-    fields(x, 'signing', ['day', 'fee', 'wage', 'seq'], ['id', 'reason']);
+    fields(x, 'signing', ['day', 'seq'], ['id', 'reason']);
+    prices(x, 'signing', ['fee', 'wage']);
     person(x.personId, 'signing'); club(x.clubId, 'signing');
     need(['queued', 'completed', 'cancelled'].includes(x.status as string), 'signing status');
+    if (x.status === 'queued') need(!settled(`queued:${x.id}`), 'signing already paid');
   }
+  need(new Set(signings.map((x) => x.id)).size === signings.length, 'duplicate signing');
   for (const t of rows(s.transfers, 'transfers')) { fields(t, 'transfer', ['day', 'fee']); person(t.personId, 'transfer'); clubOrNull(t.from, 'transfer'); clubOrNull(t.to, 'transfer'); }
   for (const p of rows(s.promises, 'promises')) {
     fields(p, 'promise', ['made'], ['id', 'fixtureId']);
