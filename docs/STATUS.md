@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 125 pass (was 37) |
+| Unit and scenario tests | `npm test` | 128 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -139,17 +139,19 @@ With a desk, a search in its region lists the names found, each with a follow-up
 
 The follow-up is a shortcut: the same assignment was already possible from the player screen, desk or not. The desk's real edge stays one day per trip.
 
-Measured (`desk`, seeds 21–44, 8 seasons, one region, Iberia; no more searches in a season after an empty one). *Quick* acts on match days; *active* stops for results and reports. *Wide* is a third name per desk search, **not in the game**.
+**Availability (review of `0c9b011`).** A regional search is not sold when the region has nobody unseen ("No new leads"), or when trips already out will take the last ones ("Search underway"). Booking and return use the same test. A trip that arrives to nothing is refunded once. The coaching screen also asks before any change drops a named player.
 
-| | None quick | Desk quick | Wide quick | None active | Desk active | Wide active |
-|---|---|---|---|---|---|---|
-| Reports before a rival signed | 213 | 214 | 200 | 230 | 237 | 229 |
-| Lost to a rival first | 15 | 12 | 11 | 0 | 0 | 0 |
-| Prospects signed | 49 | 54 | 47 | 74 | 73 | 72 |
-| First report of a season, mean day | 23.4 | 22.5 | 22.3 | 12.5 | 10.9 | 10.8 |
-| Signed players turned professional | 24 | 22 | 23 | 30 | 30 | 27 |
+Measured (`desk`, seeds 21–44, 8 seasons, Iberia, counting only players first found by these searches; a control that never searches shows none). *Quick* acts on match days, *active* stops for results.
 
-Acting promptly matters far more than the desk. A third name did not help: the region runs out first. Over half of all searches were empty even with the manager giving up after one. At career start unseen players number 12–14 in the home counties and 0–4 in each other region (four seeds sampled). The arms are not identical worlds after the first season (trips shift later player generation), so small gaps are noise.
+| | None quick | Desk quick | None active | Desk active |
+|---|---|---|---|---|
+| Leads found | 227 | 230 | 222 | 227 |
+| Reports before a rival signed / lost | 156 / 10 | 151 / 9 | 164 / 0 | 176 / 0 |
+| Unique signings / turned professional | 36 / 18 | 31 / 13 | 51 / 18 | 42 / 15 |
+| First report of a season, mean day | 32.9 | 31.9 | 15.5 | 13.4 |
+| Scouting fees, £k (desk £500k extra) | 650 | 638 | 672 | 702 |
+
+No gain from the desk beyond about a day; the arms share only about 70% of their leads, so the signing gap is noise. This supersedes the first trial's figures, which included the two opening trialists.
 
 ## Funding rules (third review, of `531f912`)
 While a deal waits for a window, anything that adds wages or spends cash (promotion, renewal, signing, scouting, a second deal) is refused if certain income would no longer pay it. A surplus is never counted in advance; a deficit is. Cuts are always allowed, and so is anything needed for 18 seniors and line cover. A deal that will wait must itself survive the wait, which also lowers the largest offer shown. At season end, staff keep a good player on current terms when a rise would take promised money. The project reserve looks 52 weeks ahead, across the season end. The internal audit found seven further faults in the first fix, all closed. Tests: `funding`. Computer clubs deal only inside open windows, so the eight-seed figures are unchanged, with no agreed deal failing for money.

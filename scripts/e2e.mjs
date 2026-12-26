@@ -119,9 +119,9 @@ async function run(width, height, recruit) {
     // A region with no unseen names keeps its button disabled, so only open ones count.
     const free = page.locator('.screen button:enabled', { hasText: /^Send ·/ });
     const regions = await page.locator('.controls select option').allTextContents();
-    for (let i = 0; i < 2 && await free.count(); i++) {
+    for (let i = 0; i < 2; i++) {
       await page.locator('.controls select').selectOption(regions[(round + i) % regions.length]);
-      await free.first().click();
+      if (await free.count()) await free.first().click();
     }
     const trialists = page.locator('.screen .row', { hasText: 'trial £' });
     const total = await trialists.count();
@@ -253,6 +253,13 @@ async function run(width, height, recruit) {
     await page.locator('.clubbar').waitFor();
     await tab('Academy');
     check(await slots().nth(0).inputValue() === coachedId && !await staffSwitch().isChecked(), `${tag}: chosen place lost on reload`);
+    // Handing the choice back asks first when it would drop a name; cancelling saves nothing.
+    const mine = JSON.stringify(await myPlaces());
+    await staffSwitch().click();
+    const handing = page.getByRole('group', { name: 'Confirm handing the choice to the staff' });
+    await handing.waitFor();
+    await handing.getByRole('button', { name: 'Cancel' }).click();
+    check(JSON.stringify(await myPlaces()) === mine && !await staffSwitch().isChecked(), `${tag}: cancelling the hand-back changed the career`);
     check((await myPlaces()).some((x) => x.personId === coachedId && !x.started), `${tag}: chosen place not saved as open`);
     check(await places() !== untouched && (await myPlaces()).find((x) => x.personId === held[1])?.from === kept, `${tag}: the other player's date was lost on reload`);
     for (const el of [slots().nth(0), slots().nth(1), page.locator('.screen label.check')]) check((await el.boundingBox()).height >= 44, `${tag}: coaching control under 44px`);

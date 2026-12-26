@@ -3,7 +3,7 @@
 // that never searches must show nothing. ARM=none,quick npm run longrun -- desk
 import { expect, test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { createCareer, dispatch, fullSeasonEnd, must, settle } from './helpers';
+import { createCareer, dispatch, must, settle } from './helpers';
 import { nextFixture } from '../src/sim/season';
 import { MONEY, YEAR } from '../src/sim/rules';
 import { age } from '../src/sim/ratings';
@@ -15,7 +15,7 @@ const REGION = 'Iberia';
 const WANTED = 65;
 
 function arm(desk: boolean, active: boolean, search: boolean) {
-  const t = { searches: 0, refunds: 0, leads: 0, followUps: 0, reportsInTime: 0, lostToRivalFirst: 0, signings: 0, turnedPro: 0, resultStops: 0, scoutingCost: 0, seasonsWithReport: 0, firstReportDay: 0, openingSignings: 0 };
+  const t = { searches: 0, refunds: 0, leads: 0, followUps: 0, reportsInTime: 0, lostToRivalFirst: 0, signings: 0, turnedPro: 0, resultStops: 0, scoutingCost: 0, seasonsWithReport: 0, firstReportDay: 0, openingSignings: 0, openingCost: 0 };
   const found: string[] = [];
   for (const seed of SEEDS) {
     let s: GameState = createCareer(seed);
@@ -56,8 +56,8 @@ function arm(desk: boolean, active: boolean, search: boolean) {
         if (r.error) continue;
         s = r.state;
         out.set(s.assignments.at(-1)!.id, { personId: next ?? null, due: s.assignments.at(-1)!.due });
-        t.scoutingCost += MONEY.assignment;
-        if (next) { if (mine.has(next)) t.followUps++; } else t.searches++;
+        if (next && !mine.has(next)) t.openingCost += MONEY.assignment;
+        else { t.scoutingCost += MONEY.assignment; if (next) t.followUps++; else t.searches++; }
       }
     };
     for (let season = 0; season < SEASONS; season++) {
@@ -77,15 +77,22 @@ function arm(desk: boolean, active: boolean, search: boolean) {
         }
         manage();
       }
+      // Stop at each result here too, so a find is counted before rollover can drop it.
+      if (!active) s = must(s, { type: 'pauseReports', value: true });
       for (let guard = 0; guard < 40 && s.season === season; guard++) {
-        s = active ? must(settle(s), { type: 'endSeason', letContractsLapse: true }) : fullSeasonEnd(s);
+        const before = new Set((s.finds ?? []).map((f) => f.id));
+        s = must(settle(s), { type: 'endSeason', letContractsLapse: true });
         note();
-        if (active) manage();
+        if (active) {
+          if (s.season === season && (s.finds ?? []).some((f) => !before.has(f.id))) t.resultStops++;
+          manage();
+        }
       }
+      if (!active) s = must(s, { type: 'pauseReports', value: false });
     }
     t.turnedPro += s.milestones.filter((m) => m.clubId === s.userClub && m.type === 'professional' && signed.has(m.personId)).length;
   }
-  return { ...t, firstReportDay: Math.round((t.firstReportDay / Math.max(1, t.seasonsWithReport)) * 10) / 10, scoutingCost: t.scoutingCost / 100, found };
+  return { ...t, firstReportDay: Math.round((t.firstReportDay / Math.max(1, t.seasonsWithReport)) * 10) / 10, scoutingCost: (t.scoutingCost - t.refunds * MONEY.assignment) / 100, openingCost: t.openingCost / 100, found };
 }
 
 test('what a scouting desk is worth', { timeout: 1_800_000 }, () => {

@@ -49,11 +49,28 @@ function Coaching() {
     if (held && id !== held) setPending({ rev: s.rev, slot, id });
     else { setPending(null); if (!held && id) choose(slot, id); }
   };
-  const close = (slot: number) => { refocus.current = slot; setPending(null); };
+  const close = (slot: number) => { refocus.current = slot < 0 ? null : slot; setPending(null); };
+  /** Named players the staff would not keep, if the choice went back to them. */
+  const staffPicks = pool.slice(0, COACHING.places - locked.length).map((p) => p.id);
+  const dropped = open.filter((x) => !staffPicks.includes(x.personId)).map((x) => s.people[x.personId]);
+  const handBack = (value: boolean) => {
+    if (value && dropped.length) setPending({ rev: s.rev, slot: -1, id: '' });
+    else { setPending(null); act({ type: 'delegate', key: 'coaching', value }); }
+  };
   return (
     <Section title="Individual coaching">
       <p className="meta pad">{COACHING.places} places this season: +{COACHING.bonus * 100}% on earned training growth, at most +{COACHING.cap} overall. A place locks once training begins, and a new name counts from the next training period.</p>
-      <label className="check"><input type="checkbox" checked={staff} onChange={(e) => act({ type: 'delegate', key: 'coaching', value: e.target.checked })} />Staff choose the places</label>
+      <label className="check"><input type="checkbox" checked={staff || preview?.slot === -1} onChange={(e) => handBack(e.target.checked)} />Staff choose the places</label>
+      {preview?.slot === -1 && (
+        <div ref={panel} tabIndex={-1} role="group" aria-label="Confirm handing the choice to the staff" className="card urgent">
+          <p><b>{dropped.map(shortName).join(' and ')} {dropped.length > 1 ? 'lose their places' : 'loses their place'}.</b> Staff pick someone else.</p>
+          <p className="meta">Naming them again starts afresh, from the next training period.</p>
+          <div className="actions flush">
+            <button className="secondary" onClick={() => close(-1)}>Cancel</button>
+            <button className="secondary" onClick={() => { if (act({ type: 'delegate', key: 'coaching', value: true })) close(-1); }}>Confirm</button>
+          </div>
+        </div>
+      )}
       <p className="meta pad">{staff ? 'Staff are picking. Choosing a player yourself takes over.' : 'You are choosing. Names stay until you change them.'}</p>
       {locked.map((x) => {
         const p = s.people[x.personId];
@@ -80,7 +97,7 @@ function Coaching() {
           </div>
           {asking && held && (
             <div ref={panel} tabIndex={-1} role="group" aria-label={`Confirm change to place ${n}`} className="card urgent">
-              <p><b>{shortName(held)} loses their place.</b> {incoming ? `${shortName(incoming)} takes it.` : 'The place is left empty.'}</p>
+              <p><b>{shortName(held)} loses their place.</b> {incoming ? `${shortName(incoming)} takes it.` : 'No one replaces them.'}</p>
               <p className="meta">Naming {shortName(held)} again starts afresh, from the next training period.{staff ? ' You also take over the choice from the staff.' : ''}</p>
               <div className="actions flush">
                 <button className="secondary" onClick={() => close(i)}>Cancel</button>
