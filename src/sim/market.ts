@@ -77,6 +77,7 @@ export function signTrialError(s: GameState, clubId: string, p: Person, to: 'sen
     return null;
   }
   if (years < 17) return 'Too young for a senior contract';
+  if (!windowOpen(s)) return 'Senior registration is closed until the next transfer window';
   if (members(s, clubId, 'senior').length >= SENIOR_MAX) return 'Senior squad is full';
   const wage = roundWage(wageDemand(s, p));
   const m = spendable(s, clubId, wage);
@@ -110,6 +111,17 @@ export function promote(s: GameState, personId: string): void {
   p.squad = 'senior';
   p.contract = { wage: roundWage(wageDemand(s, p)), until: s.season + 2 };
   addMilestone(s, p.id, p.clubId!, 'professional', 'First professional contract');
+}
+
+export function renewError(s: GameState, p: Person): string | null {
+  if (!p?.clubId || p.squad !== 'senior' || !p.contract) return 'No senior contract to renew';
+  if (p.contract.until > s.season) return 'Their contract is not expiring this season';
+  if (spendable(s, p.clubId, roundWage(wageDemand(s, p)) - p.contract.wage).wageRoom < 0) return 'No room under the weekly wage cap';
+  return null;
+}
+export function renew(s: GameState, personId: string): void {
+  const p = s.people[personId];
+  p.contract = { wage: roundWage(wageDemand(s, p)), until: s.season + 2 };
 }
 
 export function releaseError(s: GameState, p: Person): string | null {

@@ -40,6 +40,10 @@ export function tick(s: GameState): void {
   completeQueued(s);
   if (d === 8 || d === 172) approachUser(s);
   if (d === 14 || d === 180) aiWindow(s);
+  if (d === 168 && !s.delegation.contracts) {
+    const expiring = members(s, s.userClub, 'senior').filter((p) => p.contract!.until <= s.season);
+    if (expiring.length) s.inbox.push({ id: `in-contracts-${s.season}`, day: s.day, rank: 1, link: 'squad', title: `${expiring.length} contracts expire this season`, body: `Renew or lose them: ${expiring.map((p) => p.last).join(', ')}.` });
+  }
   if (d % 7 === 6) { weeklySettlement(s, Math.floor(d / 7)); weeklyMedia(s); }
   if (d % 28 === 27) monthlyMedia(s);
   if (d % 91 === 90) quarterlyMedia(s);
@@ -90,10 +94,7 @@ function recordMatch(s: GameState, f: Fixture): void {
     if (rng.chance(0.012 + (p.fitness < 75 ? 0.02 : 0))) p.injuredUntil = s.day + rng.int(8, 60);
     if (p.debut[m.clubId] === undefined) {
       p.debut[m.clubId] = s.day;
-      // Opening-day seniors already had careers; only later arrivals and academy graduates debut.
-      if (s.season > 0 || s.transfers.some((t) => t.personId === p.id && t.to === m.clubId) || p.discoveredBy === m.clubId) {
-        addMilestone(s, p.id, m.clubId, 'debut', `First-team debut against ${s.clubs[f.home === m.clubId ? f.away : f.home].short}`);
-      }
+      addMilestone(s, p.id, m.clubId, 'debut', `First-team debut against ${s.clubs[f.home === m.clubId ? f.away : f.home].short}`);
     }
   }
 }

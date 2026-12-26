@@ -3,7 +3,7 @@ import type { Delegation, GameState } from './types';
 import { newGame } from './generate';
 import { nextFixture, playRound, rollover, seasonComplete, startSeason, tick } from './season';
 import { assign, assignmentError, discover, dossier } from './scout';
-import { answerBid, move, promote, promoteError, releaseError, signTrial, signTrialError, userBid } from './market';
+import { answerBid, move, promote, promoteError, releaseError, renew, renewError, signTrial, signTrialError, userBid } from './market';
 import { decide } from './media';
 import { assess, clubsOf, inducted } from './legacy';
 import { autoLineup } from './squad';
@@ -17,7 +17,7 @@ export type Command =
   | { type: 'signTrial'; personId: string; to: 'senior' | 'academy' }
   | { type: 'bid'; personId: string; fee: number }
   | { type: 'answerBid'; bidId: string; answer: 'accept' | 'decline' | 'counter'; counter?: number }
-  | { type: 'promote'; personId: string } | { type: 'release'; personId: string }
+  | { type: 'promote'; personId: string } | { type: 'release'; personId: string } | { type: 'renew'; personId: string }
   | { type: 'focus'; personId: string; focus: Family | null }
   | { type: 'promise'; personId: string }
   | { type: 'decide'; storyId: string; choice: string }
@@ -102,6 +102,14 @@ function run(s: GameState, c: Command): string | null {
       if (err) return err;
       move(s, p, null, 'free', 0);
       if (s.delegation.lineup) s.lineup = autoLineup(s, s.userClub);
+      return null;
+    }
+    case 'renew': {
+      const p = s.people[c.personId];
+      if (p?.clubId !== s.userClub) return 'Not your player';
+      const err = renewError(s, p);
+      if (err) return err;
+      renew(s, p.id);
       return null;
     }
     case 'focus': {

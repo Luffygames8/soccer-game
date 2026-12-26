@@ -132,6 +132,7 @@ export function newGame(seed: number, userClub = 'westbridge'): GameState {
       p.squad = 'senior';
       p.contract = { wage: wageFor(ovr(p)), until: rng.int(0, 3) };
       p.reach = { home: 25, neutral: 12, foreign: 6 };
+      p.debut[c.id] = -1; // already had a career here: never invent a debut later
       people[p.id] = p;
     });
     ACADEMY_ROLES.forEach((role) => {
@@ -152,7 +153,7 @@ export function newGame(seed: number, userClub = 'westbridge'): GameState {
     schema: SCHEMA, rules: RULES_VERSION, seed, rev: 0, season: 0, day: 0, userClub,
     fixtureClubs: CLUB_SEEDS.map((c) => c.id), clubs, people, scouts: SCOUTS,
     dossiers: {}, assignments: [], fixtures: [], lots: {}, lineup: [],
-    delegation: { lineup: true, interviews: true, contracts: true, training: true, squad: true },
+    delegation: { lineup: true, interviews: false, contracts: true, training: true, squad: true },
     txns: [], ledgerCarry: {}, bids: [], transfers: [], promises: [], stories: [], cooldowns: {},
     awards: [], milestones: [], nominations: [], inductions: [], history: [], done: {}, inbox: [],
     emergencies: [], serial,
