@@ -3,6 +3,7 @@ import { REGIONS } from '../sim/data';
 import { assignmentError } from '../sim/scout';
 import { gbp } from '../sim/money';
 import { MONEY } from '../sim/rules';
+import { tripDays } from '../sim/projects';
 import { members } from '../sim/squad';
 import { Header, PlayerRow, Section, Tabs, useGame } from './common';
 import { ability, dateLabel, playerAge } from './view';
@@ -20,7 +21,7 @@ export function Scout() {
 
   return (
     <>
-      <Header title="Scout" sub={`${gbp(MONEY.assignment)} and 7 days per assignment`} />
+      <Header title="Scout" sub={`${gbp(MONEY.assignment)} per assignment · ${tripDays(s, s.userClub, region)} days to search ${region}`} />
       <Section title="Your scouts">
         {s.scouts.map((sc) => {
           const a = s.assignments.find((x) => x.scoutId === sc.id);

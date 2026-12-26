@@ -1,4 +1,5 @@
-import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL_SIZE, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION } from './rules';
+import { buyProject, projectQuote } from './projects';
+import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL_SIZE, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION, AI_BUILD_CHANCE } from './rules';
 import type { Fixture, GameState, Person, SeasonLine } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -343,6 +344,11 @@ export function rollover(s: GameState): void {
     }
   }
   startSeason(s);
+  // Computer-run clubs build under the same rules, and sometimes choose to save. They send no scouts,
+  // so a scouting desk would do nothing for them.
+  for (const c of s.fixtureClubs) {
+    if (c !== s.userClub && !projectQuote(s, c, 'coaching').error && new Rng(s.seed, 'project', c, s.season).chance(AI_BUILD_CHANCE)) buyProject(s, c, 'coaching');
+  }
   s.history[s.history.length - 1].next = `${intake} new academy players have arrived. ${s.clubs[champion].short} are the side to catch.`;
   if (intake) s.inbox.push({ id: `in-intake-${s.season}`, day: s.day, title: `Academy intake: ${intake} new players`, body: 'See the Academy tab.', rank: 2, link: 'academy' });
 }

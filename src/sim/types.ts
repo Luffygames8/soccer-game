@@ -1,3 +1,4 @@
+import { ProjectKind } from './rules';
 import type { Approach, Electorate, Role } from './rules';
 
 export type Squad = 'senior' | 'academy' | 'pool' | 'free' | 'retired' | 'departed';
@@ -164,6 +165,8 @@ export interface Signing {
   seq: number;
 }
 
+export interface Project { clubId: string; kind: ProjectKind; region?: string; season: number; day: number }
+
 export interface GameState {
   schema: number; rules: number; seed: number; rev: number;
   season: number; day: number; userClub: string; fixtureClubs: string[];
@@ -187,5 +190,6 @@ export interface GameState {
   emergencies: { day: number; clubId: string; personId: string }[];
   serial: number;
   signings?: Signing[];
+  projects?: Project[];
   fixtureMode?: 'veteran';
 }

@@ -68,6 +68,8 @@ For defender and keeper evaluation, also log individual duel attempts, wins and 
 
 ## 4 · Accounts and transfer negotiations
 
+**Club projects.** Optional, one a season, each once: scouting desk £500k (one region, a day faster), academy coaching £750k (+5 youth coaching). Keep agreed deals and running costs funded; the transfer allowance is separate.
+
 Store integer pence. **Cash** is the actual bank balance. **Budget** is permission to spend part of it. **Wage room** is a separate recurring limit. A fee reduces cash once at settlement. Reservation during negotiations reduces available funds without creating a second expense.
 
 | Starter assumption | Calculation |

@@ -154,6 +154,34 @@ async function run(width, height, recruit) {
   const playBox = await button('Play match').boundingBox();
   check(playBox.y + playBox.height < height - 56, `${tag}: Play match is below the fold`);
 
+  // Club projects: review, back out, and on the decline path buy one and reload.
+  await tab('Club');
+  await page.getByRole('tab', { name: 'Projects' }).click();
+  await layout('projects');
+  const before = await records();
+  await button('Review regional scouting desk').click();
+  await page.getByRole('group', { name: /^Confirm Regional scouting desk/ }).waitFor();
+  await layout('project-confirm');
+  await button('Keep the money').click();
+  check((await records()).current === before.current, `${tag}: cancelling a project changed the career`);
+  if (!recruit) {
+    await page.locator('.screen select').selectOption('Iberia');
+    await button('Review regional scouting desk').click();
+    await page.waitForTimeout(520);
+    await button(/^Spend £/).click();
+    await page.getByText('✓ Built').waitFor();
+    await page.reload();
+    await page.locator('.clubbar').waitFor();
+    await tab('Club');
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    check((await page.locator('.screen').textContent()).includes('✓ Built · Season 1 · Iberia'), `${tag}: project not shown as built after reload`);
+    const bought = await saved();
+    check(bought.projects?.length === 1 && bought.txns.filter((t) => t.kind === 'project').length === 1, `${tag}: project not saved exactly once`);
+    check(await button('Review academy coaching').isDisabled(), `${tag}: second project offered in the same season`);
+    await layout('project-built');
+  }
+  await tab('Home');
+
   let signed = null;
   if (recruit) {
     await tab('Scout');

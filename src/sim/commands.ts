@@ -1,4 +1,5 @@
-import { FORMATIONS, LAST_DAY, YEAR, type Approach, type Family } from './rules';
+import { buyProject } from './projects';
+import { FORMATIONS, LAST_DAY, YEAR, type Approach, type Family, PROJECTS, type ProjectKind } from './rules';
 import { blocking, expiringContracts, pendingDecisions } from './decisions';
 import type { Delegation, GameState } from './types';
 import { newGame } from './generate';
@@ -24,7 +25,8 @@ export type Command =
   | { type: 'promise'; personId: string }
   | { type: 'decide'; storyId: string; choice: string }
   | { type: 'nominate'; personId: string }
-  | { type: 'delegate'; key: keyof Delegation; value: boolean };
+  | { type: 'delegate'; key: keyof Delegation; value: boolean }
+  | { type: 'project'; kind: ProjectKind; region?: string };
 
 export function createCareer(seed: number, userClub?: string): GameState {
   const s = newGame(seed, userClub);
@@ -79,6 +81,8 @@ function run(s: GameState, c: Command): string | null {
       if (!c.letContractsLapse && expiringContracts(s).length) return 'Renew the expiring contracts, or confirm that they may leave';
       rollover(s); return null;
     }
+    case 'project':
+      return Object.hasOwn(PROJECTS, c.kind) ? buyProject(s, s.userClub, c.kind, c.region ?? null) : 'Unknown project';
     case 'declineOffers':
       for (const d of pendingDecisions(s)) if (d.kind === 'offer') answerBid(s, d.id, 'decline');
       return null;

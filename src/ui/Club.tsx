@@ -1,5 +1,8 @@
+import { useEffect, useRef, useState } from 'react';
+import { REGIONS } from '../sim/data';
+import { project, projectQuote } from '../sim/projects';
 import { commitments, gbp, payroll, spendable } from '../sim/money';
-import { MONEY } from '../sim/rules';
+import { MONEY, PROJECTS, type ProjectKind } from '../sim/rules';
 import { avg } from '../sim/media';
 import { benefit, boostsFor, clubsOf, inducted, legacyScore, tier } from '../sim/legacy';
 import { SKILLS } from '../sim/rules';
@@ -55,6 +58,77 @@ function HallOfFame() {
   );
 }
 
+const EFFECTS: Record<ProjectKind, string> = {
+  desk: 'Scout reports in that region arrive one day sooner, same uncertainty.',
+  coaching: '+5 coaching for academy players, their ceilings unchanged.',
+};
+
+function Projects() {
+  const { s, act } = useGame();
+  const [region, setRegion] = useState<string>(REGIONS[0]);
+  const [confirm, setConfirm] = useState<ProjectKind | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const reviews = useRef<Partial<Record<ProjectKind, HTMLButtonElement | null>>>({});
+  const openedAt = useRef(0);
+  const cancelled = useRef<ProjectKind | null>(null);
+  useEffect(() => {
+    if (confirm) panel.current?.focus();
+    else if (cancelled.current) { reviews.current[cancelled.current]?.focus(); cancelled.current = null; }
+  }, [confirm]);
+  const cash = s.clubs[s.userClub].cash;
+
+  return (
+    <>
+      <p className="pad">Optional, and keeping the money is always a sound choice. One project a season, each only once.</p>
+      <p className="meta pad">A project does not reduce the board's transfer allowance, but it does spend cash, so less may be available for transfers.</p>
+      {(Object.keys(PROJECTS) as ProjectKind[]).map((kind) => {
+        const { name, price } = PROJECTS[kind];
+        const built = project(s, s.userClub, kind);
+        const where = kind === 'desk' ? region : null;
+        const q = projectQuote(s, s.userClub, kind, where);
+        const label = kind === 'desk' ? `${name}, ${region}` : name;
+        return (
+          <Section key={kind} title={name}>
+            <p className="pad">{EFFECTS[kind]}{kind === 'coaching' && ' Counts from the next round of training.'}</p>
+            {built ? (
+              <p className="pad"><b>✓ Built</b> · {seasonLabel(built.season)}{built.region ? ` · ${built.region}` : ''}</p>
+            ) : confirm === kind ? (
+              <div ref={panel} tabIndex={-1} role="group" aria-label={`Confirm ${label}`} className="card urgent">
+                <p><b>Build {label} for {gbp(price)}?</b></p>
+                <table className="data"><tbody>
+                  <tr><td className="left">Cash now</td><td>{gbp(cash)}</td></tr>
+                  <tr><td className="left">Price</td><td>{gbp(price)}</td></tr>
+                  <tr><td className="left">Stays in the bank</td><td>{gbp(q.reserve + q.remaining)}</td></tr>
+                  <tr><td className="left">of which reserve</td><td>{gbp(q.reserve)}</td></tr>
+                  <tr><td className="left">of which spare</td><td>{gbp(q.remaining)}</td></tr>
+                </tbody></table>
+                {q.error && <p className="warn">{q.error}</p>}
+                <div className="actions flush">
+                  <button className="secondary" onClick={() => { cancelled.current = kind; setConfirm(null); }}>Keep the money</button>
+                  <button className="primary" disabled={!!q.error} onClick={() => {
+                    if (Date.now() - openedAt.current < 500) return; // second tap of a double tap
+                    if (act({ type: 'project', kind, ...(where ? { region: where } : {}) })) setConfirm(null);
+                  }}>Spend {gbp(price)}</button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {kind === 'desk' && <div className="controls"><label>Desk region<select value={region} onChange={(e) => setRegion(e.target.value)}>{REGIONS.map((r) => <option key={r}>{r}</option>)}</select></label></div>}
+                <Stats items={[[gbp(price), 'Price'], [gbp(q.reserve), 'Reserve'], [gbp(Math.abs(q.remaining)), q.remaining < 0 ? 'Short by' : 'Spare after']]} />
+                <div className="actions">
+                  <button ref={(el) => { reviews.current[kind] = el; }} className="secondary" disabled={!!q.error} onClick={() => { openedAt.current = Date.now(); setConfirm(kind); }}>Review {name.toLowerCase()}</button>
+                  {q.error && <p className="warn">{q.error}</p>}
+                </div>
+              </>
+            )}
+          </Section>
+        );
+      })}
+      <p className="meta pad">Reserve is money that must stay in the bank to cover wages and running costs. Spare is cash above it.</p>
+    </>
+  );
+}
+
 export function Club() {
   const { s, go, tab } = useGame();
   const [view, setView] = tab('club', 'Legacy');
@@ -67,7 +141,7 @@ export function Club() {
   return (
     <>
       <Header title="Club" sub={c.name}><button className="secondary" onClick={() => go({ name: 'settings' })}>Settings</button></Header>
-      <Tabs value={view} onChange={setView} items={['Legacy', 'Records', 'Finances', 'History']} />
+      <Tabs value={view} onChange={setView} items={['Legacy', 'Records', 'Finances', 'Projects', 'History']} />
       {view === 'Legacy' && <HallOfFame />}
       {view === 'Records' && (['apps', 'goals', 'assists'] as const).map((stat) => (
         <Section key={stat} title={`Most ${stat === 'apps' ? 'appearances' : stat} (league)`}>
@@ -85,6 +159,7 @@ export function Club() {
           <p className="meta pad">Transfer money keeps eight weeks of wages and running costs in reserve. Sponsorship multiplier ×{c.sponsor.toFixed(3)}.</p>
         </Section>
       </>}
+      {view === 'Projects' && <Projects />}
       {view === 'History' && <>
         {[...s.history].reverse().map((h) => (
           <Section key={h.season} title={seasonLabel(h.season)}>

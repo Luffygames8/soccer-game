@@ -1,7 +1,8 @@
+import { REGIONS } from './data';
 import type { GameState } from './types';
 import { SCHEMA } from './generate';
 import { isPrice } from './money';
-import { SPONSOR_RANGE } from './rules';
+import { SPONSOR_RANGE, PROJECTS } from './rules';
 import { APPROACH, FORMATIONS, ROLES, ROUND_DAYS, RULES_VERSION, YEAR } from './rules';
 
 export class SaveError extends Error {}
@@ -187,6 +188,19 @@ function check(s: Obj): void {
     if (x.status === 'queued') need(!settled(`queued:${x.id}`), 'signing already paid');
   }
   need(new Set(signings.map((x) => x.id)).size === signings.length, 'duplicate signing');
+  const built = s.projects === undefined ? [] : rows(s.projects, 'projects');
+  for (const x of built) {
+    club(x.clubId, 'project');
+    need(has(PROJECTS as unknown as Obj, x.kind), 'project kind');
+    need(x.kind === 'desk' ? (REGIONS as readonly unknown[]).includes(x.region) : x.region === undefined, 'project region');
+    need(Number.isInteger(x.season) && Number.isInteger(x.day) && (x.day as number) <= day
+      && (x.day as number) >= (x.season as number) * YEAR && (x.day as number) < ((x.season as number) + 1) * YEAR, 'project date');
+  }
+  // Each upgrade once, and at most one a season.
+  need(new Set(built.map((x) => `${x.clubId}:${x.kind}`)).size === built.length, 'duplicate project');
+  need(new Set(built.map((x) => `${x.clubId}:${x.season}`)).size === built.length, 'two projects in a season');
+  // Money spent on a project must have something to show for it, or it could be bought again.
+  for (const t of s.txns as Obj[]) if (t.kind === 'project') need(built.some((x) => t.key === `project:${x.clubId}:${x.kind}`), 'project payment');
   for (const t of rows(s.transfers, 'transfers')) { fields(t, 'transfer', ['day', 'fee']); person(t.personId, 'transfer'); clubOrNull(t.from, 'transfer'); clubOrNull(t.to, 'transfer'); }
   for (const p of rows(s.promises, 'promises')) {
     fields(p, 'promise', ['made'], ['id', 'fixtureId']);

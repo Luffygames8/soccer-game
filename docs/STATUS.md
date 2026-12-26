@@ -1,6 +1,6 @@
 # Status
 
-**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 2 · **Rules version** 2 · `main` untouched.
+**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 3 · **Rules version** 2 · `main` untouched.
 
 ## State
 Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. The independent re-review of `5c7d066` found two more medium issues, fixed below; that patch has not yet been re-reviewed.
@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 77 pass (was 37) |
+| Unit and scenario tests | `npm test` | 93 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -74,6 +74,25 @@ Seeds 21–28 (not used before), 25 seasons, `tests/measure.longrun.ts`:
 
 The 0.6 award adjustment is unchanged and stays provisional. Slightly more shots and fewer goals per shot follow from average keepers being above 65. Emergency and debt counts are small enough to be chance.
 
+## Club projects
+Optional, from the Club screen: one a season, each once ever. **Regional scouting desk** £500k: trips to, and reports on players from, one region take 6 days instead of 7. **Academy coaching** £750k: +5 coaching for academy players (cap 100, ceilings unchanged), from the next training interval. A confirm step shows cost, effect and what stays in the bank.
+
+Money that must stay in the bank: the larger of eight weeks' payroll and overhead and the season's projected shortfall (certain income only, smallest gates). While deals are agreed: their fees, plus the eight weeks, plus the shortfall (also measured to the day they are paid). The board allowance is not reduced; `project` spending is not recurring. Computer clubs use the same check after rollover and build half the time they can afford it. They send no scouts, so they never buy the desk.
+
+Seeds 21–28, 25 seasons, against the rules 2 build above:
+
+| | Rules 2 | With projects |
+|---|---|---|
+| Coaching projects built by 56 computer clubs | – | 56 |
+| Academy ability gained per player per season | 3.08 | 3.13 |
+| Youth (19 and under) minutes per club per season | 324 | 328 |
+| Senior median ability at year 25 | 69.4 | 69.3 |
+| Cash at year 25, £m min / median / max | 0.3 / 11.1 / 34.3 | 1.0 / 8.9 / 49.1 |
+| Club-seasons in operating deficit / ending in debt, of 1600 | 779 / 2 | 833 / 1 |
+| Emergency signings / roster shortages | 0 / 0 | 5 / 1 |
+
+Emergency signings are back to the corrected baseline's level (5 and 1 at `ac13dc4`). Saving delays coaching but every computer club built it in the end, so it is not yet much of an identity choice. The desk and a manager's own purchases are not covered by these runs.
+
 ## Money (8 seeds × 25 seasons, £m per club)
 | | Seeds 1–3 before → after | Seeds 11–15 before → after |
 |---|---|---|
@@ -87,7 +106,7 @@ The 0.6 award adjustment is unchanged and stays provisional. Slightly more shots
 No tax or cap added. Typical clubs lose money on operations in about half of seasons or more and rely on prizes; many still end at the £4.8m allowance ceiling, so the open question is what to invest in. `npm run longrun` writes `test-output/balance.json`.
 
 ## Long careers (seeds 1–3, 25 seasons)
-29–30 s each on the build container (includes validating every state); save 3.18–3.27 MB; senior median ability 69, p10 60.4–60.7; 10–16 inductions; 0 roster shortages; 0–1 emergency signings per run.
+36–40 s each on the build container (includes validating every state); save 3.15–3.24 MB; 10–19 inductions; 0 roster shortages; 0–1 emergency signings per run.
 
 ## Known gaps and weaknesses
 1. No real device, screen reader, large-text or landscape testing. Browser runs never produced an interview decision (unit-tested only) or used the auto-decline toggle.
@@ -108,8 +127,10 @@ No tax or cap added. Typical clubs lose money on operations in about half of sea
 - Training focus has no delegation switch: "Balanced" is the delegated choice.
 
 ## Specialists
+For the two changes above the project agents were registered and used by name: football-architect (design review), mobile-ui-developer (projects screen and browser path), code-auditor (audit; both its findings fixed). Earlier in Phase 1.1:
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Independent re-review of the second corrective patch on issue #1.
-2. Owner decision on the goalkeeper and club-investment handoff on issue #1 (versioned match rule; one optional project per season). Not started.
+1. Independent review of `ae67b57` (rules 2) and the club projects commit on issue #1.
+2. Design follow-ups, routine decisions rest with the reviewer: make coaching a harder choice; whether the reserve should look past the season end (a purchase refused on day 0 can be allowed the day before).
+3. Known and older: renewals and promotions check the wage cap, not cash, so they can leave an agreed deal unfunded.

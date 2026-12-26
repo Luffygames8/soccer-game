@@ -1,3 +1,4 @@
+import { youthCoaching } from './projects';
 import { FAMILIES, FAMILY_SKILLS, ROLE_WEIGHTS, YEAR, type Role } from './rules';
 import type { GameState, Person } from './types';
 import { Rng, clamp } from './rng';
@@ -89,7 +90,7 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
     const q = club ? opportunity(p.recent.minutes, p.recent.youth!, years) : 0.3;
     const variation = new Rng(s.seed, 'variation', p.id, s.season).uniform(0.85, 1.15);
     const gain = growth({
-      years, role: p.role, curve: p.curve, q, coaching: club?.coaching ?? 40, professionalism: p.traits.professionalism,
+      years, role: p.role, curve: p.curve, q, coaching: !club ? 40 : p.squad === 'academy' ? youthCoaching(s, club.id, start) : club.coaching, professionalism: p.traits.professionalism,
       readiness, variation, gap: Math.max(0, p.ceiling - ovr(p)), rounds: 14,
     });
     applyGrowth(p, gain, club && p.squad === 'academy' ? boosts[club.id] : {});

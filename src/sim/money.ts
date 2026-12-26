@@ -12,8 +12,8 @@ export const gbp = (pence: number): string => {
 
 /** A fee or wage as a deal may hold it: whole pence, never negative. Ledger amounts are signed and are not this. */
 export const isPrice = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
-/** Money a club can expect every season. Transfers and prizes are not, so no allowance is built on them. */
-export const isRecurring = (kind: string): boolean => kind !== 'transfer' && kind !== 'prize';
+/** Money a club can expect every season. Transfers, prizes and one-off projects are not, so no allowance is built on them. */
+export const isRecurring = (kind: string): boolean => kind !== 'transfer' && kind !== 'prize' && kind !== 'project';
 
 export const payroll = (s: GameState, clubId: string): number =>
   members(s, clubId, 'senior').reduce((t, p) => t + (p.contract?.wage ?? 0), 0);

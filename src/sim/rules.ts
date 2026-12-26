@@ -105,3 +105,12 @@ export type Electorate = keyof typeof VOTE_SHARES;
 
 /** A sponsor's weekly payment scales within this band. */
 export const SPONSOR_RANGE: [number, number] = [0.9, 1.1];
+
+/** Club projects: one a season, each once ever. Prices are tuning starting points. */
+export const PROJECTS = {
+  desk: { name: 'Regional scouting desk', price: 500_000 * POUND, daysSaved: 1 },
+  coaching: { name: 'Academy coaching', price: 750_000 * POUND, boost: 5 },
+};
+export type ProjectKind = keyof typeof PROJECTS;
+/** How often a computer-run club that can afford coaching chooses to build it rather than save. */
+export const AI_BUILD_CHANCE = 0.5;

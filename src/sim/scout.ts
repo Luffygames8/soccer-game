@@ -1,4 +1,5 @@
-import { ASSIGNMENT_DAYS, FAMILY_SKILLS, MONEY, ROLE_WEIGHTS, FAMILIES, SKILLS, YEAR } from './rules';
+import { tripDays } from './projects';
+import { FAMILY_SKILLS, MONEY, ROLE_WEIGHTS, FAMILIES, SKILLS, YEAR } from './rules';
 import { NAMES, REGIONS } from './data';
 import type { Assignment, Dossier, GameState, Observation, Person } from './types';
 import { Rng, clamp } from './rng';
@@ -116,7 +117,7 @@ export function assignmentError(s: GameState, scoutId: string, personId: string 
 }
 
 export function assign(s: GameState, scoutId: string, personId: string | null, region: string | null): void {
-  const a: Assignment = { id: `a${++s.serial}`, scoutId, personId, region, start: s.day, due: s.day + ASSIGNMENT_DAYS };
+  const a: Assignment = { id: `a${++s.serial}`, scoutId, personId, region, start: s.day, due: s.day + tripDays(s, s.userClub, personId ? NAMES[s.people[personId].nat].region : region) };
   spend(s, s.userClub, MONEY.assignment, `scout:${a.id}`, 'scouting', 'Scouting assignment');
   s.assignments.push(a);
 }

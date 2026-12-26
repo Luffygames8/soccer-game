@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, type Family } from '../sim/rules';
+import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, type Family } from '../sim/rules';
 import { gbp, spendable } from '../sim/money';
+import { tripDays } from '../sim/projects';
+import { NAMES } from '../sim/data';
 import { assignmentError } from '../sim/scout';
 import { promoteError, queueTrialError, releaseError, renewError, roundWage, sellerFloor, signTrialError, wageDemand, windowOpen } from '../sim/market';
 import { members } from '../sim/squad';
@@ -147,7 +149,7 @@ export function Player({ id }: { id: string }) {
           {!retired && !mine && (
             <div className="actions">
               <button className="secondary" onClick={() => act({ type: 'shortlist', personId: id })}>{d?.shortlisted ? 'Remove from shortlist' : 'Shortlist'}</button>
-              <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · 7 days · £2k</button>
+              <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · {tripDays(s, s.userClub, NAMES[p.nat].region)} days · {gbp(MONEY.assignment)}</button>
               {scoutError && <p className="meta">{scoutError}</p>}
               {trial && agreed && <p className="meta">Agreed with {s.clubs[agreed.clubId].short}: joins when the window opens. {gbp(agreed.fee)} and {gbp(agreed.wage)}/wk are set aside.</p>}
               {trial && !agreed && <>
