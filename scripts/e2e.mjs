@@ -116,7 +116,8 @@ async function run(width, height, recruit) {
   /** Out of window: send scouts, then agree terms with any trialist the screen will accept. */
   const agreeQueuedTrial = async (round) => {
     await tab('Scout');
-    const free = page.getByRole('button', { name: /^Send ·/ });
+    // A region with no unseen names keeps its button disabled, so only open ones count.
+    const free = page.locator('.screen button:enabled', { hasText: /^Send ·/ });
     const regions = await page.locator('.controls select option').allTextContents();
     for (let i = 0; i < 2 && await free.count(); i++) {
       await page.locator('.controls select').selectOption(regions[(round + i) % regions.length]);
@@ -187,6 +188,20 @@ async function run(width, height, recruit) {
   const myPlaces = async () => { const s = await saved(); return (s.coaching ?? []).filter((x) => x.clubId === s.userClub && x.season === s.season); };
   const staffSwitch = () => page.getByRole('checkbox', { name: 'Staff choose the places' });
   let coachedId = null;
+  let droppedId = null;
+  /** What is stored about the places and who chooses them. */
+  const places = async () => { const s = await saved(); return JSON.stringify([(s.coaching ?? []).map((x) => [x.personId, x.from]), s.delegation.coaching ?? null]); };
+  const asking = page.locator('.screen [role="group"][aria-label^="Confirm change to place"]');
+  const answer = (name) => asking.getByRole('button', { name, exact: true });
+  const confirmFits = async (name) => {
+    for (const el of await asking.getByRole('button').all()) check((await el.boundingBox()).height >= 44, `${tag}: confirm button under 44px`);
+    for (const [w, h] of [[375, 812], [430, 932]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await asking.scrollIntoViewIfNeeded();
+      await layout(`${name}-${w}`);
+    }
+    await page.setViewportSize({ width, height });
+  };
   if (recruit) {
     await tab('Club');
     await page.getByRole('tab', { name: 'Projects' }).click();
@@ -202,13 +217,44 @@ async function run(width, height, recruit) {
     const fit = await slots().nth(0).locator('option').evaluateAll((els) => els.filter((o) => o.value && !o.textContent.includes('injured')).map((o) => o.value));
     coachedId = fit.find((id) => !held.includes(id));
     check(!!coachedId, `${tag}: no third prospect to choose`);
+    droppedId = held[0];
+    const untouched = await places();
+    // Ask first; cancelling writes nothing and leaves the staff in charge.
     await slots().nth(0).selectOption(coachedId);
+    await asking.waitFor();
+    const out = (await saved()).people[held[0]];
+    check((await asking.textContent()).includes(`${out.first[0]}. ${out.last} loses their place`), `${tag}: confirmation does not name who loses the place`);
+    check(await asking.evaluate((el) => el === document.activeElement), `${tag}: confirmation did not take focus`);
+    check(await places() === untouched && await staffSwitch().isChecked(), `${tag}: a preview was saved`);
+    for (const name of ['Cancel', 'Confirm']) {
+      check(await answer(name).evaluate((el) => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el; }), `${tag}: ${name} is covered when the question opens`);
+    }
+    await confirmFits('coaching-confirm');
+    await answer('Cancel').click();
+    check(await asking.count() === 0 && await slots().nth(0).inputValue() === held[0], `${tag}: cancel did not restore the place`);
+    check(await slots().nth(0).evaluate((el) => el === document.activeElement), `${tag}: cancel did not return focus`);
+    check(await places() === untouched && await staffSwitch().isChecked(), `${tag}: cancel changed the places or delegation`);
+    await page.reload();
+    await page.locator('.clubbar').waitFor();
+    await tab('Academy');
+    check(await places() === untouched && await staffSwitch().isChecked(), `${tag}: cancel changed the career after reload`);
+    // "No one" asks too, and leaving the screen drops the question.
+    await slots().nth(1).selectOption('');
+    await asking.waitFor();
+    await tab('Home');
+    await tab('Academy');
+    check(await asking.count() === 0 && await slots().nth(1).inputValue() === held[1] && await places() === untouched, `${tag}: leaving did not discard the preview`);
+    const kept = (await myPlaces()).find((x) => x.personId === held[1]).from;
+    await slots().nth(0).selectOption(coachedId);
+    await answer('Confirm').click();
     check(!await staffSwitch().isChecked(), `${tag}: choosing did not take over from the staff`);
+    check((await myPlaces()).find((x) => x.personId === held[1])?.from === kept, `${tag}: a swap changed the other player's date`);
     await page.reload();
     await page.locator('.clubbar').waitFor();
     await tab('Academy');
     check(await slots().nth(0).inputValue() === coachedId && !await staffSwitch().isChecked(), `${tag}: chosen place lost on reload`);
     check((await myPlaces()).some((x) => x.personId === coachedId && !x.started), `${tag}: chosen place not saved as open`);
+    check(await places() !== untouched && (await myPlaces()).find((x) => x.personId === held[1])?.from === kept, `${tag}: the other player's date was lost on reload`);
     for (const el of [slots().nth(0), slots().nth(1), page.locator('.screen label.check')]) check((await el.boundingBox()).height >= 44, `${tag}: coaching control under 44px`);
     await layout('coaching-chosen');
     await page.locator('.screen .place').last().scrollIntoViewIfNeeded();
@@ -286,6 +332,22 @@ async function run(width, height, recruit) {
   await layout('paused-card');
   const tiny = await page.locator('.screen .card.urgent button').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 44).length);
   check(tiny === 0, `${tag}: ${tiny} pause or offer button(s) under 44px`);
+
+  if (recruit) {
+    // Later in the season the dates differ: naming a dropped player again is new, the other keeps theirs.
+    await tab('Academy');
+    const other = (await slots().nth(0).inputValue()) === coachedId ? 1 : 0;
+    const from = async (id) => (await myPlaces()).find((x) => x.personId === id)?.from;
+    const first = await from(coachedId);
+    await slots().nth(other).selectOption(droppedId);
+    await answer('Confirm').click();
+    const day = (await saved()).day;
+    check(day > first, `${tag}: no later day to test a fresh start (day ${day}, from ${first})`);
+    await page.reload();
+    await page.locator('.clubbar').waitFor();
+    check(await from(coachedId) === first && await from(droppedId) === day, `${tag}: dates wrong after a later swap (${await from(coachedId)}, ${await from(droppedId)}, day ${day})`);
+    await tab('Home');
+  }
 
   await reloadTwiceUnchanged('paused');
   await paused.waitFor();

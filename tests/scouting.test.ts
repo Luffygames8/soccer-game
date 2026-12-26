@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { createCareer, dispatch, must, playMatch, settle } from './helpers';
-import { followUpError } from '../src/sim/scout';
+import { followUpError, regionLeads } from '../src/sim/scout';
+import { NAMES } from '../src/sim/data';
 import { parseSave, serialize } from '../src/sim/save';
 import { MONEY } from '../src/sim/rules';
 import type { GameState } from '../src/sim/types';
@@ -88,4 +89,41 @@ test('damaged search results are refused', () => {
   expect(bad((x) => { x.finds.push({ ...x.finds[0], id: 'other' }); })).toThrow();
   expect(bad((x) => { x.finds[0].personIds = ['nobody']; })).toThrow();
   expect(bad((x) => { x.finds[0].day = 999; })).toThrow();
+});
+
+/** Leave only `n` unseen players in a region. */
+function thin(s: GameState, region: string, n: number): GameState {
+  const next = structuredClone(s);
+  for (const p of regionLeads(next, region).slice(n)) p.squad = 'free';
+  return next;
+}
+const fees = (s: GameState) => s.txns.filter((t) => t.kind === 'scouting').reduce((n, t) => n + t.amount, 0);
+
+test('an exhausted region cannot be booked, and reopens when players arrive', () => {
+  const s = thin(createCareer(1), 'West Africa', 0);
+  const cmd = { type: 'scout', scoutId: s.scouts[0].id, personId: null, region: 'West Africa' } as const;
+  const out = dispatch(s, cmd);
+  expect(out.error).toBe('No new leads');
+  expect(out.state).toBe(s);
+  const arrived = structuredClone(s);
+  Object.values(arrived.people).find((p) => p.squad === 'free' && NAMES[p.nat].region === 'West Africa')!.squad = 'pool';
+  expect(dispatch(arrived, cmd).error).toBeNull();
+});
+
+test('a second scout is not sent after leads the first will take', () => {
+  const two = trip(thin(createCareer(1), 'Iberia', 2));
+  expect(dispatch(two, { type: 'scout', scoutId: two.scouts[1].id, personId: null, region: 'Iberia' }).error).toBe('Search underway');
+  const three = trip(thin(createCareer(1), 'Iberia', 3));
+  expect(dispatch(three, { type: 'scout', scoutId: three.scouts[1].id, personId: null, region: 'Iberia' }).error).toBeNull();
+});
+
+test('leads lost in transit refund the fee once', () => {
+  const sent = trip(thin(createCareer(1), 'Iberia', 1));
+  expect(fees(sent)).toBe(-MONEY.assignment);
+  for (const p of regionLeads(sent, 'Iberia')) p.squad = 'free';
+  let back = must(sent, { type: 'advance' });
+  expect([fees(back), back.finds ?? []]).toEqual([0, []]);
+  expect(back.inbox.find((m) => m.title.includes('nobody new'))!.body).toContain('refunded');
+  back = parseSave(serialize(back));
+  expect(fees(playMatch(back))).toBe(0);
 });

@@ -1,11 +1,10 @@
 import { deskCovers, tripDays } from './projects';
-import { PROJECTS } from './rules';
 import { FAMILY_SKILLS, MONEY, ROLE_WEIGHTS, FAMILIES, SKILLS, YEAR } from './rules';
 import { NAMES, REGIONS } from './data';
 import type { Assignment, Dossier, GameState, Observation, Person } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
-import { fundingError, spend, spendable } from './money';
+import { fundingError, gbp, post, spend, spendable } from './money';
 
 export function widths(k: number): { current: number; potential: number } {
   // The epsilon stops floating point noise pushing an exact half-width up a step.
@@ -104,6 +103,11 @@ export function discover(s: GameState, personId: string, scoutId = s.scouts[0].i
   }
 }
 
+/** Unseen players a search of this region could still turn up. Booking and return use the same test. */
+export const regionLeads = (s: GameState, region: string): Person[] =>
+  Object.values(s.people).filter((p) => p.squad === 'pool' && !s.dossiers[p.id] && NAMES[p.nat].region === region);
+const PER_SEARCH = 2;
+
 export function assignmentError(s: GameState, scoutId: string, personId: string | null, region: string | null): string | null {
   if (!s.scouts.some((x) => x.id === scoutId)) return 'Unknown scout';
   if (s.assignments.some((a) => a.scoutId === scoutId)) return 'This scout is already out on an assignment';
@@ -112,7 +116,13 @@ export function assignmentError(s: GameState, scoutId: string, personId: string 
     if (!p || p.squad === 'retired' || p.squad === 'departed') return 'Player is no longer active';
     if (p.clubId === s.userClub) return 'Already one of yours';
     if (s.assignments.some((a) => a.personId === personId)) return 'Another scout is already watching';
-  } else if (!region || !(REGIONS as readonly string[]).includes(region)) return 'Unknown region';
+  } else {
+    if (!region || !(REGIONS as readonly string[]).includes(region)) return 'Unknown region';
+    // Never charge for a trip that cannot find anyone.
+    const leads = regionLeads(s, region).length;
+    if (!leads) return 'No new leads';
+    if (leads <= PER_SEARCH * s.assignments.filter((a) => !a.personId && a.region === region).length) return 'Search underway';
+  }
   if (spendable(s, s.userClub).cash < MONEY.assignment) return 'Not enough uncommitted money';
   return fundingError(s, s.userClub, 0, MONEY.assignment);
 }
@@ -157,15 +167,14 @@ export function completeAssignments(s: GameState): void {
         s.inbox.push({ id: `in-${a.id}`, day: s.day, title: `Scout report: ${fullName(p)}`, body: `${scout.name} filed after ${minutes ? `${minutes} minutes against ${opponent}` : 'a training session'}.`, rank: 2, link: `scout:${p.id}` });
       }
     } else {
-      const found = Object.values(s.people)
-        .filter((p) => p.squad === 'pool' && !s.dossiers[p.id] && NAMES[p.nat].region === a.region)
-        .sort((x, y) => x.id.localeCompare(y.id));
-      const picks = rng.shuffle(found).slice(0, 2 + (deskCovers(s, s.userClub, a.region!, s.day) ? PROJECTS.desk.extraFinds : 0));
+      const picks = rng.shuffle(regionLeads(s, a.region!).sort((x, y) => x.id.localeCompare(y.id))).slice(0, PER_SEARCH);
       if (picks.length) (s.finds ??= []).push({ id: a.id, scoutId: scout.id, region: a.region!, day: s.day, personIds: picks.map((p) => p.id) });
       for (const p of picks) discover(s, p.id, scout.id);
+      // Others can take the last names while the scout travels. The fee comes back, once.
+      if (!picks.length) post(s, s.userClub, MONEY.assignment, `scoutrefund:${a.id}`, 'scouting', 'Scouting fee refunded');
       s.inbox.push({
         id: `in-${a.id}`, day: s.day, title: `${a.region} trip: ${picks.length ? `${picks.length} found` : 'nobody new'}`,
-        body: picks.length ? picks.map(fullName).join(', ') : 'No unseen prospect from this region is available.', rank: 2, link: 'scout',
+        body: picks.length ? picks.map(fullName).join(', ') : `The last leads were gone before ${scout.name} arrived. The ${gbp(MONEY.assignment)} fee has been refunded.`, rank: 2, link: 'scout',
       });
     }
   }
