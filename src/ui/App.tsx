@@ -16,6 +16,8 @@ import { AwardPage, Feed, Match, Settings, TablePage } from './Pages';
 const TABS = [['home', 'Home'], ['squad', 'Squad'], ['scout', 'Scout'], ['academy', 'Academy'], ['club', 'Club']] as const;
 const freshSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
 const slow = new Set<Command['type']>(['play', 'advance', 'endSeason']);
+/** Answers that can appear under the thumb when a slow command pauses on Home. */
+const answers = new Set<Command['type']>(['answerBid', 'decide', 'declineOffers']);
 
 export function App() {
   const [state, setState] = useState<GameState | null>(null);
@@ -69,7 +71,7 @@ export function App() {
     if (slow.has(command.type)) {
       if (Date.now() - lastSlow.current < 500) return null; // double tap
       lastSlow.current = Date.now();
-    }
+    } else if (answers.has(command.type) && Date.now() - lastSlow.current < 500) return null; // second tap of a double tap
     const out = dispatch(live.current!, command, state.rev);
     if (out.error) { setNotice(out.error); return null; }
     if (out.state === live.current) return null;

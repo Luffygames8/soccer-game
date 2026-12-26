@@ -307,18 +307,21 @@ export function answerBid(s: GameState, bidId: string, answer: 'accept' | 'decli
   const b = s.bids.find((x) => x.id === bidId);
   if (!b || b.status !== 'open' || b.seller !== s.userClub) return 'This offer is no longer open';
   const p = s.people[b.personId];
+  // The "new bid" note has done its job once the offer is answered.
+  const answered = () => { s.inbox = s.inbox.filter((x) => x.id !== `in-bid-${b.id.slice(1)}`); };
+  if (b.countered && answer === 'counter') return 'You have already countered once';
+  if (answer === 'counter' && (!counter || counter <= b.fee)) return 'A counter must be higher than the offer';
+  answered();
   if (answer === 'decline') { b.status = 'rejected'; b.reason = 'You declined'; transferPlea(s, p, b.buyer); return null; }
   if (answer === 'accept') return agree(s, b);
-  if (b.countered) return 'You have already countered once';
-  if (!counter || counter <= b.fee) return 'A counter must be higher than the offer';
   b.countered = true;
   const max = Math.min(valuation(s, b.buyer, p).value, spendable(s, b.buyer, b.wage).fee);
-  if (counter <= max) {
-    b.fee = counter;
+  if (counter! <= max) {
+    b.fee = counter!;
     const why = agree(s, b);
     if (why) { b.status = 'withdrawn'; b.reason = why; }
   }
-  else { b.status = 'withdrawn'; b.reason = `${s.clubs[b.buyer].short} would not pay ${gbp(counter)} and walked away`; }
+  else { b.status = 'withdrawn'; b.reason = `${s.clubs[b.buyer].short} would not pay ${gbp(counter!)} and walked away`; }
   return null;
 }
 
@@ -359,7 +362,7 @@ export function approachUser(s: GameState): void {
     const fee = Math.min(pick.v.value, m.fee);
     if (m.wageRoom < 0 || fee < sellerFloor(s, pick.p) * 0.75) continue;
     newBid(s, buyer, pick.p, fee, wage, `${club.short} see them improving their ${pick.p.role} options`);
-    s.inbox.push({ id: `in-bid-${s.serial}`, day: s.day, title: `${club.short} bid ${gbp(fee)}`, body: `For ${fullName(pick.p)}. Answer by day ${s.day - s.season * 364 + 10} or it is declined.`, rank: 1, link: `player:${pick.p.id}` });
+    s.inbox.push({ id: `in-bid-${s.serial}`, day: s.day, title: `${club.short} bid ${gbp(fee)}`, body: `For ${fullName(pick.p)}. You have 10 days to answer before it lapses.`, rank: 1, link: `player:${pick.p.id}` });
     made++;
   }
 }
