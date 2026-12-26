@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import type { CoachingPlace } from '../sim/types';
 import { COACHING, FAMILY_NAMES } from '../sim/rules';
 import { candidates, coachingDelegated, firstTraining, hasPlaces, placesOf } from '../sim/coaching';
@@ -14,6 +15,17 @@ function Coaching() {
   const { s, act, go, tab } = useGame();
   const [, setClubView] = tab('club', 'Legacy');
   const me = s.userClub;
+  /** A change that would drop a named player waits here. It is never saved, and any other change to the career drops it. */
+  const [pending, setPending] = useState<{ rev: number; slot: number; id: string } | null>(null);
+  const preview = pending?.rev === s.rev ? pending : null;
+  const panel = useRef<HTMLDivElement>(null);
+  const selects = useRef<(HTMLSelectElement | null)[]>([]);
+  const refocus = useRef<number | null>(null);
+  useEffect(() => {
+    // Centred, so the sticky action never covers the answers.
+    if (preview) { panel.current?.focus(); panel.current?.scrollIntoView({ block: 'center' }); }
+    else if (refocus.current !== null) { selects.current[refocus.current]?.focus(); refocus.current = null; }
+  }, [preview]);
   if (!hasPlaces(s, me)) {
     if (project(s, me, 'coaching')) return <p className="pad">Individual coaching places start next season. Until then the project adds coaching for every academy player.</p>;
     return <button className="link pad" onClick={() => { setClubView('Projects'); go({ name: 'club' }); }}>Coaching places come with a project in Club &gt; Projects</button>;
@@ -30,8 +42,14 @@ function Coaching() {
   /** Send the open places as they would be after this one change. */
   const choose = (slot: number, id: string) => {
     const next = Array.from({ length: COACHING.places - locked.length }, (_, i) => (i === slot ? id : open[i]?.personId ?? ''));
-    act({ type: 'coach', personIds: next.filter(Boolean) });
+    return act({ type: 'coach', personIds: next.filter(Boolean) });
   };
+  const pick = (slot: number, id: string) => {
+    const held = open[slot]?.personId;
+    if (held && id !== held) setPending({ rev: s.rev, slot, id });
+    else { setPending(null); if (!held && id) choose(slot, id); }
+  };
+  const close = (slot: number) => { refocus.current = slot; setPending(null); };
   return (
     <Section title="Individual coaching">
       <p className="meta pad">{COACHING.places} places this season: +{COACHING.bonus * 100}% on earned training growth, at most +{COACHING.cap} overall. A place locks once training begins, and a new name counts from the next training period.</p>
@@ -45,17 +63,31 @@ function Coaching() {
       {Array.from({ length: COACHING.places - locked.length }, (_, i) => {
         const held = open[i] && s.people[open[i].personId];
         const n = locked.length + i + 1;
+        const asking = held && preview?.slot === i ? preview : null;
+        const incoming = asking && s.people[asking.id];
         return (
-          <div key={n} className="controls place">
+          <div key={n}>
+          <div className="controls place">
             {held && <button className="icon-btn" aria-label={`Open ${name(held)}`} onClick={() => go({ name: 'player', id: held.id })}><Portrait person={held} years={playerAge(s, held)} club={s.clubs[me]} /></button>}
             <label>Place {n} · {held ? `${starts(open[i])}${held.injuredUntil > s.day ? ' · injured' : ''}` : 'empty'}
-              <select value={held?.id ?? ''} onChange={(e) => choose(i, e.target.value)}>
+              <select ref={(el) => { selects.current[i] = el; }} value={asking ? asking.id : held?.id ?? ''} onChange={(e) => pick(i, e.target.value)}>
                 <option value="">No one</option>
                 {pool.filter((p) => p.id === held?.id || !open.some((x) => x.personId === p.id)).map((p) => (
                   <option key={p.id} value={p.id}>{shortName(p)} · {p.role} · {playerAge(s, p)} · OVR {Math.round(ovr(p))}{p.injuredUntil > s.day ? ' · injured' : ''}</option>
                 ))}
               </select>
             </label>
+          </div>
+          {asking && held && (
+            <div ref={panel} tabIndex={-1} role="group" aria-label={`Confirm change to place ${n}`} className="card urgent">
+              <p><b>{shortName(held)} loses their place.</b> {incoming ? `${shortName(incoming)} takes it.` : 'The place is left empty.'}</p>
+              <p className="meta">Naming {shortName(held)} again starts afresh, from the next training period.{staff ? ' You also take over the choice from the staff.' : ''}</p>
+              <div className="actions flush">
+                <button className="secondary" onClick={() => close(i)}>Cancel</button>
+                <button className="secondary" onClick={() => { if (choose(i, asking.id)) close(i); }}>Confirm</button>
+              </div>
+            </div>
+          )}
           </div>
         );
       })}
