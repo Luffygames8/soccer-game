@@ -14,7 +14,7 @@ import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, spons
 import { decideAwards } from './awards';
 import { assessRetired, boostsFor, stampScores } from './legacy';
 import { addMilestone } from './milestones';
-import { rebuildSquad, stretched } from './planning';
+import { gapPlaces, rebuildSquad, stretched } from './planning';
 import { emptyLine, fillPool, INTAKE_ROLES, lineCounts, makePerson, makeProspect, takenNames } from './generate';
 
 export function startSeason(s: GameState): void {
@@ -289,7 +289,8 @@ export function rollover(s: GameState): void {
       const needed = counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]];
       const rise = wage - p.contract!.wage;
       const room = spendable(s, c, rise).wageRoom >= 0;
-      if (!user && (needed || (ovr(p) >= bar && room))) {
+      // An extra body brought in to field a side is not renewed into a squad above the maximum.
+      if (!user && (needed || (ovr(p) >= bar && room && seniorPlaces(s, c) <= SENIOR_MAX))) {
         // A rise waits if an agreed deal needs the money; staying on current terms costs it nothing.
         p.contract = { wage: room && !fundingError(s, c, rise) ? wage : p.contract!.wage, until: s.season + 1 + new Rng(s.seed, 'renew', p.id, s.season).int(0, 2) };
       } else {
@@ -300,8 +301,16 @@ export function rollover(s: GameState): void {
     // Graduates are judged without the undecided players' places and wages.
     const aside = pending.get(c)?.expiring ?? [];
     for (const p of aside) p.clubId = null;
-    for (const p of members(s, c, 'academy').filter((x) => age(x, s.day + 1) >= 19)) {
-      const good = ovr(p) >= bar && !promoteError(s, p);
+    for (const p of members(s, c, 'academy').filter((x) => age(x, s.day + 1) >= 19).sort((a, b) => ovr(b) - ovr(a) || a.id.localeCompare(b.id))) {
+      // A promotion leaves room for better players still undecided and any gap left after them. One who
+      // fills a gap they cannot is not held back. Nothing is held where squad cover will not run.
+      const after = [...members(s, c, 'senior').filter((x) => !s.bids.some((b) => b.status === 'agreed' && b.personId === x.id)), p];
+      const better = aside.filter((x) => ovr(x) > ovr(p));
+      const line = ROLE_LINE[p.role];
+      const keep = c === s.userClub && !s.delegation.squad ? 0
+        : lineCounts([...after.slice(0, -1), ...better])[line] < COVERAGE[line] ? gapPlaces(after)
+          : better.length + gapPlaces([...after, ...better]);
+      const good = ovr(p) >= bar && !promoteError(s, p) && seniorPlaces(s, c) + 1 + keep <= SENIOR_MAX;
       if (good && (c !== s.userClub || s.delegation.contracts)) promote(s, p.id);
       else move(s, p, null, 'free', 0);
     }

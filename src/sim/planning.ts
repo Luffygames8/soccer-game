@@ -3,7 +3,7 @@
  * carried out as they are decided, by what a player costs over a year (development fee plus 52 weeks
  * of wages), never by the weekly wage alone.
  */
-import { COVERAGE, MONEY, ROLE_LINE, SENIOR_MIN, type Line } from './rules';
+import { COVERAGE, MONEY, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, type Line } from './rules';
 import type { GameState, Person } from './types';
 import { Rng } from './rng';
 import { age, ovr } from './ratings';
@@ -11,7 +11,7 @@ import { certainGate, certainWeekly, fundingError, payroll } from './money';
 import { projectReserve } from './projects';
 import { makeFixtures } from './table';
 import { lineCounts } from './generate';
-import { move, promote, promoteError, roundWage, signTrial, signTrialError, wageDemand } from './market';
+import { move, promote, promoteError, roundWage, seniorPlaces, signTrial, signTrialError, wageDemand } from './market';
 import { members } from './squad';
 
 /** The least ability worth signing or keeping: that of a player made up for numbers, allowing for rounding. */
@@ -21,6 +21,13 @@ const COMPARABLE = 3;
 
 export const stretched = (s: GameState, clubId: string): boolean =>
   clubId !== s.userClub && s.rules >= 4 && s.clubs[clubId].cash < projectReserve(s, clubId);
+
+/** Places this squad still has to fill to have cover in every line and the minimum number of players. */
+export function gapPlaces(squad: Person[]): number {
+  const counts = lineCounts(squad);
+  const lines = (Object.keys(COVERAGE) as Line[]).reduce((t, l) => t + Math.max(0, COVERAGE[l] - counts[l]), 0);
+  return Math.max(lines, SENIOR_MIN - squad.length, 0);
+}
 
 export const weeklyWage = (s: GameState, p: Person): number => roundWage(wageDemand(s, p));
 
@@ -71,7 +78,12 @@ export function rebuildSquad(s: GameState, clubId: string, expiring: Person[], b
     p.contract = { wage: kept, until: s.season + new Rng(s.seed, 'renew', p.id, s.season - 1).int(0, 2) };
   };
 
+  // One count for everyone: those registered and those agreed to arrive, within the maximum.
+  const room = () => SENIOR_MAX - seniorPlaces(s, clubId);
+
   for (const p of [...held.values()]) {
+    // Never take a place that a gap in another line will need.
+    if (room() - 1 < gapPlaces([...squad(), p])) continue;
     const wage = weeklyWage(s, p);
     if (ovr(p) < bar || bill() + wage > sustainableWages(s, clubId)) continue;
     const other = cheapest(ROLE_LINE[p.role], Math.max(EMERGENCY_STANDARD, ovr(p) - COMPARABLE));
@@ -80,7 +92,7 @@ export function rebuildSquad(s: GameState, clubId: string, expiring: Person[], b
   for (let guard = 0; guard < SENIOR_MIN + 4; guard++) {
     const counts = lineCounts(squad());
     const short = (Object.keys(COVERAGE) as Line[]).find((l) => counts[l] < COVERAGE[l]) ?? null;
-    if (!short && squad().length >= SENIOR_MIN) break;
+    if ((!short && squad().length >= SENIOR_MIN) || room() <= 0) break;
     const own = [...held.values()].filter((p) => ovr(p) >= EMERGENCY_STANDARD && (!short || ROLE_LINE[p.role] === short))
       .sort((a, b) => weeklyWage(s, a) - weeklyWage(s, b) || a.id.localeCompare(b.id))[0];
     const other = cheapest(short, EMERGENCY_STANDARD);

@@ -198,13 +198,18 @@ Future desks cost £25k; desks already bought keep their ledger entry. Same worl
 | Scout days used | 11690 | 8532 | 12719 | 8616 |
 | Stops for search results | – | – | 573 | 436 |
 | Signings (turned pro / debuts) | 164 (67/41) | 161 (61/39) | 224 (79/46) | 204 (81/48) |
-| Cost per career | £243k | £249k | £291k | £289k |
+| Cost per career (included opening-trial development fees) | £243k | £249k | £291k | £289k |
 | Seasons with no academy-age tip, of 288 | – | 36 | – | 40 |
 
 - £500k gave identical results to £25k and cost exactly £475k more per career: the price never changed a decision.
 - Against no desk, £25k is cost-neutral (paired: quick +£7k ± 12k, active −£2k ± 12k a career), reports arrive 10–15 days earlier and there are about 90–115 fewer scout days a career.
 - It does not add signings. Quick is level (−0.1 ± 0.3 a career); active is slightly lower (−0.6 ± 0.3), where following up tips replaced searches. Academy places limit signings in every arm.
 - Not measured: the season's project slot the desk takes from academy coaching.
+
+## Squad maximum at rollover
+Deferred renewals could leave a stretched club with 28 seniors. Promotions, renewals, replacements and agreed arrivals now share one count of 26, keeping places for any gap in a line or the 18 total; computer and delegated renewals no longer carry an emergency extra over. The long `measure` run now fails if any computer or user squad exceeds 26 after rollover: over 8 × 25 seasons the largest is 26, squads under 18 0, shortages 0, debt 0. The desk harness reports regional and whole-career cost separately, and its no-search control must show zero regional cost.
+
+Still able to exceed 26, unchanged: match-day emergency cover (fielding eleven wins), and the manager's own renewals carrying such a player over.
 
 ## Funding rules (third review, of `531f912`)
 While a deal waits for a window, anything that adds wages or spends cash (promotion, renewal, signing, scouting, a second deal) is refused if certain income would no longer pay it. A surplus is never counted in advance; a deficit is. Cuts are always allowed, and so is anything needed for 18 seniors and line cover. A deal that will wait must itself survive the wait, which also lowers the largest offer shown. At season end, staff keep a good player on current terms when a rise would take promised money. The project reserve looks 52 weeks ahead, across the season end. The internal audit found seven further faults in the first fix, all closed. Tests: `funding`. Computer clubs deal only inside open windows, so the eight-seed figures are unchanged, with no agreed deal failing for money.
@@ -247,6 +252,6 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Independent review on issue #1 of the squad-planning correction and the £25k desk trial.
-2. For the reviewer: keep £25k? It buys earlier reports and fewer trips at no extra cost, but no extra signings.
+1. Wait for the next design handoff on issue #1; no new systems until then.
+2. Independent review of the squad-maximum correction.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.

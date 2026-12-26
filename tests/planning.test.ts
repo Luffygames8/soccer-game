@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest';
 import { createCareer, fullSeasonEnd, playMatch } from './helpers';
-import { rebuildSquad, stretched, weeklyWage } from '../src/sim/planning';
+import { gapPlaces, rebuildSquad, stretched, weeklyWage } from '../src/sim/planning';
 import { advanceTo } from '../src/sim/season';
-import { releaseError } from '../src/sim/market';
+import { releaseError, seniorPlaces } from '../src/sim/market';
 import { nextFixture } from '../src/sim/season';
 import { members } from '../src/sim/squad';
 import { ovr } from '../src/sim/ratings';
 import { coverageGaps } from '../src/sim/generate';
 import { parseSave, serialize } from '../src/sim/save';
-import { ROLE_LINE, SENIOR_MIN } from '../src/sim/rules';
+import { ROLE_LINE, SENIOR_MAX, SENIOR_MIN } from '../src/sim/rules';
 import type { GameState, Person } from '../src/sim/types';
 
 const POOR = 30_000_000;
@@ -174,4 +174,108 @@ test('an old-rules career rebuilds only from its next rollover', () => {
   const next = fullSeasonEnd(s);
   expect(next.rules).toBe(4);
   expect(next.transfers.filter((t) => t.day === next.season * 364 && !t.to)).toEqual([]);
+});
+
+/** A poor club with good academy players about to turn professional and some contracts ending. */
+function crowded(graduates: number, expiring: number) {
+  const s = season(), club = 'ashford';
+  s.clubs[club].cash = 0;
+  const squad = members(s, club, 'senior').sort((a, b) => ovr(b) - ovr(a));
+  squad.forEach((p, i) => (p.contract!.until = i < expiring ? s.season : s.season + 2));
+  members(s, club, 'academy').forEach((p, i) => {
+    if (i < graduates) Object.assign(p, { born: -18 * 364, role: squad[15].role, skills: [...squad[15].skills], ceiling: 90 });
+    else p.born = s.day - 16 * 364;
+  });
+  return { s, club, squad };
+}
+function legal(s: GameState, club: string) {
+  expect(seniorPlaces(s, club)).toBeLessThanOrEqual(SENIOR_MAX);
+  const squad = members(s, club, 'senior');
+  expect(squad.length).toBeGreaterThanOrEqual(SENIOR_MIN);
+  expect(coverageGaps(squad)).toEqual([]);
+}
+
+test.each([5, 6, 7])('%i graduates and expiring incumbents stay within the maximum, through reload', (graduates) => {
+  const { s, club, squad } = crowded(graduates, 5);
+  const best = squad[0].id;
+  const next = fullSeasonEnd(s);
+  legal(next, club);
+  expect(next.people[best].clubId).toBe(club);
+  legal(parseSave(serialize(next)), club);
+  expect(serialize(parseSave(serialize(next)))).toBe(serialize(next));
+});
+
+test('a player agreed to arrive keeps a reserved place, and the deal settles', () => {
+  const { s, club } = crowded(7, 5);
+  const coming = members(s, s.userClub, 'senior').sort((a, b) => ovr(a) - ovr(b))[0];
+  coming.contract!.until = s.season + 2;
+  s.bids.push({ id: 'b-in', personId: coming.id, buyer: club, seller: s.userClub, fee: 0, wage: 40_000, day: s.day, deadline: s.day + 400, countered: false, status: 'agreed', reason: '', dossier: { estimate: 50, appeal: 50, standing: 50, market: 50 } });
+  s.clubs[club].board = 100_000_000;
+  const next = fullSeasonEnd(s);
+  legal(next, club);
+  advanceTo(next, next.day + 1);
+  expect(next.bids.find((b) => b.id === 'b-in')!.status).toBe('completed');
+  expect(next.people[coming.id].clubId).toBe(club);
+  expect(members(next, club, 'senior').length).toBeLessThanOrEqual(SENIOR_MAX);
+});
+
+test('places are kept for a line that is short, whoever else is waiting', () => {
+  const s = season(), club = 'ashford';
+  s.season++; s.day = s.season * 364;
+  s.clubs[club].cash = POOR;
+  const squad = members(s, club, 'senior');
+  const keepers = squad.filter((p) => p.role === 'GK');
+  const extra = Object.values(s.people).filter((p) => p.squad === 'senior' && p.clubId !== club && p.role !== 'GK').slice(0, 30);
+  const outfield = [...squad.filter((p) => p.role !== 'GK'), ...extra].slice(0, SENIOR_MAX);
+  for (const p of outfield) Object.assign(p, { clubId: club, contract: { wage: 1000, until: s.season - 1 } });
+  for (const p of keepers) p.contract!.until = s.season - 1;
+  rebuildSquad(s, club, [...keepers, ...outfield], 0, () => { throw new Error('emergency'); });
+  legal(s, club);
+  expect(gapPlaces(members(s, club, 'senior'))).toBe(0);
+});
+
+/** 26 places at a poor club, with one keeper signed on and `graduates` about to turn professional. */
+function oneKeeper(signedOn: number, ending: number, graduates: { keeper: boolean; ability: number }[]) {
+  const s = season(), club = 'ashford';
+  s.clubs[club].cash = -100_000_000;
+  const keepers = members(s, club, 'senior').filter((p) => p.role === 'GK');
+  for (const p of keepers.slice(1)) Object.assign(p, { squad: 'departed', clubId: null, contract: null });
+  const spare = Object.values(s.people).filter((p) => p.squad === 'senior' && p.clubId !== club && p.role !== 'GK');
+  const outfield = [...members(s, club, 'senior').filter((p) => p.role !== 'GK'), ...spare].slice(0, signedOn - 1 + ending);
+  outfield.forEach((p, i) => Object.assign(p, { clubId: club, born: s.day - 25 * 364, skills: p.skills.map(() => 75), contract: { wage: 40_000, until: i < signedOn - 1 ? s.season + 2 : s.season } }));
+  keepers[0].contract!.until = s.season + 2;
+  const academy = members(s, club, 'academy');
+  academy.forEach((p, i) => {
+    const g = graduates[i];
+    if (!g) p.born = s.day - 16 * 364;
+    else Object.assign(p, { born: -18 * 364, role: g.keeper ? 'GK' : 'CM', skills: p.skills.map(() => g.ability), ceiling: 90 });
+  });
+  return { s, club, outfield, academy };
+}
+
+test('the only graduate who can fill a gap is promoted, however many better players are waiting', () => {
+  const { s, club, academy } = oneKeeper(19, 4, [{ keeper: false, ability: 73 }, { keeper: false, ability: 73 }, { keeper: false, ability: 73 }, { keeper: true, ability: 72 }]);
+  const next = fullSeasonEnd(s);
+  expect(next.people[academy[3].id]).toMatchObject({ clubId: club, squad: 'senior' });
+  legal(next, club);
+});
+
+test('a weaker graduate does not take the place of a better player when a gap needs one too', () => {
+  const { s, club, outfield } = oneKeeper(22, 3, [{ keeper: false, ability: 72 }]);
+  const next = fullSeasonEnd(s);
+  for (const p of outfield.slice(-3)) expect(next.people[p.id].clubId).toBe(club);
+  legal(next, club);
+});
+
+test('an emergency extra is not renewed into a squad above the maximum', () => {
+  const s = season(), club = 'ashford';
+  s.clubs[club].cash = 2_000_000_000;
+  const spare = Object.values(s.people).filter((p) => p.squad === 'senior' && p.clubId !== club && p.role !== 'GK');
+  const squad = [...members(s, club, 'senior'), ...spare].slice(0, SENIOR_MAX + 1);
+  for (const p of squad) Object.assign(p, { clubId: club, contract: { wage: 1000, until: s.season + 2 } });
+  const extra = squad[SENIOR_MAX];
+  // Good enough to be kept on merit, and cheap enough for the wage cap to allow it.
+  for (const p of squad) Object.assign(p, { skills: p.skills.map(() => 60), born: s.day - 24 * 364 });
+  extra.contract!.until = s.season;
+  legal(fullSeasonEnd(s), club);
 });

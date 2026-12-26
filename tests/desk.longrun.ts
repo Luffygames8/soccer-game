@@ -20,12 +20,12 @@ const ARMS = { control: null, none: null, cheap: 25_000, dear: 500_000 } as cons
 function arm(price: number | null, active: boolean, search: boolean) {
   const listed = PROJECTS.desk.price;
   if (price !== null) PROJECTS.desk.price = price * 100;
-  const t = { searches: 0, refunds: 0, leads: 0, followUps: 0, reportsInTime: 0, lostToRivalFirst: 0, signings: 0, turnedPro: 0, resultStops: 0, scoutingCost: 0, seasonsWithReport: 0, firstReportDay: 0, openingSignings: 0, openingCost: 0, tips: 0, debuts: 0, seasonsWithLead: 0, firstLeadDay: 0, offerStops: 0, upfront: 0, scoutDays: 0, trips: 0, seasonsWithoutTip: 0, seasonsWithoutUsableTip: 0, cashAtEnd: 0, devFees: 0, tipsReported: 0, academyFull: 0 };
+  const t = { searches: 0, refunds: 0, leads: 0, followUps: 0, reportsInTime: 0, lostToRivalFirst: 0, signings: 0, turnedPro: 0, resultStops: 0, scoutingCost: 0, seasonsWithReport: 0, firstReportDay: 0, openingSignings: 0, openingCost: 0, tips: 0, debuts: 0, seasonsWithLead: 0, firstLeadDay: 0, offerStops: 0, upfront: 0, scoutDays: 0, trips: 0, seasonsWithoutTip: 0, seasonsWithoutUsableTip: 0, cashAtEnd: 0, devFees: 0, openingDevFees: 0, tipsReported: 0, academyFull: 0 };
   const rows: Record<string, number>[] = [];
   const found: string[] = [];
   for (const seed of SEEDS) {
     let s: GameState = createCareer(seed);
-    const before = { signings: t.signings, devFees: t.devFees, fees: t.scoutingCost, upfront: t.upfront, refunds: t.refunds, reports: t.reportsInTime, days: t.scoutDays };
+    const before = { signings: t.signings, devFees: t.devFees, openingDevFees: t.openingDevFees, openingFees: t.openingCost, fees: t.scoutingCost, upfront: t.upfront, refunds: t.refunds, reports: t.reportsInTime, days: t.scoutDays };
     const reportedSeasons = new Set<number>(), tips = new Set<string>();
     if (price !== null) { s = must(s, { type: 'project', kind: 'desk', region: REGION }); t.upfront += price; }
     const tipped = new Set<number>(), usable = new Set<number>();
@@ -74,7 +74,8 @@ function arm(price: number | null, active: boolean, search: boolean) {
         const r = dispatch(s, { type: 'signTrial', personId: id, to: 'academy' });
         if (r.error) { if (r.error.startsWith('Academy is full')) t.academyFull++; continue; }
         s = r.state;
-        t.devFees += fee;
+        // Regional and opening-trialist money are kept apart.
+        if (mine.has(id)) t.devFees += fee; else t.openingDevFees += fee;
         if (mine.has(id)) { t.signings++; signed.add(id); } else t.openingSignings++;
       }
       for (const scout of s.scouts) {
@@ -129,6 +130,7 @@ function arm(price: number | null, active: boolean, search: boolean) {
     // One row a career, so arms can be compared seed by seed.
     rows.push({ seed, signings: t.signings - before.signings, reports: t.reportsInTime - before.reports, scoutDays: t.scoutDays - before.days,
       cost: t.upfront - before.upfront + (t.scoutingCost - before.fees - (t.refunds - before.refunds) * MONEY.assignment) / 100 + t.devFees - before.devFees,
+      openingCost: (t.openingCost - before.openingFees) / 100 + t.openingDevFees - before.openingDevFees,
       cash: s.clubs[s.userClub].cash / 100 });
     for (const day of led.values()) { t.seasonsWithLead++; t.firstLeadDay += day; }
     t.debuts += [...signed].filter((id) => s.people[id].seasons.some((l) => l.clubId === s.userClub && l.apps > 0)).length;
@@ -137,8 +139,9 @@ function arm(price: number | null, active: boolean, search: boolean) {
   PROJECTS.desk.price = listed;
   const costPerSigning = t.signings ? Math.round((t.scoutingCost - t.refunds * MONEY.assignment) / 100 / t.signings) : null;
   const totalCost = t.upfront + (t.scoutingCost - t.refunds * MONEY.assignment) / 100 + t.devFees;
-  return { ...t, rows, cashAtEnd: Math.round(t.cashAtEnd / SEEDS.length), totalCost,
-    ...(price === null ? { seasonsWithoutUsableTip: null, seasonsWithoutTip: null, tipsReported: null } : {}), costPerSigning, totalPerSigning: t.signings ? Math.round(totalCost / t.signings) : null, firstLeadDay: Math.round((t.firstLeadDay / Math.max(1, t.seasonsWithLead)) * 10) / 10, firstReportDay: Math.round((t.firstReportDay / Math.max(1, t.seasonsWithReport)) * 10) / 10, scoutingCost: (t.scoutingCost - t.refunds * MONEY.assignment) / 100, openingCost: t.openingCost / 100, found };
+  const careerCost = totalCost + t.openingCost / 100 + t.openingDevFees;
+  return { ...t, rows, cashAtEnd: Math.round(t.cashAtEnd / SEEDS.length), regionalCost: totalCost, careerCost,
+    ...(price === null ? { seasonsWithoutUsableTip: null, seasonsWithoutTip: null, tipsReported: null } : {}), costPerSigning, regionalPerSigning: t.signings ? Math.round(totalCost / t.signings) : null, firstLeadDay: Math.round((t.firstLeadDay / Math.max(1, t.seasonsWithLead)) * 10) / 10, firstReportDay: Math.round((t.firstReportDay / Math.max(1, t.seasonsWithReport)) * 10) / 10, scoutingCost: (t.scoutingCost - t.refunds * MONEY.assignment) / 100, openingCost: t.openingCost / 100, found };
 }
 
 test('what a desk is worth at each price', { timeout: 1_800_000 }, () => {
@@ -152,7 +155,12 @@ test('what a desk is worth at each price', { timeout: 1_800_000 }, () => {
   }
   expect(Object.keys(arms).length).toBeGreaterThan(0);
   for (const x of Object.values(arms)) expect(x.seasonsWithLead).toBeLessThanOrEqual(SEEDS.length * SEASONS);
-  for (const [name, x] of Object.entries(arms)) if (name.startsWith('control')) expect([x.leads, x.reportsInTime, x.signings, x.turnedPro, x.debuts]).toEqual([0, 0, 0, 0, 0]);
+  for (const [name, x] of Object.entries(arms)) if (name.startsWith('control')) {
+    expect([x.leads, x.reportsInTime, x.signings, x.turnedPro, x.debuts, x.regionalCost]).toEqual([0, 0, 0, 0, 0, 0]);
+    // It still signs opening trialists, so their money had somewhere wrong to go.
+    expect(x.careerCost).toBeGreaterThan(0);
+    expect(x.openingSignings).toBeGreaterThan(0);
+  }
   mkdirSync('test-output', { recursive: true });
   writeFileSync(`test-output/desk-${REGION.replace(' ', '')}-${(wanted ?? 'all').replace(',', '-')}-${SEEDS[0]}.json`, JSON.stringify({ seeds: SEEDS, region: REGION, seasons: SEASONS, arms }));
   console.log(JSON.stringify(Object.fromEntries(Object.entries(arms).map(([k, { found, rows, ...x }]) => [k, x]))));

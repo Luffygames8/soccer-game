@@ -1,5 +1,5 @@
 // Measured, not asserted: one set of numbers to compare builds by. SEEDS=21,22 LABEL=x npm run longrun -- measure
-import { test } from 'vitest';
+import { expect, test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCareer, fullSeasonEnd, playMatch } from './helpers';
 import { groupOf, performances, shortlist, type Group } from '../src/sim/awards';
@@ -28,7 +28,7 @@ test('build comparison', () => {
   // The shared pool, sampled as each new season opens.
   const openings = { samples: 0, emptyRegions: 0, leads: 0, academyAgeLeads: 0 };
   let poolSigned = 0, saveKB = 0;
-  let resigned = 0, undersized = 0;
+  let resigned = 0, undersized = 0, largest = 0;
   for (const seed of SEEDS) {
     let s = createCareer(seed);
     const inPool = new Set(Object.values(s.people).filter((p) => p.squad === 'pool').map((p) => p.id));
@@ -62,6 +62,7 @@ test('build comparison', () => {
       const last = season * 364 + 363;
       resigned += later.transfers.filter((x) => (x.day === last || x.day === last + 1) && x.from && !x.to
         && later.transfers.some((y) => y.day >= x.day && y.day <= last + 36 && y.personId === x.personId && y.to === x.from)).length;
+      largest = Math.max(largest, ...s.fixtureClubs.map((c) => members(s, c, 'senior').length));
       undersized += s.fixtureClubs.filter((c) => members(s, c, 'senior').length < 18).length;
       const unseen = Object.values(s.people).filter((p) => p.squad === 'pool' && !s.dossiers[p.id]);
       openings.samples++; openings.leads += unseen.length;
@@ -98,12 +99,13 @@ test('build comparison', () => {
     label: process.env.LABEL ?? '', seeds: SEEDS, seasons: HORIZON,
     perMatch: { goals: round(t.goals / t.matches), shots: round(t.shots / t.matches), onTarget: round(t.onTarget / t.matches), saves: round(t.saves / t.matches) },
     conversion: round(t.goals / t.onTarget, 4), draws: round(t.draws / t.matches), homeWins: round(t.homeWins / t.matches),
-    keeperSkillVsSaves: round(corr), listed, won, ...money, emergencies, shortages, failedDeals, resigned, undersized,
+    keeperSkillVsSaves: round(corr), listed, won, ...money, emergencies, shortages, failedDeals, resigned, undersized, largest,
     cashM: { min: round(Math.min(...cash), 1), median: round(median(cash), 1), max: round(Math.max(...cash), 1) },
     youthMinutesPerClubSeason: Math.round(mean(youthMinutes)), academyGainPerSeason: round(mean(academyGain)), seniorMedian: round(median(seniorLevel), 1), projects, homegrown,
     pool: { emptyRegionsPerOpening: round(openings.emptyRegions / openings.samples, 2), leadsPerOpening: round(openings.leads / openings.samples, 1), academyAgeLeadsPerOpening: round(openings.academyAgeLeads / openings.samples, 1), signedPerCareer: round(poolSigned / SEEDS.length, 1), saveKB: Math.round(saveKB / SEEDS.length) },
   };
   mkdirSync('test-output', { recursive: true });
   writeFileSync(`test-output/measure-${report.label || 'run'}.json`, JSON.stringify(report, null, 1));
+  expect(largest).toBeLessThanOrEqual(26);
   console.log(JSON.stringify(report));
 });
