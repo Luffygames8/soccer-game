@@ -7,6 +7,7 @@ import { coverageGaps } from '../src/sim/generate';
 import { NAMES, REGIONS } from '../src/sim/data';
 import { members } from '../src/sim/squad';
 import { age, ovr, roleScore } from '../src/sim/ratings';
+import { advanceTo } from '../src/sim/season';
 
 const SEEDS = (process.env.SEEDS ?? '21,22,23,24,25,26,27,28').split(',').map(Number);
 const HORIZON = 25;
@@ -27,6 +28,7 @@ test('build comparison', () => {
   // The shared pool, sampled as each new season opens.
   const openings = { samples: 0, emptyRegions: 0, leads: 0, academyAgeLeads: 0 };
   let poolSigned = 0, saveKB = 0;
+  let resigned = 0, undersized = 0;
   for (const seed of SEEDS) {
     let s = createCareer(seed);
     const inPool = new Set(Object.values(s.people).filter((p) => p.squad === 'pool').map((p) => p.id));
@@ -54,6 +56,13 @@ test('build comparison', () => {
       for (const x of shortlist(all)) listed[x.group]++;
       for (const [id, was] of start) if (s.people[id].squad === 'academy') academyGain.push(ovr(s.people[id]) - was);
       s = fullSeasonEnd(s);
+      // Let go at rollover and signed back by the same club within that window, and squads below the minimum.
+      const later = structuredClone(s);
+      while (later.day % 364 <= 35) advanceTo(later, later.day + 1);
+      const last = season * 364 + 363;
+      resigned += later.transfers.filter((x) => (x.day === last || x.day === last + 1) && x.from && !x.to
+        && later.transfers.some((y) => y.day >= x.day && y.day <= last + 36 && y.personId === x.personId && y.to === x.from)).length;
+      undersized += s.fixtureClubs.filter((c) => members(s, c, 'senior').length < 18).length;
       const unseen = Object.values(s.people).filter((p) => p.squad === 'pool' && !s.dossiers[p.id]);
       openings.samples++; openings.leads += unseen.length;
       openings.academyAgeLeads += unseen.filter((p) => age(p, s.day) <= 18).length;
@@ -89,7 +98,7 @@ test('build comparison', () => {
     label: process.env.LABEL ?? '', seeds: SEEDS, seasons: HORIZON,
     perMatch: { goals: round(t.goals / t.matches), shots: round(t.shots / t.matches), onTarget: round(t.onTarget / t.matches), saves: round(t.saves / t.matches) },
     conversion: round(t.goals / t.onTarget, 4), draws: round(t.draws / t.matches), homeWins: round(t.homeWins / t.matches),
-    keeperSkillVsSaves: round(corr), listed, won, ...money, emergencies, shortages, failedDeals,
+    keeperSkillVsSaves: round(corr), listed, won, ...money, emergencies, shortages, failedDeals, resigned, undersized,
     cashM: { min: round(Math.min(...cash), 1), median: round(median(cash), 1), max: round(Math.max(...cash), 1) },
     youthMinutesPerClubSeason: Math.round(mean(youthMinutes)), academyGainPerSeason: round(mean(academyGain)), seniorMedian: round(median(seniorLevel), 1), projects, homegrown,
     pool: { emptyRegionsPerOpening: round(openings.emptyRegions / openings.samples, 2), leadsPerOpening: round(openings.leads / openings.samples, 1), academyAgeLeadsPerOpening: round(openings.academyAgeLeads / openings.samples, 1), signedPerCareer: round(poolSigned / SEEDS.length, 1), saveKB: Math.round(saveKB / SEEDS.length) },

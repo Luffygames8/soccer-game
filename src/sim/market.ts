@@ -1,4 +1,4 @@
-import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, WINDOWS, type Role } from './rules';
+import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, WINDOWS, type Role, YEAR } from './rules';
 import type { Bid, GameState, Person, Signing } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -399,8 +399,12 @@ export function aiWindow(s: GameState): void {
     const club = s.clubs[buyer];
     if (seniorPlaces(s, buyer) >= SENIOR_MAX) continue;
     const need = weakestRole(s, buyer);
+    // A club that rebuilt short of money does not take back, this window, a player it let go then. Only
+    // those releases are dated the first day of the season; ordinary expiries are dated the day before.
+    const released = new Set(dayOfSeason(s) <= WINDOWS[0][1]
+      ? s.transfers.filter((t) => t.from === buyer && !t.to && t.day === s.season * YEAR).map((t) => t.personId) : []);
     const candidates = Object.values(s.people)
-      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !agreedDeal(s, p.id))
+      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !agreedDeal(s, p.id) && !released.has(p.id))
       .map((p) => ({ p, v: valuation(s, buyer, p) }))
       .filter((x) => x.v.estimate >= need.level + 3 && x.v.standing >= club.minStanding)
       .sort((a, b) => b.v.estimate - a.v.estimate || a.p.id.localeCompare(b.p.id))

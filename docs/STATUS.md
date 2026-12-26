@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 139 pass (was 37) |
+| Unit and scenario tests | `npm test` | 147 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -156,7 +156,9 @@ No gain from the desk beyond about a day; the arms share only about 70% of their
 ## Wider shared pool (rules 4)
 The pool of unattached youngsters is now kept at 12 in the home counties and 6 in each other region (at least 4 of the 6 aged 18 or under in a new career), topped up at two intakes a season: the rollover and day 168. Nobody is removed to make room. An intake player is made from season, intake, region and slot, and academy intakes from season, club and place, so trips elsewhere cannot reroll them. Existing careers change at their next rollover. Saves are schema 7, and a save with newer match rules is now reported as newer rather than damaged.
 
-The wider pool raised computer clubs' wage bills and put 16 club-seasons in debt, so two rules came with it, also rules 4, for computer clubs only: one below its reserve renews just enough for a legal squad (best in each line first), and its squad cover signs the cheapest player of at least emergency standard.
+The wider pool raised computer clubs' wage bills and put 16 club-seasons in debt, so computer clubs below their reserve restrain themselves (rules 4). After review this became one rebuild at rollover (`planning.ts`): renewals and cover are decided and signed in the same pass, against what the club can really sign. An affordable good player stays unless an equal (within 3) is signed for less over a year (fee plus 52 weeks of wages); gaps in the line minimums and the 18 total go to whichever of the old player or a new one is cheaper over a year; nobody else is kept or added, agreed departures do not count, and a release is not taken back that window. The manager's club is untouched.
+
+Same seeds (8 × 25 seasons), previous thrift rules → rebuild: debt 0 → 0, emergencies 8 → 8, shortages 1 → 1, squads under 18 0 → 0, same-window re-signings by any club 42 → 37, median club cash £6.8m → £6.5m.
 
 Seeds 21–28, 25 seasons, computer clubs (`measure`):
 
@@ -229,5 +231,5 @@ The project agents in `.claude/agents` were still not registered in the session 
 
 ## Next action
 1. Independent review of the recruitment commits (stages 1–3) on issue #1.
-2. For the reviewer: the £500k desk saves a day and some fees but yields no extra signings; decide its price or benefit. Check the two computer-club thrift rules added with the wider pool.
+2. For the reviewer: the £500k desk saves a day and some fees but yields no extra signings; decide its price or benefit. 
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.

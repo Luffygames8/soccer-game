@@ -14,7 +14,7 @@ import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, spons
 import { decideAwards } from './awards';
 import { assessRetired, boostsFor, stampScores } from './legacy';
 import { addMilestone } from './milestones';
-import { projectReserve } from './projects';
+import { rebuildSquad, stretched } from './planning';
 import { emptyLine, fillPool, INTAKE_ROLES, lineCounts, makePerson, makeProspect, takenNames } from './generate';
 
 export function startSeason(s: GameState): void {
@@ -197,21 +197,18 @@ function coverSquad(s: GameState, clubId: string): void {
     const line = short ?? thin;
     const fits = (p: Person) => ROLE_LINE[p.role] === line;
     const best = (a: Person, b: Person) => ovr(b) - ovr(a) || a.id.localeCompare(b.id);
-    // A stretched computer club takes the cheapest player who is at least emergency standard.
-    const stretched = clubId !== s.userClub && s.rules >= 4 && s.clubs[clubId].cash < projectReserve(s, clubId);
-    const poor = (p: Person) => +(ovr(p) < EMERGENCY_STANDARD);
-    const choice = stretched ? (a: Person, b: Person) => poor(a) - poor(b) || wageDemand(s, a) - wageDemand(s, b) || best(a, b) : best;
     const graduate = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18 && !promoteError(s, p)).sort(best)[0];
     const free = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
-      && !s.dossiers[p.id]?.shortlisted && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')).sort(choice)[0];
-    if (graduate && (!free || ovr(graduate) >= ovr(free) - 3 || (stretched && wageDemand(s, graduate) <= wageDemand(s, free)))) promote(s, graduate.id);
+      && !s.dossiers[p.id]?.shortlisted && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')).sort(best)[0];
+    if (graduate && (!free || ovr(graduate) >= ovr(free) - 3)) promote(s, graduate.id);
     else if (free) signTrial(s, clubId, free.id, 'senior');
-    else if (short) {
-      const role = ({ GK: 'GK', DEF: 'CB', MID: 'CM', FWD: 'ST' } as const)[line];
-      emergencyCover(s, clubId, role);
-    } else return;
+    else if (short) emergencyFor(s, clubId, line);
+    else return;
   }
 }
+
+const emergencyFor = (s: GameState, clubId: string, line: Line) =>
+  emergencyCover(s, clubId, ({ GK: 'GK', DEF: 'CB', MID: 'CM', FWD: 'ST' } as const)[line]);
 
 export function rollover(s: GameState): void {
   const key = `rollover:${s.season}`;
@@ -273,31 +270,26 @@ export function rollover(s: GameState): void {
   assessRetired(s);
 
   // 4. Age, contracts and graduates.
+  // Computer clubs below their reserve hold their expiring players until they rebuild, below.
+  const pending = new Map<string, { expiring: Person[]; bar: number }>();
   for (const p of Object.values(s.people)) if (p.squad !== 'retired' && p.squad !== 'departed') agePlayer(p, s.day);
   for (const c of s.fixtureClubs) {
     const squad = members(s, c, 'senior').sort((a, b) => ovr(b) - ovr(a));
     const bar = squad.length > 17 ? ovr(squad[17]) - 4 : 0;
-    // A computer club below its reserve renews only enough for a legal squad, the best in each line first.
-    // Judged once, before anyone leaves. The manager's own renewals are never cut this way.
-    const stretched = c !== s.userClub && s.rules >= 4 && s.clubs[c].cash < projectReserve(s, c);
-    const essential = new Set<string>();
-    if (stretched) {
-      const cover = lineCounts(squad.filter((x) => x.contract!.until > s.season));
-      for (const p of squad.filter((x) => x.contract!.until <= s.season)) {
-        const line = ROLE_LINE[p.role];
-        if (cover[line] < COVERAGE[line]) { cover[line]++; essential.add(p.id); }
-      }
-    }
+    // Judged once, before anyone leaves. The manager's own renewals are never decided this way.
+    const tight = stretched(s, c);
+    if (tight) pending.set(c, { expiring: [], bar });
     for (const p of squad.filter((x) => x.contract!.until <= s.season)) {
       // A signed agreement cannot be cancelled by the calendar: cover them until it settles.
       if (s.bids.some((b) => b.status === 'agreed' && b.personId === p.id)) { p.contract!.until = s.season + 1; continue; }
+      if (tight) { pending.get(c)!.expiring.push(p); continue; }
       const user = c === s.userClub && !s.delegation.contracts;
       const wage = roundWage(wageDemand(s, p));
       const counts = lineCounts(members(s, c, 'senior'));
       const needed = counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]];
       const rise = wage - p.contract!.wage;
       const room = spendable(s, c, rise).wageRoom >= 0;
-      if (!user && (stretched ? essential.has(p.id) : needed || (ovr(p) >= bar && room))) {
+      if (!user && (needed || (ovr(p) >= bar && room))) {
         // A rise waits if an agreed deal needs the money; staying on current terms costs it nothing.
         p.contract = { wage: room && !fundingError(s, c, rise) ? wage : p.contract!.wage, until: s.season + 1 + new Rng(s.seed, 'renew', p.id, s.season).int(0, 2) };
       } else {
@@ -305,11 +297,15 @@ export function rollover(s: GameState): void {
         if (c === s.userClub) s.inbox.push({ id: `in-exp-${p.id}-${s.season}`, day: s.day, title: `${fullName(p)} leaves`, body: 'Their contract expired.', rank: 2, link: `player:${p.id}` });
       }
     }
+    // Graduates are judged without the undecided players' places and wages.
+    const aside = pending.get(c)?.expiring ?? [];
+    for (const p of aside) p.clubId = null;
     for (const p of members(s, c, 'academy').filter((x) => age(x, s.day + 1) >= 19)) {
       const good = ovr(p) >= bar && !promoteError(s, p);
       if (good && (c !== s.userClub || s.delegation.contracts)) promote(s, p.id);
       else move(s, p, null, 'free', 0);
     }
+    for (const p of aside) p.clubId = c;
   }
   for (const p of Object.values(s.people)) {
     if (p.squad === 'free') {
@@ -324,7 +320,9 @@ export function rollover(s: GameState): void {
     c.sponsor = sponsorMultiplier(avg(c.reach));
     // Money already promised stays funded; the new allowance is worked out on what is left.
     const held = commitments(s, c.id);
-    const free = c.cash - 8 * (payroll(s, c.id) + held.wages + MONEY.weeklyOverhead);
+    // Undecided contracts are not yet a running cost.
+    const undecided = pending.get(c.id)?.expiring.reduce((t, p) => t + p.contract!.wage, 0) ?? 0;
+    const free = c.cash - 8 * (payroll(s, c.id) - undecided + held.wages + MONEY.weeklyOverhead);
     c.board = Math.max(0, Math.min(MONEY.boardCeiling + Math.max(0, Math.round(recurring * 0.25)),
       Math.round(0.7 * Math.max(0, free - held.fees)))) + Math.max(0, Math.min(held.fees, free));
     c.establishedReach = { home: c.establishedReach.home + (c.reach.home - c.establishedReach.home) * 0.25, neutral: c.establishedReach.neutral + (c.reach.neutral - c.establishedReach.neutral) * 0.25, foreign: c.establishedReach.foreign + (c.reach.foreign - c.establishedReach.foreign) * 0.25 };
@@ -363,7 +361,9 @@ export function rollover(s: GameState): void {
   }
   fillPool(s, 0, taken);
   for (const c of s.fixtureClubs) {
-    if (c !== s.userClub || s.delegation.squad) coverSquad(s, c);
+    const plan = pending.get(c);
+    if (plan) rebuildSquad(s, c, plan.expiring, plan.bar, (line) => emergencyFor(s, c, line));
+    else if (c !== s.userClub || s.delegation.squad) coverSquad(s, c);
     const club = s.clubs[c];
     if (!club.captainId || s.people[club.captainId].clubId !== c) {
       club.captainId = members(s, c, 'senior').sort((a, b) => (b.attachment[c] ?? 0) - (a.attachment[c] ?? 0) || a.born - b.born)[0]?.id ?? null;

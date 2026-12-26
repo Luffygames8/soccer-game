@@ -4,8 +4,8 @@ import { LOCAL_CONTACT, localTip } from '../src/sim/scout';
 import { NAMES, REGIONS } from '../src/sim/data';
 import { nextFixture } from '../src/sim/season';
 import { NewerSaveError, parseSave, serialize } from '../src/sim/save';
-import { POOL, ROLE_LINE } from '../src/sim/rules';
-import { age, ovr } from '../src/sim/ratings';
+import { POOL } from '../src/sim/rules';
+import { age } from '../src/sim/ratings';
 import { members } from '../src/sim/squad';
 import { payroll } from '../src/sim/money';
 import { coverageGaps, makeProspect } from '../src/sim/generate';
@@ -95,29 +95,6 @@ test('computer clubs short of money keep only who they must and cover cheaply', 
   expect(poor.wages).toBeLessThan(rich.wages);
   expect(poor.kept).toBeLessThan(rich.kept);
   for (const squad of poor.squads) expect(coverageGaps(squad)).toEqual([]);
-});
-
-test('a stretched club keeps its best in each line, and the manager is left alone', () => {
-  let s = createCareer(1);
-  while (nextFixture(s)) s = playMatch(s);
-  for (const p of Object.values(s.people)) if (p.squad === 'senior') p.contract!.until = s.season;
-  for (const c of s.fixtureClubs) s.clubs[c].cash = 30_000_000;
-  const next = fullSeasonEnd(structuredClone(s));
-  for (const c of s.fixtureClubs.filter((c) => c !== s.userClub)) {
-    const expiring = members(s, c, 'senior').map((p) => next.people[p.id]).filter((p) => p.squad !== 'retired');
-    for (const line of ['GK', 'DEF', 'MID', 'FWD'] as const) {
-      const here = expiring.filter((p) => ROLE_LINE[p.role] === line);
-      // Released means let go at rollover, even if cover later brought the player back.
-      const released = new Set(next.transfers.filter((t) => t.from === c && !t.to).map((t) => t.personId));
-      const kept = here.filter((p) => !released.has(p.id)).map((p) => ovr(p));
-      const gone = here.filter((p) => released.has(p.id)).map((p) => ovr(p));
-      if (kept.length && gone.length) expect(Math.min(...kept)).toBeGreaterThanOrEqual(Math.max(...gone));
-    }
-  }
-  const rich = structuredClone(s);
-  rich.clubs[rich.userClub].cash = 2_000_000_000;
-  const mine = (x: GameState) => members(x, x.userClub, 'senior').filter((p) => s.people[p.id]?.clubId === s.userClub).map((p) => p.id);
-  expect(mine(next)).toEqual(mine(fullSeasonEnd(rich)));
 });
 
 test('a name already taken changes only the name', () => {
