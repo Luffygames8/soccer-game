@@ -1,0 +1,97 @@
+import { expect, test } from 'vitest';
+import { createCareer, fullSeasonEnd, must, playMatch } from './helpers';
+import { NAMES, REGIONS } from '../src/sim/data';
+import { nextFixture } from '../src/sim/season';
+import { parseSave, serialize } from '../src/sim/save';
+import { POOL } from '../src/sim/rules';
+import { age } from '../src/sim/ratings';
+import { members } from '../src/sim/squad';
+import { payroll } from '../src/sim/money';
+import { coverageGaps } from '../src/sim/generate';
+import type { GameState, Person } from '../src/sim/types';
+
+const pool = (s: GameState, region: string) => Object.values(s.people).filter((p) => p.squad === 'pool' && NAMES[p.nat].region === region);
+const make = (p: Person) => JSON.stringify([p.nat, p.role, p.born, p.ceiling, p.skills, p.cost]);
+const added = (s: GameState, prefix: string) => Object.values(s.people).filter((p) => p.id.startsWith(prefix));
+const finish = (s: GameState) => { while (nextFixture(s)) s = playMatch(s); return fullSeasonEnd(s); };
+/** Seed 1 up to just after the mid-season intake. */
+const midSeason = (s: GameState) => { while (s.day < POOL.midSeasonDay) s = playMatch(s); return s; };
+
+test('a new world fills every region, with academy-age players abroad', () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const s = createCareer(seed);
+    for (const region of REGIONS) {
+      const there = pool(s, region);
+      expect(there).toHaveLength(region === 'Home counties' ? POOL.home : POOL.away);
+      if (region !== 'Home counties') expect(there.filter((p) => age(p, 0) <= 18).length).toBeGreaterThanOrEqual(POOL.youngAway);
+    }
+    const names = Object.values(s.people).map((p) => `${p.first} ${p.last}`);
+    expect(new Set(names).size).toBe(names.length);
+  }
+});
+
+test('two intakes a season fill gaps and remove nobody', () => {
+  const s = createCareer(1);
+  const gone = pool(s, 'Iberia').slice(0, 3);
+  for (const p of gone) p.squad = 'free';
+  const extra = pool(s, 'Nordics')[0];
+  extra.nat = 'England';
+  const mid = midSeason(s);
+  expect(pool(mid, 'Iberia')).toHaveLength(POOL.away);
+  expect(added(mid, 'y0.1.').filter((p) => NAMES[p.nat].region === 'Iberia')).toHaveLength(3);
+  expect(mid.people[extra.id].squad).not.toBe('departed');
+  expect(serialize(parseSave(serialize(mid)))).toBe(serialize(mid));
+  const late = midSeason(createCareer(1));
+  for (const p of pool(late, 'Iberia')) p.squad = 'free';
+  const next = finish(late);
+  // Clubs may sign from the pool straight afterwards, so count what arrived rather than what is left.
+  expect(added(next, 'y1.0.').length).toBeGreaterThan(0);
+});
+
+test('scouting elsewhere cannot reroll an intake', () => {
+  const thinned = () => { const s = createCareer(1); for (const p of pool(s, 'East Asia')) p.squad = 'free'; return s; };
+  const quiet = midSeason(thinned());
+  let busy = thinned();
+  for (let i = 0; i < 3; i++) busy = playMatch(must(busy, { type: 'scout', scoutId: busy.scouts[0].id, personId: null, region: 'Iberia' }));
+  busy = midSeason(busy);
+  const east = (s: GameState) => added(s, 'y0.1.3.').map((p) => [p.id, make(p)]);
+  expect(east(quiet)).toHaveLength(POOL.away);
+  expect(east(busy)).toEqual(east(quiet));
+  // Free places can differ between the two careers; a player in the same place may not.
+  const academy = (s: GameState) => new Map(added(s, 'i1.').map((p) => [p.id, make(p)]));
+  const [a, b] = [academy(finish(busy)), academy(finish(quiet))];
+  const both = [...a.keys()].filter((id) => b.has(id));
+  expect(both.length).toBeGreaterThan(20);
+  for (const id of both) expect(a.get(id)).toBe(b.get(id));
+});
+
+test('an existing career keeps its people and takes the wider pool at its next season', () => {
+  let s: GameState = { ...createCareer(1), rules: 3 };
+  for (const p of pool(s, 'Iberia')) p.squad = 'free';
+  const before = new Set(Object.keys(s.people));
+  s = midSeason(s);
+  expect(pool(s, 'Iberia')).toHaveLength(0);
+  const next = finish(s);
+  expect(next.rules).toBe(4);
+  expect(added(next, 'y1.0.1.')).toHaveLength(POOL.away);
+  for (const id of before) expect(next.people[id]).toBeDefined();
+});
+
+test('computer clubs short of money keep only who they must and cover cheaply', () => {
+  let s = createCareer(1);
+  while (nextFixture(s)) s = playMatch(s);
+  const clubs = s.fixtureClubs.filter((c) => c !== s.userClub);
+  for (const c of clubs) for (const p of members(s, c, 'senior')) p.contract!.until = s.season;
+  const was = new Set(clubs.flatMap((c) => members(s, c, 'senior').map((p) => p.id)));
+  const run = (cash: number) => {
+    const copy = structuredClone(s);
+    for (const c of clubs) copy.clubs[c].cash = cash;
+    const next = fullSeasonEnd(copy);
+    const squads = clubs.map((c) => members(next, c, 'senior'));
+    return { squads, wages: clubs.reduce((t, c) => t + payroll(next, c), 0), kept: squads.flat().filter((p) => was.has(p.id)).length };
+  };
+  const rich = run(2_000_000_000), poor = run(30_000_000);
+  expect(poor.wages).toBeLessThan(rich.wages);
+  expect(poor.kept).toBeLessThan(rich.kept);
+  for (const squad of poor.squads) expect(coverageGaps(squad)).toEqual([]);
+});

@@ -24,11 +24,11 @@ export const NAMES: Record<string, { region: string; first: string[]; last: stri
   Nigeria: { region: 'West Africa', first: ['Chidi', 'Emeka', 'Tunde', 'Femi', 'Ifeanyi', 'Sola'], last: ['Okoro', 'Adeyemi', 'Balogun', 'Eze', 'Nwosu', 'Olatunji'] },
   Ghana: { region: 'West Africa', first: ['Kwame', 'Kofi', 'Yaw', 'Ebo', 'Kojo'], last: ['Mensah', 'Boateng', 'Owusu', 'Appiah', 'Asante'] },
   Japan: { region: 'East Asia', first: ['Ren', 'Haruto', 'Kaito', 'Sora', 'Yuma'], last: ['Ito', 'Sato', 'Nakamura', 'Kobayashi', 'Fujimoto'] },
-  Korea: { region: 'East Asia', first: ['Min-jun', 'Seo-jin', 'Ji-ho', 'Do-yun'], last: ['Park', 'Kang', 'Yoon', 'Seong'] },
+  Korea: { region: 'East Asia', first: ['Min-jun', 'Seo-jin', 'Ji-ho', 'Do-yun', 'Ha-joon', 'Si-woo'], last: ['Park', 'Kang', 'Yoon', 'Seong', 'Baek', 'Hwang'] },
   Brazil: { region: 'South America', first: ['Caio', 'Matheus', 'Davi', 'Luan', 'Vinícius'], last: ['Araújo', 'Barbosa', 'Nogueira', 'Teixeira', 'Conceição'] },
-  Argentina: { region: 'South America', first: ['Thiago', 'Lautaro', 'Bautista', 'Joaquín'], last: ['Acosta', 'Benítez', 'Ledesma', 'Peralta', 'Sosa'] },
-  Norway: { region: 'Nordics', first: ['Eirik', 'Sindre', 'Magnus', 'Håkon'], last: ['Bjørnstad', 'Haugen', 'Lunde', 'Østby'] },
-  Sweden: { region: 'Nordics', first: ['Elias', 'Linus', 'Anton', 'Viggo'], last: ['Lindqvist', 'Åberg', 'Sjöberg', 'Nyström'] },
+  Argentina: { region: 'South America', first: ['Thiago', 'Lautaro', 'Bautista', 'Joaquín', 'Ramiro', 'Facundo'], last: ['Acosta', 'Benítez', 'Ledesma', 'Peralta', 'Sosa', 'Cabrera', 'Villalba'] },
+  Norway: { region: 'Nordics', first: ['Eirik', 'Sindre', 'Magnus', 'Håkon', 'Vegard', 'Ola'], last: ['Bjørnstad', 'Haugen', 'Lunde', 'Østby', 'Fosse', 'Tveit'] },
+  Sweden: { region: 'Nordics', first: ['Elias', 'Linus', 'Anton', 'Viggo', 'Melker', 'Albin'], last: ['Lindqvist', 'Åberg', 'Sjöberg', 'Nyström', 'Holmgren', 'Ekdahl'] },
 };
 export const NAT_WEIGHT: Record<string, number> = { England: 42, Ireland: 8, Portugal: 7, Spain: 6, Nigeria: 8, Ghana: 6, Japan: 5, Korea: 3, Brazil: 6, Argentina: 4, Norway: 3, Sweden: 3 };
 

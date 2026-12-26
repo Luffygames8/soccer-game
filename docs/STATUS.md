@@ -1,6 +1,6 @@
 # Status
 
-**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 6 · **Rules version** 3 · `main` untouched.
+**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 6 · **Rules version** 4 · `main` untouched.
 
 ## State
 Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. The independent re-review of `5c7d066` found two more medium issues, fixed below; that patch has not yet been re-reviewed.
@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 128 pass (was 37) |
+| Unit and scenario tests | `npm test` | 133 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -152,6 +152,24 @@ Measured (`desk`, seeds 21–44, 8 seasons, Iberia, counting only players first 
 | Scouting fees, £k (desk £500k extra) | 650 | 638 | 672 | 702 |
 
 No gain from the desk beyond about a day; the arms share only about 70% of their leads, so the signing gap is noise. This supersedes the first trial's figures, which included the two opening trialists.
+
+## Wider shared pool (rules 4)
+Unseen youngsters are now kept at 12 in the home counties and 6 in each other region (at least 4 of the 6 aged 18 or under in a new career), topped up at two intakes a season: the rollover and day 168. Nobody is removed to make room. An intake player is made from season, intake, region and slot, and academy intakes from season, club and place, so trips elsewhere cannot reroll them. Existing careers change at their next rollover; no schema change.
+
+The wider pool raised computer clubs' wage bills and put 16 club-seasons in debt, so two rules came with it, also rules 4: a computer club below its reserve renews only players it needs, and squad cover (including delegated cover for the manager) signs the cheapest suitable player, not the best.
+
+Seeds 21–28, 25 seasons, computer clubs (`measure`):
+
+| | Before | Wider pool |
+|---|---|---|
+| Regions with nobody unseen, per season opening (of 6) | 0.67 | 0 |
+| Unseen leads / academy-age, per opening | 22.5 / 10.6 | 40 / 18.2 |
+| Debt club-seasons / shortages / emergencies | 0 / 0 / 4 | 0 / 0 / 8 |
+| Median cash, year 25 | £8.8m | £6.8m |
+| Senior median ability, year 25 | 69.5 | 69.9 |
+| Save size, year 25 | 3196 KB | 3341 KB |
+
+Computer clubs send no scouts, so they never recruit unseen players; rival recruitment only reaches players the manager has found.
 
 ## Funding rules (third review, of `531f912`)
 While a deal waits for a window, anything that adds wages or spends cash (promotion, renewal, signing, scouting, a second deal) is refused if certain income would no longer pay it. A surplus is never counted in advance; a deficit is. Cuts are always allowed, and so is anything needed for 18 seniors and line cover. A deal that will wait must itself survive the wait, which also lowers the largest offer shown. At season end, staff keep a good player on current terms when a rise would take promised money. The project reserve looks 52 weeks ahead, across the season end. The internal audit found seven further faults in the first fix, all closed. Tests: `funding`. Computer clubs deal only inside open windows, so the eight-seed figures are unchanged, with no agreed deal failing for money.

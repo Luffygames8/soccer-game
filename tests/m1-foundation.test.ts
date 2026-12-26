@@ -24,7 +24,7 @@ test('rosters are legal, affordable and uniquely identified', () => {
       expect(coverageGaps(members(s, c, 'senior'))).toEqual([]);
       expect(payroll(s, c)).toBeLessThanOrEqual(MONEY.wageCap);
     }
-    expect(Object.values(s.people).filter((p) => p.squad === 'pool')).toHaveLength(24);
+    expect(Object.values(s.people).filter((p) => p.squad === 'pool')).toHaveLength(12 + 6 * 5);
     for (const p of Object.values(s.people)) expect(ovr(p)).toBeLessThanOrEqual(p.ceiling + 0.1);
   }
 });

@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCareer, fullSeasonEnd, playMatch } from './helpers';
 import { groupOf, performances, shortlist, type Group } from '../src/sim/awards';
 import { coverageGaps } from '../src/sim/generate';
+import { NAMES, REGIONS } from '../src/sim/data';
 import { members } from '../src/sim/squad';
 import { age, ovr, roleScore } from '../src/sim/ratings';
 
@@ -23,6 +24,9 @@ test('build comparison', () => {
   let emergencies = 0, shortages = 0, failedDeals = 0;
   const projects: Record<string, number> = {};
   const homegrown = { graduates: 0, playedSeniorLeague: 0 };
+  // The shared pool, sampled as each new season opens.
+  const openings = { samples: 0, emptyRegions: 0, leads: 0, academyAgeLeads: 0 };
+  let poolSigned = 0, saveKB = 0;
   for (const seed of SEEDS) {
     let s = createCareer(seed);
     for (let season = 0; season < HORIZON; season++) {
@@ -49,6 +53,10 @@ test('build comparison', () => {
       for (const x of shortlist(all)) listed[x.group]++;
       for (const [id, was] of start) if (s.people[id].squad === 'academy') academyGain.push(ovr(s.people[id]) - was);
       s = fullSeasonEnd(s);
+      const unseen = Object.values(s.people).filter((p) => p.squad === 'pool' && !s.dossiers[p.id]);
+      openings.samples++; openings.leads += unseen.length;
+      openings.academyAgeLeads += unseen.filter((p) => age(p, s.day) <= 18).length;
+      openings.emptyRegions += REGIONS.filter((r) => !unseen.some((p) => NAMES[p.nat].region === r)).length;
       for (const w of s.awards.find((a) => a.id === `player:${season}`)!.winners) won[groupOf(s.people[w])]++;
       for (const c of s.fixtureClubs) {
         const net = s.txns.filter((x) => x.clubId === c && x.day >= season * 364 && x.day < (season + 1) * 364 && !['transfer', 'prize', 'project'].includes(x.kind)).reduce((n, x) => n + x.amount, 0);
@@ -58,6 +66,9 @@ test('build comparison', () => {
     }
     for (const c of s.fixtureClubs) { cash.push(s.clubs[c].cash / 1e8); seniorLevel.push(...members(s, c, 'senior').map(ovr)); }
     emergencies += s.emergencies.length;
+    saveKB += JSON.stringify(s).length / 1024;
+    // Pool players any club went on to register.
+    poolSigned += s.transfers.filter((x) => x.to && !x.from && s.people[x.personId]?.cost !== undefined).length;
     // Graduates of clubs that built coaching, turning professional after it was built, and whether they played.
     for (const x of s.projects ?? []) {
       if (x.kind !== 'coaching') continue;
@@ -79,6 +90,7 @@ test('build comparison', () => {
     keeperSkillVsSaves: round(corr), listed, won, ...money, emergencies, shortages, failedDeals,
     cashM: { min: round(Math.min(...cash), 1), median: round(median(cash), 1), max: round(Math.max(...cash), 1) },
     youthMinutesPerClubSeason: Math.round(mean(youthMinutes)), academyGainPerSeason: round(mean(academyGain)), seniorMedian: round(median(seniorLevel), 1), projects, homegrown,
+    pool: { emptyRegionsPerOpening: round(openings.emptyRegions / openings.samples, 2), leadsPerOpening: round(openings.leads / openings.samples, 1), academyAgeLeadsPerOpening: round(openings.academyAgeLeads / openings.samples, 1), signedPerCareer: round(poolSigned / SEEDS.length, 1), saveKB: Math.round(saveKB / SEEDS.length) },
   };
   mkdirSync('test-output', { recursive: true });
   writeFileSync(`test-output/measure-${report.label || 'run'}.json`, JSON.stringify(report, null, 1));

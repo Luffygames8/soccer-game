@@ -1,5 +1,5 @@
 import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
-import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL_SIZE, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION } from './rules';
+import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION } from './rules';
 import type { Fixture, GameState, Person, SeasonLine } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -14,7 +14,8 @@ import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, spons
 import { decideAwards } from './awards';
 import { assessRetired, boostsFor, stampScores } from './legacy';
 import { addMilestone } from './milestones';
-import { addPoolProspect, emptyLine, INTAKE_ROLES, lineCounts, makePerson, makeProspect, takenNames } from './generate';
+import { projectReserve } from './projects';
+import { emptyLine, fillPool, INTAKE_ROLES, lineCounts, makePerson, makeProspect, takenNames } from './generate';
 
 export function startSeason(s: GameState): void {
   s.fixtures.push(...makeFixtures(s.seed, s.season, s.fixtureClubs));
@@ -43,6 +44,7 @@ export function tick(s: GameState): void {
   completeQueued(s);
   if (d === 8 || d === 172) approachUser(s);
   if (d === 14 || d === 180) aiWindow(s);
+  if (d === POOL.midSeasonDay && s.rules >= 4) fillPool(s, 1, takenNames(s));
   if (d === 168 && !s.delegation.contracts) {
     const expiring = members(s, s.userClub, 'senior').filter((p) => p.contract!.until <= s.season);
     if (expiring.length) s.inbox.push({ id: `in-contracts-${s.season}`, day: s.day, rank: 1, link: 'squad', title: `${expiring.length} contracts expire this season`, body: `Renew or lose them: ${expiring.map((p) => p.last).join(', ')}.` });
@@ -190,10 +192,13 @@ function coverSquad(s: GameState, clubId: string): void {
     const line = short ?? thin;
     const fits = (p: Person) => ROLE_LINE[p.role] === line;
     const best = (a: Person, b: Person) => ovr(b) - ovr(a) || a.id.localeCompare(b.id);
+    // A stretched club takes the cheapest player who will do, not the best one it is allowed.
+    const stretched = s.rules >= 4 && s.clubs[clubId].cash < projectReserve(s, clubId);
+    const choice = stretched ? (a: Person, b: Person) => wageDemand(s, a) - wageDemand(s, b) || best(a, b) : best;
     const graduate = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18 && !promoteError(s, p)).sort(best)[0];
     const free = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
-      && !s.dossiers[p.id]?.shortlisted && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')).sort(best)[0];
-    if (graduate && (!free || ovr(graduate) >= ovr(free) - 3)) promote(s, graduate.id);
+      && !s.dossiers[p.id]?.shortlisted && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')).sort(choice)[0];
+    if (graduate && (!free || ovr(graduate) >= ovr(free) - 3 || (stretched && wageDemand(s, graduate) <= wageDemand(s, free)))) promote(s, graduate.id);
     else if (free) signTrial(s, clubId, free.id, 'senior');
     else if (short) {
       const role = ({ GK: 'GK', DEF: 'CB', MID: 'CM', FWD: 'ST' } as const)[line];
@@ -275,7 +280,9 @@ export function rollover(s: GameState): void {
       const needed = counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]];
       const rise = wage - p.contract!.wage;
       const room = spendable(s, c, rise).wageRoom >= 0;
-      if (!user && (needed || (ovr(p) >= bar && room))) {
+      // A club below its reserve keeps only who it must.
+      const stretched = s.rules >= 4 && s.clubs[c].cash < projectReserve(s, c);
+      if (!user && (needed || (ovr(p) >= bar && room && !stretched))) {
         // A rise waits if an agreed deal needs the money; staying on current terms costs it nothing.
         p.contract = { wage: room && !fundingError(s, c, rise) ? wage : p.contract!.wage, until: s.season + 1 + new Rng(s.seed, 'renew', p.id, s.season).int(0, 2) };
       } else {
@@ -326,18 +333,20 @@ export function rollover(s: GameState): void {
   for (const c of s.fixtureClubs) {
     const free = ACADEMY_PLACES - members(s, c, 'academy').length;
     const have = members(s, c, 'academy');
+    const club = s.fixtureClubs.indexOf(c);
     for (let i = 0; i < Math.min(4, free); i++) {
-      const id = `p${++s.serial}`;
+      // Keyed by season, club and place, so trips and trials elsewhere cannot reroll an intake.
+      const id = `i${s.season}.${club}.${i}`;
       const rng = new Rng(s.seed, 'intake', id);
       // Goalkeeper pathway first, then rotate through positions.
-      const role = i === 0 && !have.some((p) => p.role === 'GK') ? 'GK' : INTAKE_ROLES[(s.serial + i) % INTAKE_ROLES.length];
+      const role = i === 0 && !have.some((p) => p.role === 'GK') ? 'GK' : INTAKE_ROLES[(s.season + club + i) % INTAKE_ROLES.length];
       const p = makeProspect(s.seed, id, role, rng.int(16, 17), s.day, taken);
       p.clubId = c; p.squad = 'academy'; p.discoveredBy = c;
       s.people[id] = p;
       if (c === s.userClub) intake++;
     }
   }
-  for (let n = Object.values(s.people).filter((p) => p.squad === 'pool').length; n < POOL_SIZE; n++) addPoolProspect(s, taken);
+  fillPool(s, 0, taken);
   for (const c of s.fixtureClubs) {
     if (c !== s.userClub || s.delegation.squad) coverSquad(s, c);
     const club = s.clubs[c];

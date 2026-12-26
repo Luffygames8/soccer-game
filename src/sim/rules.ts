@@ -1,6 +1,6 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
 /** 2: goalkeepers influence saves. 3: academy coaching is individual. A career moves up only at a season boundary. */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 /** Rules 2 keeper effect: half of the old influence on shot volume now acts on each shot on target. */
 export const KEEPER = { average: 65, span: 20, conversion: 0.15, scale: 28 };
 /** The chance a shot of this quality would have against an average keeper, given it is on target. */
@@ -74,7 +74,8 @@ export const APPROACH: Record<Approach, { attack: number; exposure: number }> = 
   defend: { attack: -0.12, exposure: -0.1 },
 };
 
-export const POOL_SIZE = 24;
+/** One shared pool of unattached youngsters, topped up to these numbers per region at each of two intakes a season. */
+export const POOL = { home: 12, away: 6, youngAway: 4, midSeasonDay: 168 };
 export const ACADEMY_PLACES = 12;
 export const SENIOR_MIN = 18;
 export const SENIOR_MAX = 26;

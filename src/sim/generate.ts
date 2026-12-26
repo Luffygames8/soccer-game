@@ -1,7 +1,7 @@
 import { Rng, clamp } from './rng';
-import { CLUB_SEEDS, NAMES, NAT_WEIGHT, SCOUTS } from './data';
+import { CLUB_SEEDS, NAMES, NAT_WEIGHT, REGIONS, SCOUTS } from './data';
 import {
-  COVERAGE, FAMILY_SKILLS, MONEY, PEAK_BANDS, POOL_SIZE, RULES_VERSION, SECONDARY_ROLES, YEAR, type Line, type Role,
+  COVERAGE, FAMILY_SKILLS, MONEY, PEAK_BANDS, POOL, RULES_VERSION, SECONDARY_ROLES, YEAR, type Line, type Role,
   ROLE_LINE, ROLE_WEIGHTS, FAMILIES, POUND,
 } from './rules';
 import type { Club, GameState, Person, SeasonLine } from './types';
@@ -45,16 +45,24 @@ function makeSkills(rng: Rng, role: Role, target: number): number[] {
 export interface PersonSpec {
   id: string; role: Role; age: number; target: number; ceiling: number; day: number;
   curve?: Person['curve']; nat?: string;
+  /** What the random draws are keyed by, when that is not the id. */
+  key?: string;
 }
 
 export function makePerson(seed: number, spec: PersonSpec, taken: Set<string>): Person {
-  const rng = new Rng(seed, 'person', spec.id);
+  const key = spec.key ?? spec.id;
+  const rng = new Rng(seed, 'person', key);
   const nat = spec.nat ?? rng.weighted(Object.keys(NAMES), (n) => NAT_WEIGHT[n]);
   const pool = NAMES[nat];
   let first = rng.pick(pool.first), last = rng.pick(pool.last);
   for (let i = 0; i < 30 && taken.has(`${first} ${last}`); i++) { first = rng.pick(pool.first); last = rng.pick(pool.last); }
+  // Luck can miss the last free names, so look for one before accepting a repeat.
+  if (taken.has(`${first} ${last}`)) {
+    const free = pool.first.flatMap((f) => pool.last.map((l) => [f, l])).find(([f, l]) => !taken.has(`${f} ${l}`));
+    if (free) [first, last] = free;
+  }
   taken.add(`${first} ${last}`);
-  const skills = makeSkills(new Rng(seed, 'skills', spec.id), spec.role, spec.target);
+  const skills = makeSkills(new Rng(seed, 'skills', key), spec.role, spec.target);
   const ceiling = Math.max(spec.ceiling, Math.ceil(roleScore(skills, spec.role)));
   const trait = () => Math.round(((rng.next() + rng.next()) / 2) * 100);
   const person: Person = {
@@ -83,13 +91,13 @@ export function drawPeak(rng: Rng): number {
 }
 
 /** Youth intake: ceiling first, then a gap determined by maturation timing. */
-export function makeProspect(seed: number, id: string, role: Role, years: number, day: number, taken: Set<string>): Person {
-  const rng = new Rng(seed, 'prospect', id);
+export function makeProspect(seed: number, id: string, role: Role, years: number, day: number, taken: Set<string>, key = id, nat?: string): Person {
+  const rng = new Rng(seed, 'prospect', key);
   const ceiling = drawPeak(rng);
   const curve = rng.weighted(['early', 'standard', 'late'] as const, (c) => (c === 'standard' ? 60 : 20));
   const [lo, hi] = curve === 'early' ? [5, 13] : curve === 'standard' ? [10, 22] : [16, 28];
   const gap = rng.uniform(lo, hi) + 3 * Math.max(0, 18 - years);
-  return makePerson(seed, { id, role, age: years, target: Math.max(20, ceiling - gap), ceiling, day, curve }, taken);
+  return makePerson(seed, { id, role, age: years, target: Math.max(20, ceiling - gap), ceiling, day, curve, key, nat }, taken);
 }
 
 export const wageFor = (rating: number): number =>
@@ -158,7 +166,7 @@ export function newGame(seed: number, userClub = 'westbridge'): GameState {
     awards: [], milestones: [], nominations: [], inductions: [], history: [], done: {}, inbox: [],
     emergencies: [], serial,
   };
-  for (let i = 0; i < POOL_SIZE; i++) addPoolProspect(state, taken);
+  fillPool(state, 0, taken, () => `p${++state.serial}`);
   return state;
 }
 
@@ -166,15 +174,27 @@ export function takenNames(s: GameState): Set<string> {
   return new Set(Object.values(s.people).map((p) => `${p.first} ${p.last}`));
 }
 
-/** One cohort, shared by every club. Scouts discover people; they never create them. */
-export function addPoolProspect(s: GameState, taken: Set<string>): Person {
-  const id = `p${++s.serial}`;
-  const rng = new Rng(s.seed, 'pool', id);
-  const role = INTAKE_ROLES[s.serial % INTAKE_ROLES.length];
-  const p = makeProspect(s.seed, id, role, rng.int(16, 19), s.day, taken);
-  p.cost = rng.pick(MONEY.trialFees);
-  s.people[p.id] = p;
-  return p;
+/**
+ * Fill each region's vacancies in the shared pool. Scouts discover people; they never create them.
+ * A player's make-up depends only on season, intake, region and slot, so nothing a manager does
+ * elsewhere can reroll them. Nobody is removed to make room.
+ */
+export function fillPool(s: GameState, intake: 0 | 1, taken: Set<string>, nextId?: () => string): void {
+  REGIONS.forEach((region, r) => {
+    const want = r === 0 ? POOL.home : POOL.away;
+    const have = Object.values(s.people).filter((p) => p.squad === 'pool' && NAMES[p.nat].region === region).length;
+    for (let slot = 0; slot < want - have; slot++) {
+      const key = `${s.season}.${intake}.${r}.${slot}`;
+      const rng = new Rng(s.seed, 'pool', key);
+      const role = INTAKE_ROLES[(s.season + intake + r + slot) % INTAKE_ROLES.length];
+      const nat = rng.weighted(Object.keys(NAMES).filter((n) => NAMES[n].region === region), (n) => NAT_WEIGHT[n]);
+      // A new world starts with enough academy-age players abroad to be worth the trip.
+      const oldest = s.day === 0 && r > 0 && slot < POOL.youngAway ? 18 : 19;
+      const p = makeProspect(s.seed, nextId?.() ?? `y${key}`, role, rng.int(16, oldest), s.day, taken, `pool.${key}`, nat);
+      p.cost = rng.pick(MONEY.trialFees);
+      s.people[p.id] = p;
+    }
+  });
 }
 
 export function lineCounts(people: Person[]): Record<Line, number> {
