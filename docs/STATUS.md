@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 147 pass (was 37) |
+| Unit and scenario tests | `npm test` | 148 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -189,6 +189,23 @@ Measured (`desk`, both arms own the desk, tips on or off; 12 fresh seeds in each
 
 Tips bring reports earlier and replace paid searches, but add no leads: supply sets the total, so signings are unchanged. The fees saved (about £13k a career over 8 seasons) are nowhere near the desk's £500k.
 
+## Desk price trial: £25k
+Future desks cost £25k; desks already bought keep their ledger entry. Same worlds with no desk, £25k and £500k (`desk`; fresh seeds 201–236, 12 in each of Iberia, West Africa and the Nordics, 8 seasons, 36 careers per arm; control with no searches or desk shows nothing). Cost is desk price plus scouting fees plus development costs.
+
+| | Quick: none | Quick: £25k | Active: none | Active: £25k |
+|---|---|---|---|---|
+| First report of a season, day | 35.2 | 20.3 | 25.8 | 15.6 |
+| Scout days used | 11690 | 8532 | 12719 | 8616 |
+| Stops for search results | – | – | 573 | 436 |
+| Signings (turned pro / debuts) | 164 (67/41) | 161 (61/39) | 224 (79/46) | 204 (81/48) |
+| Cost per career | £243k | £249k | £291k | £289k |
+| Seasons with no academy-age tip, of 288 | – | 36 | – | 40 |
+
+- £500k gave identical results to £25k and cost exactly £475k more per career: the price never changed a decision.
+- Against no desk, £25k is cost-neutral (paired: quick +£7k ± 12k, active −£2k ± 12k a career), reports arrive 10–15 days earlier and there are about 90–115 fewer scout days a career.
+- It does not add signings. Quick is level (−0.1 ± 0.3 a career); active is slightly lower (−0.6 ± 0.3), where following up tips replaced searches. Academy places limit signings in every arm.
+- Not measured: the season's project slot the desk takes from academy coaching.
+
 ## Funding rules (third review, of `531f912`)
 While a deal waits for a window, anything that adds wages or spends cash (promotion, renewal, signing, scouting, a second deal) is refused if certain income would no longer pay it. A surplus is never counted in advance; a deficit is. Cuts are always allowed, and so is anything needed for 18 seniors and line cover. A deal that will wait must itself survive the wait, which also lowers the largest offer shown. At season end, staff keep a good player on current terms when a rise would take promised money. The project reserve looks 52 weeks ahead, across the season end. The internal audit found seven further faults in the first fix, all closed. Tests: `funding`. Computer clubs deal only inside open windows, so the eight-seed figures are unchanged, with no agreed deal failing for money.
 
@@ -230,6 +247,6 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Independent review of the recruitment commits (stages 1–3) on issue #1.
-2. For the reviewer: the £500k desk saves a day and some fees but yields no extra signings; decide its price or benefit. 
+1. Independent review on issue #1 of the squad-planning correction and the £25k desk trial.
+2. For the reviewer: keep £25k? It buys earlier reports and fewer trips at no extra cost, but no extra signings.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
