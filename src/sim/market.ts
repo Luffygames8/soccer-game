@@ -17,9 +17,16 @@ export const seniorPlaces = (s: GameState, clubId: string, except?: string): num
 export const agreedDeal = (s: GameState, personId: string, except?: string): boolean =>
   s.bids.some((b) => b.status === 'agreed' && b.personId === personId && b.id !== except)
   || (s.signings ?? []).some((x) => x.status === 'queued' && x.personId === personId && x.id !== except);
-/** Senior squad without those who have agreed to leave it. */
-const staying = (s: GameState, clubId: string, except?: string): Person[] =>
-  members(s, clubId, 'senior').filter((p) => !s.bids.some((b) => b.status === 'agreed' && b.seller === clubId && b.personId === p.id && b.id !== except));
+/**
+ * Senior squad without those who have agreed to leave it. Revalidating a deal counts only the
+ * departures agreed before it, the same order in which money is claimed.
+ */
+function staying(s: GameState, clubId: string, except?: string): Person[] {
+  const leaving = s.bids.filter((b) => b.status === 'agreed' && b.seller === clubId);
+  const own = leaving.find((b) => b.id === except);
+  const gone = new Set(leaving.filter((b) => !own || dealOrder(b) < dealOrder(own)).map((b) => b.personId));
+  return members(s, clubId, 'senior').filter((p) => !gone.has(p.id));
+}
 
 const ageFactor = (years: number) => (years <= 21 ? 1.1 : years <= 27 ? 1 : years <= 31 ? 0.75 : 0.45);
 

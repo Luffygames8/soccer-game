@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
-import { createCareer, dispatch, fullSeason } from './helpers';
+import { createCareer, dispatch, fullSeason, fullSeasonEnd, playMatch, settle } from './helpers';
 import { parseSave, serialize } from '../src/sim/save';
 import { coverageGaps } from '../src/sim/generate';
 import { members } from '../src/sim/squad';
@@ -19,7 +19,10 @@ test('10 and 25 season careers', () => {
     const champions: Record<string, number> = {};
     let shortages = 0;
     for (let season = 1; season <= HORIZON; season++) {
-      s = fullSeason(s);
+      // Every state along the way must pass the same validation a reload applies.
+      for (let round = 0; round < 14; round++) { s = playMatch(s); parseSave(serialize(s)); }
+      s = fullSeasonEnd(s);
+      parseSave(serialize(s));
       // The twin reloads from disk every season and must stay identical.
       if (season <= 10) twin = fullSeason(parseSave(serialize(twin)));
       if (season === 10) expect(serialize(twin)).toBe(serialize(s));
@@ -50,7 +53,7 @@ test('10 and 25 season careers', () => {
         });
       }
     }
-    expect(dispatch(s, { type: 'play' }).error).toBeNull();
+    expect(dispatch(settle(s), { type: 'play' }).error).toBeNull();
   }
   mkdirSync('test-output', { recursive: true });
   const env = { node: process.version, cpu: os.cpus()[0].model, cores: os.cpus().length, platform: `${os.platform()} ${os.arch()}` };

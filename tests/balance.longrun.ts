@@ -4,7 +4,7 @@ import { test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCareer, fullSeasonEnd, playMatch } from './helpers';
 import { groupOf, performances, shortlist, type Group } from '../src/sim/awards';
-import { spendable } from '../src/sim/money';
+import { commitments, spendable } from '../src/sim/money';
 import { age } from '../src/sim/ratings';
 
 const SEEDS = [1, 2, 3, 11, 12, 13, 14, 15];
@@ -43,7 +43,7 @@ test('award funnel and money by source', () => {
       meanMerit: Object.fromEntries(Object.entries(meritSum).map(([k, v]) => [k, Math.round((v / eligible[k as Group]) * 10) / 10])),
       clubs: s.fixtureClubs.map((c) => {
         const avail = spendable(s, c);
-        const committed = (avail as { committed?: number }).committed ?? 0;
+        const committed = commitments(s, c).fees;
         return { club: c, recurringPerSeason: m(money[c].recurring / HORIZON), deficitSeasons: money[c].deficits, prizes: m(money[c].prizes),
           netTransfers: m(money[c].transfers), cash: m(s.clubs[c].cash), committed: m(committed), spendable: m(avail.fee),
           academy: Object.values(s.people).filter((p) => p.clubId === c && p.squad === 'academy' && age(p, s.day) <= 19).length };
