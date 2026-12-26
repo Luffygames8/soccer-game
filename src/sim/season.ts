@@ -175,6 +175,9 @@ function retire(s: GameState, p: Person): void {
 
 /** Keep every club legal: promote, then sign free agents, then logged emergency cover. */
 function coverSquad(s: GameState, clubId: string): void {
+  // Players the manager chose to let go are not signed straight back by squad cover.
+  const gone = new Set(clubId === s.userClub && !s.delegation.contracts
+    ? s.transfers.filter((t) => t.day === s.day - 1 && t.from === clubId && !t.to).map((t) => t.personId) : []);
   const squad = () => members(s, clubId, 'senior');
   const want = 22;
   for (let guard = 0; guard < 40; guard++) {
@@ -188,7 +191,7 @@ function coverSquad(s: GameState, clubId: string): void {
     const best = (a: Person, b: Person) => ovr(b) - ovr(a) || a.id.localeCompare(b.id);
     const graduate = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18 && !promoteError(s, p)).sort(best)[0];
     const free = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
-      && !s.dossiers[p.id]?.shortlisted && !signTrialError(s, clubId, p, 'senior')).sort(best)[0];
+      && !s.dossiers[p.id]?.shortlisted && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')).sort(best)[0];
     if (graduate && (!free || ovr(graduate) >= ovr(free) - 3)) promote(s, graduate.id);
     else if (free) signTrial(s, clubId, free.id, 'senior');
     else if (short) {
