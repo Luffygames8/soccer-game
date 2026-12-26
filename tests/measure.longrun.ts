@@ -22,6 +22,7 @@ test('build comparison', () => {
   const cash: number[] = [], academyGain: number[] = [], youthMinutes: number[] = [], seniorLevel: number[] = [];
   let emergencies = 0, shortages = 0, failedDeals = 0;
   const projects: Record<string, number> = {};
+  const homegrown = { graduates: 0, playedSeniorLeague: 0 };
   for (const seed of SEEDS) {
     let s = createCareer(seed);
     for (let season = 0; season < HORIZON; season++) {
@@ -57,6 +58,14 @@ test('build comparison', () => {
     }
     for (const c of s.fixtureClubs) { cash.push(s.clubs[c].cash / 1e8); seniorLevel.push(...members(s, c, 'senior').map(ovr)); }
     emergencies += s.emergencies.length;
+    // Graduates of clubs that built coaching, turning professional after it was built, and whether they played.
+    for (const x of s.projects ?? []) {
+      if (x.kind !== 'coaching') continue;
+      for (const m of s.milestones.filter((m) => m.clubId === x.clubId && m.type === 'professional' && m.day >= x.day)) {
+        homegrown.graduates++;
+        homegrown.playedSeniorLeague += +s.people[m.personId].seasons.some((l) => l.clubId === x.clubId && l.apps > 0);
+      }
+    }
     for (const x of (s as { projects?: { kind: string; season: number }[] }).projects ?? []) { projects[x.kind] = (projects[x.kind] ?? 0) + 1; projects[`${x.kind}@${x.season < 2 ? '0-1' : x.season < 5 ? '2-4' : x.season < 10 ? '5-9' : '10+'}`] = (projects[`${x.kind}@${x.season < 2 ? '0-1' : x.season < 5 ? '2-4' : x.season < 10 ? '5-9' : '10+'}`] ?? 0) + 1; }
   }
   const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
@@ -69,7 +78,7 @@ test('build comparison', () => {
     conversion: round(t.goals / t.onTarget, 4), draws: round(t.draws / t.matches), homeWins: round(t.homeWins / t.matches),
     keeperSkillVsSaves: round(corr), listed, won, ...money, emergencies, shortages, failedDeals,
     cashM: { min: round(Math.min(...cash), 1), median: round(median(cash), 1), max: round(Math.max(...cash), 1) },
-    youthMinutesPerClubSeason: Math.round(mean(youthMinutes)), academyGainPerSeason: round(mean(academyGain)), seniorMedian: round(median(seniorLevel), 1), projects,
+    youthMinutesPerClubSeason: Math.round(mean(youthMinutes)), academyGainPerSeason: round(mean(academyGain)), seniorMedian: round(median(seniorLevel), 1), projects, homegrown,
   };
   mkdirSync('test-output', { recursive: true });
   writeFileSync(`test-output/measure-${report.label || 'run'}.json`, JSON.stringify(report, null, 1));

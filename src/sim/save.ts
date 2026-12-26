@@ -60,6 +60,11 @@ export function parseSave(text: string): GameState {
  * The award record itself names the club the season was played for, so put it back.
  */
 function repair(s: Obj): void {
+  // Before schema 5 a coaching pick carried no date. A locked place keeps its season; an open one
+  // counts only from today, so nothing is credited for time it was not named.
+  if ((s.schema as number) < 5 && Array.isArray(s.coaching)) {
+    for (const x of s.coaching as Obj[]) if (isObject(x)) x.from = x.started ? (x.season as number) * YEAR : s.day;
+  }
   if (!Array.isArray(s.milestones) || !Array.isArray(s.awards)) return;
   for (const m of s.milestones as Obj[]) {
     if (m?.clubId !== null || !String(m.type).startsWith('award')) continue;
@@ -211,6 +216,7 @@ function check(s: Obj): void {
     club(x.clubId, 'coaching'); person(x.personId, 'coaching');
     need(Number.isInteger(x.season) && (x.season as number) >= 0 && (x.season as number) <= (s.season as number), 'coaching season');
     need(num(x.bonus) && x.bonus >= 0 && typeof x.started === 'boolean', 'coaching place');
+    need(Number.isInteger(x.from) && (x.from as number) >= (x.season as number) * YEAR && (x.from as number) < ((x.season as number) + 1) * YEAR && (x.from as number) <= (s.day as number), 'coaching date');
     need(built.some((b) => b.clubId === x.clubId && b.kind === 'coaching' && (b.season as number) <= (x.season as number)), 'coaching without the project');
     const who = `${x.personId}:${x.season}`, where = `${x.clubId}:${x.season}`;
     totals.set(who, (totals.get(who) ?? 0) + (x.bonus as number));

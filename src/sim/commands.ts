@@ -1,5 +1,5 @@
 import { buyProject } from './projects';
-import { fillPlaces, setPlaces } from './coaching';
+import { fillPlaces, handToStaff, setPlaces } from './coaching';
 import { FORMATIONS, LAST_DAY, YEAR, type Approach, type Family, PROJECTS, type ProjectKind } from './rules';
 import { blocking, expiringContracts, pendingDecisions } from './decisions';
 import type { Delegation, GameState } from './types';
@@ -181,7 +181,7 @@ function run(s: GameState, c: Command): string | null {
       s.delegation[c.key] = c.value;
       if (c.key === 'lineup' && c.value) s.lineup = autoLineup(s, s.userClub);
       // Handing coaching back lets the staff choose afresh; places already in training stay.
-      if (c.key === 'coaching' && c.value) s.coaching = (s.coaching ?? []).filter((x) => x.clubId !== s.userClub || x.season !== s.season || x.started);
+      if (c.key === 'coaching' && c.value) handToStaff(s);
       return null;
   }
 }

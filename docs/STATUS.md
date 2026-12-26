@@ -1,6 +1,6 @@
 # Status
 
-**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 4 · **Rules version** 3 · `main` untouched.
+**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 5 · **Rules version** 3 · `main` untouched.
 
 ## State
 Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. The independent re-review of `5c7d066` found two more medium issues, fixed below; that patch has not yet been re-reviewed.
@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 114 pass (was 37) |
+| Unit and scenario tests | `npm test` | 118 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -94,7 +94,19 @@ Seeds 21–28, 25 seasons, against the rules 2 build above:
 Emergency signings are back to the corrected baseline's level (5 and 1 at `ac13dc4`). Saving delays coaching but every computer club built it in the end, so it is not yet much of an identity choice. The desk and a manager's own purchases are not covered by these runs.
 
 ## Individual coaching (rules 3)
-The coaching project now names two academy players a season (18 or under when it opens). Each gets +10% of the training growth they actually earn, at most +0.5 overall a season across clubs. No instant points, ceiling change or senior benefit. A place locks at the player's first fit training interval, whether or not they grow. Staff pick from what the manager can also see; choosing yourself turns that off, with a reminder each season. Computer clubs build when they can afford it, have two prospects worth it, have recently promoted someone and have the cushion their policy wants. Careers started earlier keep +5 until their next rollover; saves are schema 4.
+The coaching project now names two academy players a season (18 or under when it opens). Each gets +10% of the training growth they actually earn, at most +0.5 overall a season across clubs. No instant points, ceiling change or senior benefit. A place locks at the player's first fit training interval, whether or not they grow. Staff pick from what the manager can also see; choosing yourself turns that off, with a reminder each season. Computer clubs build when they can afford it, have two prospects worth it, have recently promoted someone and have the cushion their policy wants. Careers started earlier keep +5 until their next rollover.
+
+**Timing correction (review of `a44adf5`).** A pick now records the day it was made and, like a purchase, counts only from the next training interval unless made at season opening. Unchanged picks keep their day; removing a name and naming it again starts afresh. The Academy screen says which match the training counts at. Saves are schema 5; a schema 4 save keeps locked places, and its open ones count only from the day it is loaded.
+
+Cohorts (`cohort`, 8 seeds, forks in seasons 1, 4 and 7, the same 346 named players with coaching on and off, followed 4 seasons):
+
+| | On | Off |
+|---|---|---|
+| Ability gained in the coached season, mean | 3.17 | 2.88 |
+| League minutes over 4 seasons | 34020 | 30855 |
+| Debuts / turned professional | 31 / 42 | 29 / 41 |
+
+Only 10 players' minutes or status differed at all, so the minutes gap is a few careers. In `measure`, 1035 of 1309 graduates of clubs with coaching went on to play a league match for them.
 
 Seeds 21–28, 25 seasons, computer clubs (`measure`), against the funding-corrected build:
 

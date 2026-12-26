@@ -167,8 +167,8 @@ export interface Signing {
 
 export interface Project { clubId: string; kind: ProjectKind; region?: string; season: number; day: number }
 
-/** One academy player's individual coaching for one season. `started` fixes it for that season. */
-export interface CoachingPlace { clubId: string; season: number; personId: string; bonus: number; started: boolean }
+/** One academy player's individual coaching for one season. `from` is the day the pick was made; `started` fixes it for that season. */
+export interface CoachingPlace { clubId: string; season: number; personId: string; bonus: number; started: boolean; from: number }
 
 export interface GameState {
   schema: number; rules: number; seed: number; rev: number;

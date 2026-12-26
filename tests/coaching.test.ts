@@ -1,11 +1,11 @@
 // Individual academy coaching (rules 3): two places, earned growth only, capped, never a higher ceiling.
 import { expect, test } from 'vitest';
-import { createCareer, dispatch, fullSeasonEnd, must, playMatch, playSeason } from './helpers';
-import { aiCoachingError, candidates, coached, headroom, placesOf } from '../src/sim/coaching';
+import { createCareer, dispatch, fullSeasonEnd, must, playMatch, playSeason, settle } from './helpers';
+import { aiCoachingError, candidates, coached, firstTraining, headroom, placesOf } from '../src/sim/coaching';
 import { youthCoaching } from '../src/sim/projects';
 import { parseSave, SaveError, serialize } from '../src/sim/save';
 import { members } from '../src/sim/squad';
-import { ovr } from '../src/sim/ratings';
+import { age, ovr } from '../src/sim/ratings';
 import { COACHING, RULES_VERSION } from '../src/sim/rules';
 import type { GameState } from '../src/sim/types';
 
@@ -57,7 +57,7 @@ test('no more than half a point a season, wherever the player trains', () => {
   const [first] = mine(s);
   // Half a point already had this season at another club.
   s.projects!.push({ clubId: 'kingsport', kind: 'coaching', season: 0, day: 0 });
-  s.coaching!.push({ clubId: 'kingsport', season: 0, personId: first.personId, bonus: COACHING.cap, started: true });
+  s.coaching!.push({ clubId: 'kingsport', season: 0, personId: first.personId, bonus: COACHING.cap, started: true, from: 0 });
   s = playMatch(s);
   expect(mine(s).find((x) => x.personId === first.personId)!.bonus).toBe(0);
   s = built();
@@ -130,4 +130,82 @@ test('damaged coaching records are refused', () => {
     [{ ...a, bonus: -1 }], [{ ...a, bonus: 0.6 }], [a, a], [{ ...a, season: 3 }], [{ ...a, clubId: 'kingsport' }],
     [a, { ...a, personId: 'p21' }, { ...a, personId: 'p22' }], [{ ...a, started: 1 }],
   ]) expect(() => parseSave(JSON.stringify({ ...good, coaching })), JSON.stringify(coaching)).toThrow(SaveError);
+});
+
+/** Seed 1: a scout out repeatedly, waiting for each report, until the calendar stands on the first match day. */
+function waitForFirstMatch(s: GameState): GameState {
+  while (s.day < 21) {
+    const out = dispatch(s, { type: 'scout', scoutId: s.scouts[0].id, personId: null, region: 'Iberia' });
+    s = must(settle(out.error ? s : out.state), { type: 'advance' });
+  }
+  return s;
+}
+const unnamed = () => must(built(), { type: 'coach', personIds: [] });
+const place = (s: GameState, id: string) => mine(s).find((x) => x.personId === id)!;
+
+test('a player named on match day earns nothing for the weeks before', () => {
+  const early = playMatch(must(unnamed(), { type: 'coach', personIds: ['p28'] }));
+  expect(coached(early, 'p28')).toBeGreaterThan(0);
+  const waiting = waitForFirstMatch(unnamed());
+  expect(waiting.day).toBe(21);
+  const late = playMatch(must(waiting, { type: 'coach', personIds: ['p28'] }));
+  expect(place(late, 'p28')).toMatchObject({ bonus: 0, started: false, from: 21 });
+  expect(firstTraining(waiting, { ...place(late, 'p28'), started: false })).toBe(45);
+  const next = playMatch(parseSave(serialize(late)));
+  expect(place(next, 'p28').started).toBe(true);
+  expect(coached(next, 'p28')).toBeGreaterThan(0);
+});
+
+test('changing one pick leaves the other as it was', () => {
+  const s = waitForFirstMatch(built());
+  const [keep, drop] = mine(s).map((x) => x.personId);
+  const other = candidates(s, s.userClub).map((p) => p.id).find((id) => id !== keep && id !== drop)!;
+  const changed = must(s, { type: 'coach', personIds: [keep, other] });
+  expect([place(changed, keep).from, place(changed, other).from]).toEqual([0, 21]);
+  expect(mine(must(s, { type: 'coach', personIds: [other, keep] })).map((x) => x.personId)).toEqual([other, keep]);
+  const played = playMatch(changed);
+  expect([place(played, keep).started, place(played, other).started]).toEqual([true, false]);
+  // Handing it back to the staff keeps the start of anyone they would have picked anyway.
+  const back = must(changed, { type: 'delegate', key: 'coaching', value: true });
+  expect(place(back, keep).from).toBe(0);
+  expect(place(back, drop).from).toBe(21);
+});
+
+test('an injured pick does not lock, and a late arrival counts from the next period', () => {
+  const s = built(), [first] = mine(s);
+  s.people[first.personId].injuredUntil = 60;
+  expect(firstTraining(s, first)).toBe(69);
+  const hurt = structuredClone(s);
+  hurt.people[first.personId].injuredUntil = 400;
+  expect(firstTraining(hurt, first)).toBeNull();
+  const b = playMatch(s);
+  expect(place(b, first.personId)).toMatchObject({ started: false, bonus: 0 });
+  // Fit again in the third period.
+  const later = playMatch(playMatch(b));
+  expect(place(later, first.personId).started).toBe(true);
+  const joined = playMatch(built());
+  const late = structuredClone(Object.values(joined.people).find((p) => p.squad === 'pool' && age(p, 0) <= 17)!);
+  const signed = must(joined, { type: 'coach', personIds: mine(joined).map((x) => x.personId) });
+  Object.assign(signed.people[late.id], { squad: 'academy', clubId: signed.userClub });
+  signed.coaching!.push({ clubId: signed.userClub, season: 0, personId: late.id, bonus: 0, started: false, from: signed.day + 3 });
+  signed.coaching = signed.coaching!.filter((x) => x.clubId !== signed.userClub || x.personId === late.id);
+  signed.day += 3;
+  expect(place(playMatch(signed), late.id)).toMatchObject({ started: false });
+});
+
+test('a schema 4 career keeps locked places and gets no retroactive credit', () => {
+  const played = playMatch(built());
+  const [locked, open] = mine(played).map((x) => x.personId);
+  const old = JSON.parse(serialize(waitForFirstMatch(built())));
+  old.schema = 4;
+  old.coaching.forEach((x: any) => delete x.from);
+  const migrated = parseSave(JSON.stringify(old));
+  expect(mine(migrated).map((x) => x.from)).toEqual([21, 21]);
+  expect(mine(playMatch(migrated)).every((x) => !x.started)).toBe(true);
+  const running = JSON.parse(serialize(played));
+  running.schema = 4;
+  running.coaching.forEach((x: any) => delete x.from);
+  const kept = parseSave(JSON.stringify(running));
+  expect([place(kept, locked), place(kept, open)].map((x) => [x.started, x.from])).toEqual([[true, 0], [true, 0]]);
+  expect(coached(playMatch(kept), locked)).toBeGreaterThan(coached(kept, locked));
 });

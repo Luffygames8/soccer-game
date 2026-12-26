@@ -1,5 +1,5 @@
 import { project, youthCoaching } from './projects';
-import { coached, fillPlaces, hasPlaces, placesOf } from './coaching';
+import { coached, counts, fillPlaces, hasPlaces, placesOf } from './coaching';
 import { COACHING, FAMILIES, FAMILY_SKILLS, ROLE_WEIGHTS, YEAR, type Role } from './rules';
 import type { GameState, Person } from './types';
 import { Rng, clamp } from './rng';
@@ -97,10 +97,10 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
       years, role: p.role, curve: p.curve, q, coaching: !club ? 40 : p.squad === 'academy' ? youthCoaching(s, club.id, start) : club.coaching, professionalism: p.traits.professionalism,
       readiness, variation, gap: Math.max(0, p.ceiling - ovr(p)), rounds: 14,
     });
-    // A place bought part way through an interval counts from the next one.
+    // A project bought, or a player named, part way through an interval counts from the next one.
     const bought = club && p.squad === 'academy' && hasPlaces(s, club.id) ? project(s, club.id, 'coaching')! : null;
-    const place = bought && (bought.day <= start || bought.day <= s.season * YEAR)
-      ? placesOf(s, club!.id).find((x) => x.personId === p.id) : undefined;
+    const place = bought && counts(s, bought.day, start)
+      ? placesOf(s, club!.id).find((x) => x.personId === p.id && (x.started || counts(s, x.from, start))) : undefined;
     // The first interval a player is fit to train fixes the place, whether or not there is room to grow.
     if (place && readiness > 0) place.started = true;
     const before = ovr(p);

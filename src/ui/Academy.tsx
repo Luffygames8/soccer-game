@@ -1,12 +1,13 @@
+import type { CoachingPlace } from '../sim/types';
 import { COACHING, FAMILY_NAMES } from '../sim/rules';
-import { candidates, coachingDelegated, hasPlaces, placesOf } from '../sim/coaching';
+import { candidates, coachingDelegated, firstTraining, hasPlaces, placesOf } from '../sim/coaching';
 import { project } from '../sim/projects';
 import { members } from '../sim/squad';
 import { ovr } from '../sim/ratings';
 import { promoteError } from '../sim/market';
 import { Portrait, Stadium } from './art';
 import { Header, PlayerRow, Section, Stats, Tabs, useGame } from './common';
-import { ability, name, playerAge, shortName } from './view';
+import { ability, name, playerAge, shortName, dateLabel } from './view';
 
 /** The two named places. The sim does not record who picked each one, only who is choosing now. */
 function Coaching() {
@@ -22,6 +23,10 @@ function Coaching() {
   const open = places.filter((x) => !x.started);
   const staff = coachingDelegated(s);
   const pool = candidates(s, me).filter((p) => !locked.some((x) => x.personId === p.id));
+  const starts = (place: CoachingPlace) => {
+    const match = firstTraining(s, place);
+    return match === null ? 'too late to train this season' : `can change · training counts at the ${dateLabel(match)} match`;
+  };
   /** Send the open places as they would be after this one change. */
   const choose = (slot: number, id: string) => {
     const next = Array.from({ length: COACHING.places - locked.length }, (_, i) => (i === slot ? id : open[i]?.personId ?? ''));
@@ -29,7 +34,7 @@ function Coaching() {
   };
   return (
     <Section title="Individual coaching">
-      <p className="meta pad">{COACHING.places} places this season: +{COACHING.bonus * 100}% on earned training growth, at most +{COACHING.cap} overall. A place locks once training begins.</p>
+      <p className="meta pad">{COACHING.places} places this season: +{COACHING.bonus * 100}% on earned training growth, at most +{COACHING.cap} overall. A place locks once training begins, and a new name counts from the next training period.</p>
       <label className="check"><input type="checkbox" checked={staff} onChange={(e) => act({ type: 'delegate', key: 'coaching', value: e.target.checked })} />Staff choose the places</label>
       <p className="meta pad">{staff ? 'Staff are picking. Choosing a player yourself takes over.' : 'You are choosing. Names stay until you change them.'}</p>
       {locked.map((x) => {
@@ -43,7 +48,7 @@ function Coaching() {
         return (
           <div key={n} className="controls place">
             {held && <button className="icon-btn" aria-label={`Open ${name(held)}`} onClick={() => go({ name: 'player', id: held.id })}><Portrait person={held} years={playerAge(s, held)} club={s.clubs[me]} /></button>}
-            <label>Place {n} · {held ? `can still change${held.injuredUntil > s.day ? ' · injured' : ''}` : 'empty'}
+            <label>Place {n} · {held ? `${starts(open[i])}${held.injuredUntil > s.day ? ' · injured' : ''}` : 'empty'}
               <select value={held?.id ?? ''} onChange={(e) => choose(i, e.target.value)}>
                 <option value="">No one</option>
                 {pool.filter((p) => p.id === held?.id || !open.some((x) => x.personId === p.id)).map((p) => (
