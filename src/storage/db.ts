@@ -37,6 +37,8 @@ function inspect(text: string | undefined): 'valid' | 'damaged' | 'newer' | 'abs
  */
 export async function writeCareer(state: GameState): Promise<void> {
   const text = serialize(state);
+  // Never store what a reload would refuse: the last good save and its backup stay as they are.
+  parseSave(text);
   const db = await open();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -64,6 +66,14 @@ export async function writeCareer(state: GameState): Promise<void> {
   } finally {
     db.close();
   }
+}
+
+/** The stored text exactly as it is, so a career that will not open can still be exported. */
+export async function rawCareer(): Promise<string | null> {
+  const db = await open();
+  const [current, backup] = [await read(db, 'current'), await read(db, 'backup')];
+  db.close();
+  return current === undefined ? null : JSON.stringify({ current, backup: backup ?? null });
 }
 
 /** Reads only. Opening a career changes nothing on the device. */

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createCareer, dispatch, type Command } from '../sim/commands';
 import type { GameState } from '../sim/types';
-import { NewerSaveError } from '../sim/save';
-import { loadCareer, writeCareer } from '../storage/db';
+import { NewerSaveError, SaveError } from '../sim/save';
+import { loadCareer, rawCareer, writeCareer } from '../storage/db';
 import { Icon } from './art';
 import { GameContext, type Route } from './common';
 import { Home } from './Home';
@@ -40,7 +40,9 @@ export function App() {
   const commit = useCallback((next: GameState) => {
     adopt(next);
     // A test fixture never overwrites a real career.
-    if (!next.fixtureMode) writeCareer(next).catch((e) => setNotice(e instanceof NewerSaveError ? e.message : 'Could not save on this device. Export your career from Club settings.'));
+    if (!next.fixtureMode) writeCareer(next).catch((e) => setNotice(e instanceof NewerSaveError ? e.message
+      : e instanceof SaveError ? `Not saved (${e.message}). Your last good save is kept; reload to return to it.`
+        : 'Could not save on this device. Export your career from Club settings.'));
   }, [adopt]);
 
   useEffect(() => {
@@ -54,7 +56,17 @@ export function App() {
   const route = stack[stack.length - 1];
   useLayoutEffect(() => { if (main.current) main.current.scrollTop = restore.current; restore.current = 0; }, [stack]);
 
-  if (blocked) return <main className="screen"><h1>Your save was left untouched</h1><p>{blocked}</p></main>;
+  if (blocked) return (
+    <main className="screen">
+      <h1>Your save was left untouched</h1><p>{blocked}</p>
+      <button className="secondary" onClick={() => void rawCareer().then((text) => {
+        if (!text) return;
+        const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+        Object.assign(document.createElement('a'), { href: url, download: 'career-recovery.json' }).click();
+        URL.revokeObjectURL(url);
+      })}>Download the stored save</button>
+    </main>
+  );
   if (!state) return <main className="screen"><p className="empty">Opening your career…</p></main>;
 
   const go = (r: Route) => {

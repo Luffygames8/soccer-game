@@ -54,7 +54,7 @@ export function transferPlea(s: GameState, p: Person, buyer: string): void {
     headline: `${fullName(p)}: "I want the chance to talk"`,
     body: `After ${s.clubs[buyer].name}'s approach was turned down, ${fullName(p)} asked ${s.clubs[seller].short} publicly to let the move happen.`,
     reactions: ['Home supporters feel let down.'],
-    effects: ['Attention +12', `Attachment to ${s.clubs[seller].short} -8`, 'Seller may accept 90% of the usual price this window'],
+    effects: ['Attention +12', `Attachment to ${s.clubs[seller].short} -8`, seller === s.userClub ? 'Buyers now know they are open to a move' : 'Seller may accept 90% of the usual price this window'],
   });
 }
 

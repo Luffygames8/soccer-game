@@ -120,6 +120,6 @@ export function assessRetired(s: GameState): void {
 export function stampScores(s: GameState): void {
   for (const x of performances(s)) {
     const line = s.people[x.personId].seasons.find((l) => l.season === s.season && l.clubId === x.clubId);
-    if (line && x.minutes >= 180) line.score = Math.round(x.p * 10) / 10;
+    if (line && x.minutes >= 180) line.score = Math.round(x.composite * 10) / 10;
   }
 }

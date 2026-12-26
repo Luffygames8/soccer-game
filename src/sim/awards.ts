@@ -60,14 +60,18 @@ export function normalCdf(z: number): number {
   return z >= 0 ? 1 - tail : tail;
 }
 
-function scorer(group: Group, reference: Totals[]): (t: Totals) => number {
+/**
+ * Two readings of one season. `composite` is the weighted percentile blend that legacy thresholds
+ * are written against; `calibrated` puts the four roles on one scale for award merit.
+ */
+function scorer(group: Group, reference: Totals[]): { composite: (t: Totals) => number; calibrated: (t: Totals) => number } {
   const metrics = METRICS[group].map((m) => {
     const num = reference.reduce((s, t) => s + m.num(t), 0), den = reference.reduce((s, t) => s + m.den(t), 0);
     const centre = den > 0 ? num / den : 0;
     const shrunk = (t: Totals) => (m.num(t) + centre * m.prior) / (m.den(t) + m.prior);
     return { m, shrunk, values: reference.map(shrunk) };
   });
-  if (!reference.length) return () => 50;
+  if (!reference.length) return { composite: () => 50, calibrated: () => 50 };
   const composite = (t: Totals) => metrics.reduce((s, { m, shrunk, values }) => s + m.weight * percentile(shrunk(t), values, m.reverse), 0) / 100;
   // Roles blend different numbers of measures, so their composites spread very differently: a
   // two-measure keeper reaches extremes that a four-measure midfielder almost never does.
@@ -76,12 +80,12 @@ function scorer(group: Group, reference: Totals[]): (t: Totals) => number {
   const all = reference.map(composite);
   const centre = mean(all);
   const spread = Math.sqrt(mean(all.map((v) => (v - centre) ** 2)));
-  return (t) => (spread > 1e-9 ? 100 * normalCdf((composite(t) - centre) / spread) : 50);
+  return { composite, calibrated: (t) => (spread > 1e-9 ? 100 * normalCdf((composite(t) - centre) / spread) : 50) };
 }
 
 export const merit = (p: number, d: number, c: number, t: number): number => 0.6 * p + 0.15 * d + 0.15 * c + 0.1 * t;
 
-export interface Performance { personId: string; clubId: string; group: Group; minutes: number; p: number; d: number; c: number; t: number; merit: number; totals: Totals }
+export interface Performance { personId: string; clubId: string; group: Group; minutes: number; p: number; d: number; c: number; t: number; merit: number; totals: Totals; composite: number }
 
 /** Merit for everyone who played this season. Popularity never enters. */
 export function performances(s: GameState): Performance[] {
@@ -111,18 +115,18 @@ export function performances(s: GameState): Performance[] {
     if (ref.length < 5) ref = mine.filter((id) => rows.get(id)!.total.minutes >= 180);
     const score = scorer(group, ref.map((id) => rows.get(id)!.total));
     const singles = mine.flatMap((id) => rows.get(id)!.starts.map((m) => add(zero(), fromMatch(m))));
-    const matchScore = scorer(group, singles);
+    const matchScore = scorer(group, singles).calibrated;
     const median = singles.map(matchScore).sort((a, b) => a - b)[Math.floor(singles.length / 2)] ?? 50;
     for (const id of mine) {
       const row = rows.get(id)!;
-      const p = score(row.total);
-      const d = row.vsTop.minutes ? (score(row.vsTop) * row.vsTop.minutes + p * 270) / (row.vsTop.minutes + 270) : p;
+      const p = score.calibrated(row.total);
+      const d = row.vsTop.minutes ? (score.calibrated(row.vsTop) * row.vsTop.minutes + p * 270) / (row.vsTop.minutes + 270) : p;
       const good = row.starts.filter((m) => matchScore(add(zero(), fromMatch(m))) >= median).length;
       const c = (100 * (good + 1.5)) / (row.starts.length + 3);
       const t = Object.entries(row.byClub).reduce((sum, [club, min]) =>
         sum + min * (100 * (ranks.length - 1 - ranks.indexOf(club))) / (ranks.length - 1), 0) / row.total.minutes;
       const clubId = Object.entries(row.byClub).sort((a, b) => b[1] - a[1])[0][0];
-      out.push({ personId: id, clubId, group, minutes: row.total.minutes, p, d, c, t, merit: merit(p, d, c, t), totals: row.total });
+      out.push({ personId: id, clubId, group, minutes: row.total.minutes, p, d, c, t, merit: merit(p, d, c, t), totals: row.total, composite: score.composite(row.total) });
     }
   }
   return out;
@@ -229,11 +233,12 @@ export function decideAwards(s: GameState): void {
     for (const w of winners) {
       const p = s.people[w];
       const label = kind === 'youth' ? 'Young Player of the Season' : 'League Player of the Season';
-      s.milestones.push({ id: `m${++s.serial}`, day: s.day, personId: w, clubId: p.clubId!, type: kind === 'youth' ? 'award-youth' : 'award', text: `${label}, season ${s.season + 1}` });
+      const clubId = order.find((c) => c.personId === w)!.clubId;
+      s.milestones.push({ id: `m${++s.serial}`, day: s.day, personId: w, clubId, type: kind === 'youth' ? 'award-youth' : 'award', text: `${label}, season ${s.season + 1}` });
       p.reputation = clamp(p.reputation + 8, 0, 100);
       for (const r of REGIONS_AUD) p.reach[r] = clamp(p.reach[r] + 6, 0, 100);
       s.stories.push({
-        id: `award:${id}:${w}`, day: s.day, type: 'award', personId: w, clubId: p.clubId, verified: true,
+        id: `award:${id}:${w}`, day: s.day, type: 'award', personId: w, clubId, verified: true,
         headline: `${fullName(p)} is ${label}`, body: `Voted by supporters, journalists, captains, coaches and players. Reach ${Math.round(avg(p.reach))}.`,
         reactions: [], effects: ['Reputation +8', 'Reach +6'],
       });

@@ -35,6 +35,7 @@ export function parseSave(text: string): GameState {
   if (version > SCHEMA) throw new NewerSaveError('This save was made by a newer version of the game. Update before opening it.');
   if (version < 1) fail('This save is too old to migrate');
   try {
+    repair(raw as Obj);
     check(raw as Obj);
   } catch (e) {
     // Anything the checks did not anticipate is still a damaged save, never a crash.
@@ -42,6 +43,20 @@ export function parseSave(text: string): GameState {
     fail('Save is damaged');
   }
   return raw as unknown as GameState;
+}
+
+/**
+ * Builds up to c84f9de filed an award under no club when the winner had already been released.
+ * The award record itself names the club the season was played for, so put it back.
+ */
+function repair(s: Obj): void {
+  if (!Array.isArray(s.milestones) || !Array.isArray(s.awards)) return;
+  for (const m of s.milestones as Obj[]) {
+    if (m?.clubId !== null || !String(m.type).startsWith('award')) continue;
+    const candidate = (s.awards as Obj[]).filter((a) => a?.day === m.day && Array.isArray(a.candidates))
+      .flatMap((a) => a.candidates as Obj[]).find((c) => c?.personId === m.personId);
+    if (candidate) m.clubId = candidate.clubId;
+  }
 }
 
 function check(s: Obj): void {

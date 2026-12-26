@@ -292,7 +292,8 @@ export function userBid(s: GameState, personId: string, fee: number): string | n
   if (fee < floor) {
     s.done[`rejected:${p.id}:${s.season}`] = true;
     newBid(s, s.userClub, p, fee, wage, `Rejected: ${s.clubs[p.clubId].short} value them above ${gbp(fee)}`).status = 'rejected';
-    transferPlea(s, p, s.userClub);
+    // Only a serious offer unsettles anyone: a token bid is not confirmed interest.
+    if (fee >= floor * 0.75) transferPlea(s, p, s.userClub);
     return null;
   }
   const rival = members(s, s.userClub, 'senior').filter((x) => x.role === p.role).map(ovr);
