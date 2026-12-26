@@ -64,6 +64,14 @@ export function normalCdf(z: number): number {
  * Two readings of one season. `composite` is the weighted percentile blend that legacy thresholds
  * are written against; `calibrated` puts the four roles on one scale for award merit.
  */
+/**
+ * How far award performance moves from the measured composite towards the common role scale.
+ * 0 let keepers win about a third of awards; 1 all but shut them out. Chosen on seeds 1-3 and
+ * checked on seeds 11-15.
+ */
+const RESCALE = 0.6;
+const performance = (score: ReturnType<typeof scorer>, t: Totals): number => RESCALE * score.calibrated(t) + (1 - RESCALE) * score.composite(t);
+
 function scorer(group: Group, reference: Totals[]): { composite: (t: Totals) => number; calibrated: (t: Totals) => number } {
   const metrics = METRICS[group].map((m) => {
     const num = reference.reduce((s, t) => s + m.num(t), 0), den = reference.reduce((s, t) => s + m.den(t), 0);
@@ -119,8 +127,8 @@ export function performances(s: GameState): Performance[] {
     const median = singles.map(matchScore).sort((a, b) => a - b)[Math.floor(singles.length / 2)] ?? 50;
     for (const id of mine) {
       const row = rows.get(id)!;
-      const p = score.calibrated(row.total);
-      const d = row.vsTop.minutes ? (score.calibrated(row.vsTop) * row.vsTop.minutes + p * 270) / (row.vsTop.minutes + 270) : p;
+      const p = performance(score, row.total);
+      const d = row.vsTop.minutes ? (performance(score, row.vsTop) * row.vsTop.minutes + p * 270) / (row.vsTop.minutes + 270) : p;
       const good = row.starts.filter((m) => matchScore(add(zero(), fromMatch(m))) >= median).length;
       const c = (100 * (good + 1.5)) / (row.starts.length + 3);
       const t = Object.entries(row.byClub).reduce((sum, [club, min]) =>
