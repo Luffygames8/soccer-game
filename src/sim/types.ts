@@ -33,7 +33,8 @@ export interface Person {
   attachment: Record<string, number>;
   trainingDays: Record<string, number>;
   seasons: SeasonLine[];
-  recent: { form: number[]; minutes: number[] };
+  /** Rolling four rounds. youth is the share of supervised academy sessions attended (absent in older saves). */
+  recent: { form: number[]; minutes: number[]; youth?: number[] };
   discoveredBy: string | null;
   debut: Record<string, number>;
   unattachedSeasons: number;
@@ -107,6 +108,8 @@ export interface Bid {
   fee: number; wage: number; countered: boolean;
   status: 'open' | 'agreed' | 'completed' | 'rejected' | 'withdrawn' | 'expired';
   reason: string; dossier: { estimate: number; appeal: number; standing: number; market: number };
+  /** Order of agreement. Earlier deals settle first and keep their claim on the money. */
+  seq?: number;
 }
 
 export interface Transfer { day: number; personId: string; from: string | null; to: string | null; fee: number }
@@ -152,7 +155,14 @@ export interface SeasonSummary {
   surprise: string; decision: string; next: string;
 }
 
-export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean }
+export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean; offers?: boolean }
+
+/** A senior trial signing agreed outside a window. Holds its fee, wage and squad place until it settles. */
+export interface Signing {
+  id: string; day: number; personId: string; clubId: string; fee: number; wage: number;
+  status: 'queued' | 'completed' | 'cancelled'; reason: string;
+  seq: number;
+}
 
 export interface GameState {
   schema: number; rules: number; seed: number; rev: number;
@@ -176,5 +186,6 @@ export interface GameState {
   inbox: { id: string; day: number; title: string; body: string; rank: number; link?: string }[];
   emergencies: { day: number; clubId: string; personId: string }[];
   serial: number;
+  signings?: Signing[];
   fixtureMode?: 'veteran';
 }

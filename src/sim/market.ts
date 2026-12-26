@@ -1,14 +1,25 @@
 import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, WINDOWS, type Role } from './rules';
-import type { Bid, GameState, Person } from './types';
+import type { Bid, GameState, Person, Signing } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
 import { members } from './squad';
-import { gbp, post, spend, spendable, dayOfSeason } from './money';
+import { commitments, dealOrder, gbp, post, spend, spendable, dayOfSeason } from './money';
 import { wageFor, lineCounts } from './generate';
-import { marketFactor } from './media';
+import { marketFactor, pleaKey, transferPlea } from './media';
 import { addMilestone } from './milestones';
 
 export const windowOpen = (s: GameState): boolean => WINDOWS.some(([a, b]) => dayOfSeason(s) >= a && dayOfSeason(s) <= b);
+
+/** Senior places taken, counting players who have agreed to arrive. */
+export const seniorPlaces = (s: GameState, clubId: string, except?: string): number =>
+  members(s, clubId, 'senior').length + commitments(s, clubId, except).places;
+/** Has this player already agreed to a move that has not happened yet? */
+export const agreedDeal = (s: GameState, personId: string, except?: string): boolean =>
+  s.bids.some((b) => b.status === 'agreed' && b.personId === personId && b.id !== except)
+  || (s.signings ?? []).some((x) => x.status === 'queued' && x.personId === personId && x.id !== except);
+/** Senior squad without those who have agreed to leave it. */
+const staying = (s: GameState, clubId: string, except?: string): Person[] =>
+  members(s, clubId, 'senior').filter((p) => !s.bids.some((b) => b.status === 'agreed' && b.seller === clubId && b.personId === p.id && b.id !== except));
 
 const ageFactor = (years: number) => (years <= 21 ? 1.1 : years <= 27 ? 1 : years <= 31 ? 0.75 : 0.45);
 
@@ -37,7 +48,7 @@ export function sellerFloor(s: GameState, p: Person): number {
   const contract = left < 1 ? 0.7 : left <= 2 ? 1 : 1.15;
   const counts = lineCounts(members(s, p.clubId, 'senior'));
   const cover = counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]] ? 1.6 : 1;
-  const plea = s.done[`plea:${p.id}:${s.season}`] ? 0.9 : 1;
+  const plea = s.done[pleaKey(s, p.id)] ? 0.9 : 1;
   return Math.round((anchor(ovr(p)) * ageFactor(age(p, s.day)) * contract * cover * plea) / 100_000) * 100_000;
 }
 
@@ -45,13 +56,25 @@ export const wageDemand = (s: GameState, p: Person): number =>
   Math.max(wageFor(ovr(p)) * (age(p, s.day) <= 19 ? 0.5 : age(p, s.day) <= 21 ? 0.7 : 0.95), 300 * 100);
 export const roundWage = (w: number): number => Math.round(w / 5000) * 5000;
 
+function cancelled(s: GameState, p: Person, dealId: string): void {
+  s.inbox.push({ id: `in-off-${dealId}`, day: s.day, rank: 1, link: `player:${p.id}`, title: `${fullName(p)}: agreed deal off`, body: 'The player is no longer available. The money and wage set aside are released.' });
+}
+
 /** Every registration change goes through here, so it happens once and is traceable. */
 export function move(s: GameState, p: Person, to: string | null, squad: Person['squad'], fee: number): void {
   const from = p.clubId;
   if (from !== to) {
     s.transfers.push({ day: s.day, personId: p.id, from, to, fee });
     for (const pr of s.promises) if (pr.personId === p.id && pr.status === 'open') { pr.status = 'broken'; }
-    for (const b of s.bids) if (b.personId === p.id && b.status === 'open') { b.status = 'withdrawn'; b.reason = 'Player moved'; }
+    // Any other deal for this player ends here, which releases whatever it was holding.
+    for (const b of s.bids) if (b.personId === p.id && (b.status === 'open' || b.status === 'agreed')) {
+      if (b.status === 'agreed' && (b.buyer === s.userClub || b.seller === s.userClub)) cancelled(s, p, b.id);
+      b.status = 'withdrawn'; b.reason = 'Player moved';
+    }
+    for (const x of s.signings ?? []) if (x.personId === p.id && x.status === 'queued') {
+      if (x.clubId === s.userClub) cancelled(s, p, x.id);
+      x.status = 'cancelled'; x.reason = 'Player moved';
+    }
     s.lineup = s.lineup.map((id) => (id === p.id ? null : id));
     for (const c of Object.values(s.clubs)) if (c.captainId === p.id) c.captainId = null;
     p.recent = { form: [], minutes: [] };
@@ -66,23 +89,30 @@ export function move(s: GameState, p: Person, to: string | null, squad: Person['
   delete p.cost;
 }
 
-export function signTrialError(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy'): string | null {
+/** Checks shared by signing now and agreeing to sign later. */
+function trialChecks(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy', except?: string): string | null {
   if (!p || (p.squad !== 'pool' && p.squad !== 'free')) return 'No longer available';
+  if (agreedDeal(s, p.id, except)) return 'Already agreed to join a club';
   const fee = p.cost ?? 0;
   const years = age(p, s.day);
   if (to === 'academy') {
     if (years > 18) return 'Too old for the academy';
     if (members(s, clubId, 'academy').length >= ACADEMY_PLACES) return 'Academy is full: promote or release a prospect first';
-    if (spendable(s, clubId).fee < fee) return `Not enough transfer money for the ${gbp(fee)} development cost`;
+    if (spendable(s, clubId, 0, except).fee < fee) return `Not enough transfer money for the ${gbp(fee)} development cost`;
     return null;
   }
   if (years < 17) return 'Too young for a senior contract';
-  if (!windowOpen(s)) return 'Senior registration is closed until the next transfer window';
-  if (members(s, clubId, 'senior').length >= SENIOR_MAX) return 'Senior squad is full';
-  const wage = roundWage(wageDemand(s, p));
-  const m = spendable(s, clubId, wage);
+  if (seniorPlaces(s, clubId, except) >= SENIOR_MAX) return 'Senior squad is full';
+  const m = spendable(s, clubId, roundWage(wageDemand(s, p)), except);
   if (m.wageRoom < 0) return 'No room under the weekly wage cap';
   if (m.fee < fee) return `Not enough transfer money for the ${gbp(fee)} development cost`;
+  return null;
+}
+
+export function signTrialError(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy'): string | null {
+  const why = trialChecks(s, clubId, p, to);
+  if (why) return why;
+  if (to === 'senior' && !windowOpen(s)) return 'Senior registration is closed until the next transfer window';
   return null;
 }
 
@@ -100,9 +130,45 @@ export function signTrial(s: GameState, clubId: string, personId: string, to: 's
   addMilestone(s, p.id, clubId, 'signed', `Joined ${s.clubs[clubId].name}${to === 'academy' ? ' academy' : ''}`);
 }
 
+/** Why a senior trial signing cannot be agreed now for the next window, or null. */
+export function queueTrialError(s: GameState, clubId: string, p: Person): string | null {
+  return windowOpen(s) ? 'The window is open: sign them now' : trialChecks(s, clubId, p, 'senior');
+}
+
+export function queueTrial(s: GameState, clubId: string, personId: string): void {
+  const p = s.people[personId];
+  const seq = ++s.serial;
+  (s.signings ??= []).push({ id: `q${seq}`, seq, day: s.day, personId, clubId, fee: p.cost ?? 0, wage: roundWage(wageDemand(s, p)), status: 'queued', reason: 'Joins when the window opens' });
+  delete p.poolDeadline;
+}
+
+/** The agreed fee and wage were fixed when the deal was struck; everything else is checked again. */
+function completeSigning(s: GameState, x: Signing): void {
+  const p = s.people[x.personId];
+  const m = spendable(s, x.clubId, x.wage, x.id);
+  const why = p.squad !== 'pool' && p.squad !== 'free' ? 'No longer available'
+    : seniorPlaces(s, x.clubId, x.id) >= SENIOR_MAX ? 'Senior squad is full'
+      : m.wageRoom < 0 ? 'No room under the weekly wage cap' : m.fee < x.fee ? 'The fee can no longer be funded' : null;
+  if (why) {
+    x.status = 'cancelled'; x.reason = why;
+    if (x.clubId === s.userClub) cancelled(s, p, x.id);
+    return;
+  }
+  x.status = 'completed'; x.reason = 'Signed';
+  if (x.fee) {
+    spend(s, x.clubId, x.fee, `queued:${x.id}`, 'transfer', `Development cost for ${fullName(p)}`);
+    s.clubs[x.clubId].board -= x.fee;
+  }
+  move(s, p, x.clubId, 'senior', x.fee);
+  p.contract = { wage: x.wage, until: s.season + 2 };
+  p.discoveredBy ??= x.clubId;
+  addMilestone(s, p.id, x.clubId, 'signed', `Joined ${s.clubs[x.clubId].name}`);
+  if (x.clubId === s.userClub) s.inbox.push({ id: `in-${x.id}`, day: s.day, rank: 2, link: `player:${p.id}`, title: `${fullName(p)} has signed`, body: 'The window is open and the agreed deal is done.' });
+}
+
 export function promoteError(s: GameState, p: Person): string | null {
   if (!p?.clubId || p.squad !== 'academy') return 'Not an academy player';
-  if (members(s, p.clubId, 'senior').length >= SENIOR_MAX) return 'Senior squad is full';
+  if (seniorPlaces(s, p.clubId) >= SENIOR_MAX) return 'Senior squad is full';
   if (spendable(s, p.clubId, roundWage(wageDemand(s, p))).wageRoom < 0) return 'No room under the weekly wage cap';
   return null;
 }
@@ -124,12 +190,13 @@ export function renew(s: GameState, personId: string): void {
   p.contract = { wage: roundWage(wageDemand(s, p)), until: s.season + 2 };
 }
 
-export function releaseError(s: GameState, p: Person): string | null {
+export function releaseError(s: GameState, p: Person, except?: string): string | null {
   if (!p?.clubId) return 'Not registered';
+  if (agreedDeal(s, p.id, except)) return 'A deal for them is already agreed';
   if (p.squad === 'senior') {
-    const counts = lineCounts(members(s, p.clubId, 'senior'));
-    if (counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]]) return 'That would leave the squad short of cover';
-    if (members(s, p.clubId, 'senior').length <= 18) return 'Senior squad cannot drop below 18';
+    const squad = staying(s, p.clubId, except);
+    if (lineCounts(squad)[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]]) return 'That would leave the squad short of cover';
+    if (squad.length <= 18) return 'Senior squad cannot drop below 18';
   }
   return null;
 }
@@ -137,38 +204,57 @@ export function releaseError(s: GameState, p: Person): string | null {
 /** Why a club cannot let this player go, or null. */
 export const sellError = (s: GameState, p: Person): string | null => releaseError(s, p);
 
+/** Why this deal cannot go through, or null. The same test guards agreement and settlement. */
+export function dealError(s: GameState, b: Bid): string | null {
+  const p = s.people[b.personId];
+  if (p.clubId !== b.seller || p.squad !== 'senior') return 'The player is no longer available';
+  const blocked = releaseError(s, p, b.id);
+  if (blocked) return blocked;
+  if (seniorPlaces(s, b.buyer, b.id) >= SENIOR_MAX) return 'Buyer has no squad place';
+  const m = spendable(s, b.buyer, b.wage, b.id);
+  if (m.fee < b.fee) return 'Buyer can no longer fund the fee';
+  if (m.wageRoom < 0) return 'Buyer has no wage room';
+  return null;
+}
+
 function completeSale(s: GameState, b: Bid): void {
   const p = s.people[b.personId];
-  const fail = (why: string) => { b.status = 'withdrawn'; b.reason = why; note(why); };
   const note = (body: string) => {
     if (b.seller === s.userClub || b.buyer === s.userClub) s.inbox.push({ id: `in-${b.id}-${b.status}`, day: s.day, title: `${fullName(p)}: deal ${b.status}`, body, rank: 3, link: `player:${p.id}` });
   };
-  if (p.clubId !== b.seller || p.squad !== 'senior') return fail('The player is no longer available');
-  if (sellError(s, p)) return fail(sellError(s, p)!);
-  if (members(s, b.buyer, 'senior').length >= SENIOR_MAX) return fail('Buyer has no squad place');
-  const m = spendable(s, b.buyer, b.wage);
-  if (m.fee < b.fee) return fail('Buyer can no longer fund the fee');
-  if (m.wageRoom < 0) return fail('Buyer has no wage room');
+  const why = dealError(s, b);
+  if (why) { b.status = 'withdrawn'; b.reason = why; note(why); return; }
   if (!post(s, b.buyer, -b.fee, `fee:${b.id}`, 'transfer', `Signed ${fullName(p)}`)) return;
   s.clubs[b.buyer].board -= b.fee;
   post(s, b.seller, b.fee, `sale:${b.id}`, 'transfer', `Sold ${fullName(p)}`);
   const seller = s.clubs[b.seller];
   seller.board = Math.min(seller.board + Math.round(b.fee * 0.7), Math.max(0, seller.cash));
+  b.status = 'completed';
   move(s, p, b.buyer, 'senior', b.fee);
   p.contract = { wage: b.wage, until: s.season + 3 };
-  b.status = 'completed';
   addMilestone(s, p.id, b.buyer, 'transfer', `Moved from ${s.clubs[b.seller].short} to ${s.clubs[b.buyer].short} for ${gbp(b.fee)}`);
   note(`${s.clubs[b.buyer].name} signed ${fullName(p)} for ${gbp(b.fee)}.`);
 }
 
-/** Agreed deals wait for an open window and are revalidated there. */
-export function agree(s: GameState, b: Bid): void {
+/** Agreeing reserves the fee, wage and place. Deals wait for an open window and are revalidated there. */
+export function agree(s: GameState, b: Bid): string | null {
+  const why = dealError(s, b);
+  if (why) return why;
   b.status = 'agreed';
+  b.seq = ++s.serial;
   b.reason = windowOpen(s) ? 'Agreed' : 'Agreed; completes when the window opens';
   if (windowOpen(s)) completeSale(s, b);
+  return null;
 }
 export function completeQueued(s: GameState): void {
-  if (windowOpen(s)) for (const b of s.bids.filter((x) => x.status === 'agreed')) completeSale(s, b);
+  if (!windowOpen(s)) return;
+  const due = [...s.bids.filter((x) => x.status === 'agreed'), ...(s.signings ?? []).filter((y) => y.status === 'queued')]
+    .sort((a, b) => dealOrder(a) - dealOrder(b));
+  // An earlier settlement in this pass can end a later deal, so read each status again.
+  for (const d of due) {
+    if (d.status === 'agreed') completeSale(s, d as Bid);
+    else if (d.status === 'queued') completeSigning(s, d as Signing);
+  }
 }
 
 function newBid(s: GameState, buyer: string, p: Person, fee: number, wage: number, reason: string): Bid {
@@ -190,7 +276,8 @@ export function userBid(s: GameState, personId: string, fee: number): string | n
   const m = spendable(s, s.userClub, wage);
   if (fee > m.fee) return `You can commit at most ${gbp(m.fee)}`;
   if (m.wageRoom < 0) return `Their wage of ${gbp(wage)} a week would break the wage cap`;
-  if (members(s, s.userClub, 'senior').length >= SENIOR_MAX) return 'Your senior squad is full';
+  if (seniorPlaces(s, s.userClub) >= SENIOR_MAX) return 'Your senior squad is full';
+  if (agreedDeal(s, p.id)) return 'They have already agreed a move';
   const blocked = sellError(s, p);
   if (blocked) return `${s.clubs[p.clubId].short} will not sell: they need the cover`;
   if (s.done[`rejected:${p.id}:${s.season}`]) return `${s.clubs[p.clubId].short} will not reopen talks this season`;
@@ -198,6 +285,7 @@ export function userBid(s: GameState, personId: string, fee: number): string | n
   if (fee < floor) {
     s.done[`rejected:${p.id}:${s.season}`] = true;
     newBid(s, s.userClub, p, fee, wage, `Rejected: ${s.clubs[p.clubId].short} value them above ${gbp(fee)}`).status = 'rejected';
+    transferPlea(s, p, s.userClub);
     return null;
   }
   const rival = members(s, s.userClub, 'senior').filter((x) => x.role === p.role).map(ovr);
@@ -205,26 +293,24 @@ export function userBid(s: GameState, personId: string, fee: number): string | n
     newBid(s, s.userClub, p, fee, wage, 'The player declined: too little chance of playing').status = 'rejected';
     return null;
   }
-  agree(s, newBid(s, s.userClub, p, fee, wage, 'Terms agreed'));
-  return null;
+  return agree(s, newBid(s, s.userClub, p, fee, wage, 'Terms agreed'));
 }
 
 export function answerBid(s: GameState, bidId: string, answer: 'accept' | 'decline' | 'counter', counter?: number): string | null {
   const b = s.bids.find((x) => x.id === bidId);
   if (!b || b.status !== 'open' || b.seller !== s.userClub) return 'This offer is no longer open';
   const p = s.people[b.personId];
-  if (answer === 'decline') { b.status = 'rejected'; b.reason = 'You declined'; return null; }
-  if (answer === 'accept') {
-    const blocked = sellError(s, p);
-    if (blocked) return blocked;
-    agree(s, b);
-    return null;
-  }
+  if (answer === 'decline') { b.status = 'rejected'; b.reason = 'You declined'; transferPlea(s, p, b.buyer); return null; }
+  if (answer === 'accept') return agree(s, b);
   if (b.countered) return 'You have already countered once';
   if (!counter || counter <= b.fee) return 'A counter must be higher than the offer';
   b.countered = true;
   const max = Math.min(valuation(s, b.buyer, p).value, spendable(s, b.buyer, b.wage).fee);
-  if (counter <= max) { b.fee = counter; agree(s, b); }
+  if (counter <= max) {
+    b.fee = counter;
+    const why = agree(s, b);
+    if (why) { b.status = 'withdrawn'; b.reason = why; }
+  }
   else { b.status = 'withdrawn'; b.reason = `${s.clubs[b.buyer].short} would not pay ${gbp(counter)} and walked away`; }
   return null;
 }
@@ -250,7 +336,7 @@ export function approachUser(s: GameState): void {
     if (made >= 2) break;
     const club = s.clubs[buyer];
     const squad = members(s, buyer, 'senior');
-    if (squad.length >= SENIOR_MAX) continue;
+    if (seniorPlaces(s, buyer) >= SENIOR_MAX) continue;
     const options = mine.map((p) => {
       const v = valuation(s, buyer, p);
       const incumbent = Math.max(0, ...squad.filter((x) => x.role === p.role).map(ovr));
@@ -275,10 +361,10 @@ export function approachUser(s: GameState): void {
 export function aiWindow(s: GameState): void {
   for (const buyer of new Rng(s.seed, 'aiwindow', s.day).shuffle(s.fixtureClubs.filter((c) => c !== s.userClub))) {
     const club = s.clubs[buyer];
-    if (members(s, buyer, 'senior').length >= SENIOR_MAX) continue;
+    if (seniorPlaces(s, buyer) >= SENIOR_MAX) continue;
     const need = weakestRole(s, buyer);
     const candidates = Object.values(s.people)
-      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free'))
+      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !agreedDeal(s, p.id))
       .map((p) => ({ p, v: valuation(s, buyer, p) }))
       .filter((x) => x.v.estimate >= need.level + 3 && x.v.standing >= club.minStanding)
       .sort((a, b) => b.v.estimate - a.v.estimate || a.p.id.localeCompare(b.p.id))

@@ -1,15 +1,17 @@
-import { FORMATIONS, type Approach, type Family } from './rules';
+import { FORMATIONS, LAST_DAY, YEAR, type Approach, type Family } from './rules';
+import { blocking, expiringContracts, pendingDecisions } from './decisions';
 import type { Delegation, GameState } from './types';
 import { newGame } from './generate';
 import { nextFixture, playRound, rollover, seasonComplete, startSeason, tick } from './season';
-import { assign, assignmentError, discover, dossier } from './scout';
-import { answerBid, move, promote, promoteError, releaseError, renew, renewError, signTrial, signTrialError, userBid } from './market';
+import { assign, assignmentError, discover, dossier, openingTrialists } from './scout';
+import { answerBid, move, promote, promoteError, releaseError, renew, renewError, signTrial, signTrialError, userBid, queueTrial, queueTrialError, windowOpen } from './market';
 import { decide } from './media';
 import { assess, clubsOf, inducted } from './legacy';
 import { autoLineup } from './squad';
 
 export type Command =
-  | { type: 'advance' } | { type: 'play' } | { type: 'endSeason' }
+  | { type: 'advance' } | { type: 'play' } | { type: 'endSeason'; letContractsLapse?: boolean }
+  | { type: 'declineOffers' }
   | { type: 'lineup'; xi: (string | null)[] } | { type: 'autoLineup' }
   | { type: 'tactics'; formation: string; approach: Approach }
   | { type: 'scout'; scoutId: string; personId: string | null; region: string | null }
@@ -28,33 +30,58 @@ export function createCareer(seed: number, userClub?: string): GameState {
   const s = newGame(seed, userClub);
   startSeason(s);
   // Two affordable trialists are on the desk on day one.
-  const trial = Object.values(s.people).filter((p) => p.squad === 'pool' && p.born > -19 * 364)
-    .sort((a, b) => b.ceiling + (b.cost ?? 0) / 1e7 - (a.ceiling + (a.cost ?? 0) / 1e7) || a.id.localeCompare(b.id));
-  for (const p of [trial[2], trial[5]]) discover(s, p.id);
+  for (const p of openingTrialists(s)) discover(s, p.id);
   s.inbox.push({ id: 'in-welcome', day: 0, title: 'Two trialists are waiting', body: 'Send a scout before the first match, or delegate and play.', rank: 2, link: 'scout' });
   return s;
 }
 
-/** Advance until something needs attention, without playing a match. */
-function advance(s: GameState): void {
-  const next = nextFixture(s);
-  if (!next) return;
-  const inbox = s.inbox.length;
-  while (s.day < next.day) {
+/**
+ * Move towards `day`, stopping on arrival of any new decision and never past one that would lapse.
+ * A screen is left paused on the choice rather than having it made by the calendar.
+ */
+function proceed(s: GameState, day: number, stopOnMail: boolean): void {
+  const known = new Set(pendingDecisions(s).map((d) => d.id));
+  const mail = s.inbox.length;
+  while (s.day < day) {
+    if (pendingDecisions(s).some((d) => d.deadline <= s.day)) return;
     tick(s);
-    if (s.inbox.length > inbox) break;
+    if (pendingDecisions(s).some((d) => !known.has(d.id))) return;
+    if (stopOnMail && s.inbox.length > mail) return;
   }
 }
 
+const WAITING = 'Answer what is waiting first, or let it lapse';
+
 function run(s: GameState, c: Command): string | null {
   switch (c.type) {
-    case 'advance': advance(s); return null;
-    case 'play':
+    case 'advance': {
+      const next = nextFixture(s);
+      if (!next) return null;
+      const before = s.day;
+      proceed(s, next.day, true);
+      return s.day === before && blocking(s, next.day).length ? WAITING : null;
+    }
+    case 'play': {
       if (seasonComplete(s)) return 'The season is over';
+      const next = nextFixture(s)!;
+      if (blocking(s, next.day).length) return WAITING;
+      proceed(s, next.day, false);
+      // Something new arrived on the way: the career is saved paused, with the match still to play.
+      if (s.day < next.day || blocking(s, next.day).length) return null;
       playRound(s); return null;
-    case 'endSeason':
+    }
+    case 'endSeason': {
       if (!seasonComplete(s)) return 'There are matches left to play';
+      const end = s.season * YEAR + LAST_DAY;
+      if (blocking(s, end).length) return WAITING;
+      proceed(s, end, false);
+      if (s.day < end || blocking(s, end).length) return null;
+      if (!c.letContractsLapse && expiringContracts(s).length) return 'Renew the expiring contracts, or confirm that they may leave';
       rollover(s); return null;
+    }
+    case 'declineOffers':
+      for (const d of pendingDecisions(s)) if (d.kind === 'offer') answerBid(s, d.id, 'decline');
+      return null;
     case 'lineup': s.lineup = c.xi.slice(0, 11); s.delegation.lineup = false; return null;
     case 'autoLineup': s.lineup = autoLineup(s, s.userClub); return null;
     case 'tactics': {
@@ -75,6 +102,12 @@ function run(s: GameState, c: Command): string | null {
     case 'shortlist': { const d = dossier(s, c.personId); d.shortlisted = !d.shortlisted; return null; }
     case 'signTrial': {
       const p = s.people[c.personId];
+      if (c.to === 'senior' && !windowOpen(s)) {
+        const why = queueTrialError(s, s.userClub, p);
+        if (why) return why;
+        queueTrial(s, s.userClub, c.personId);
+        return null;
+      }
       const err = signTrialError(s, s.userClub, p, c.to);
       if (err) return err;
       signTrial(s, s.userClub, c.personId, c.to);

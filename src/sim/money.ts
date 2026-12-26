@@ -23,12 +23,33 @@ export function post(s: GameState, clubId: string, amount: number, key: string, 
 export const spend = (s: GameState, clubId: string, amount: number, key: string, kind: string, note: string) =>
   post(s, clubId, -amount, key, kind, note);
 
-/** What can be spent after reserving eight weeks of payroll and overhead. */
-export function spendable(s: GameState, clubId: string, extraWage = 0): { cash: number; fee: number; wageRoom: number } {
+type Deal = { id: string; seq?: number };
+/** Agreement order. Deals from older saves carry no number and count as the earliest. */
+export const dealOrder = (x: Deal): number => x.seq ?? Number(x.id.slice(1)) - 1e9;
+
+/**
+ * Fees, wages and squad places already promised to agreed deals that have not settled.
+ * Derived from the deals themselves, so a hold exists exactly once and ends when its deal does.
+ * Revalidating an agreed deal counts only those agreed before it, so two old overcommitted
+ * deals cannot block each other.
+ */
+export function commitments(s: GameState, clubId: string, except?: string): { fees: number; wages: number; places: number } {
+  const all = [
+    ...s.bids.filter((b) => b.status === 'agreed' && b.buyer === clubId),
+    ...(s.signings ?? []).filter((x) => x.status === 'queued' && x.clubId === clubId),
+  ];
+  const own = all.find((x) => x.id === except);
+  const held = own ? all.filter((x) => dealOrder(x) < dealOrder(own)) : all;
+  return { fees: held.reduce((t, x) => t + x.fee, 0), wages: held.reduce((t, x) => t + x.wage, 0), places: held.length };
+}
+
+/** What can be spent after reserving eight weeks of payroll and overhead, and every agreed deal. */
+export function spendable(s: GameState, clubId: string, extraWage = 0, except?: string): { cash: number; fee: number; wageRoom: number } {
   const c = s.clubs[clubId];
-  const wages = payroll(s, clubId) + extraWage;
-  const free = Math.max(0, c.cash - 8 * (wages + MONEY.weeklyOverhead));
-  return { cash: free, fee: Math.min(free, Math.max(0, c.board)), wageRoom: MONEY.wageCap - wages };
+  const held = commitments(s, clubId, except);
+  const wages = payroll(s, clubId) + held.wages + extraWage;
+  const free = Math.max(0, c.cash - 8 * (wages + MONEY.weeklyOverhead) - held.fees);
+  return { cash: free, fee: Math.min(free, Math.max(0, c.board - held.fees)), wageRoom: MONEY.wageCap - wages };
 }
 
 export function weeklySettlement(s: GameState, week: number): void {

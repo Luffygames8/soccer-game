@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createCareer, dispatch, must, playSeason } from './helpers';
+import { createCareer, dispatch, must, playSeason, playMatch } from './helpers';
 import { table } from '../src/sim/table';
 import { parseSave, serialize } from '../src/sim/save';
 import { members } from '../src/sim/squad';
@@ -42,9 +42,9 @@ test('56 results reconcile with the table and the event ledger', () => {
 test('reload before the last game gives the identical season', () => {
   let a = createCareer(8), b = createCareer(8);
   for (let i = 0; i < 14; i++) {
-    a = must(a, { type: 'play' });
+    a = playMatch(a);
     if (i === 6 || i === 13) b = reload(b);
-    b = must(b, { type: 'play' });
+    b = playMatch(b);
   }
   expect(serialize(b)).toBe(serialize(a));
 });
@@ -54,7 +54,7 @@ test('opening scout files and feeds cannot change a result', () => {
   let b = createCareer(8);
   const rival = members(b, 'ashford', 'senior')[0];
   b = must(b, { type: 'shortlist', personId: rival.id });
-  const x = must(a, { type: 'play' }), y = must(b, { type: 'play' });
+  const x = playMatch(a), y = playMatch(b);
   expect(JSON.stringify(y.fixtures)).toBe(JSON.stringify(x.fixtures));
 });
 

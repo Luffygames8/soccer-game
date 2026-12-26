@@ -2,7 +2,7 @@ import { ASSIGNMENT_DAYS, FAMILY_SKILLS, MONEY, ROLE_WEIGHTS, FAMILIES, SKILLS, 
 import { NAMES, REGIONS } from './data';
 import type { Assignment, Dossier, GameState, Observation, Person } from './types';
 import { Rng, clamp } from './rng';
-import { fullName, ovr } from './ratings';
+import { age, fullName, ovr } from './ratings';
 import { spend, spendable } from './money';
 
 export function widths(k: number): { current: number; potential: number } {
@@ -65,6 +65,21 @@ export function observe(s: GameState, personId: string, scoutId: string, obsKey:
     current: [e.low, e.high], potential: [e.potLow, e.potHigh], currentMid: e.current,
   };
   d.observations.push(obs);
+}
+
+/**
+ * The two trialists on the desk on day one: affordable school-age players in different positions,
+ * chosen by seed. Nothing about their ability, seen or hidden, is read.
+ */
+export function openingTrialists(s: GameState): Person[] {
+  const budget = spendable(s, s.userClub).fee;
+  const pool = Object.values(s.people)
+    .filter((p) => p.squad === 'pool' && age(p, s.day) <= 18 && (p.cost ?? 0) <= budget)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const order = new Rng(s.seed, 'opening', s.userClub).shuffle(pool);
+  const first = order[0];
+  const second = order.find((p) => p.role !== first?.role) ?? order[1];
+  return [first, second].filter(Boolean) as Person[];
 }
 
 /** A newly discovered player: basic file, no match evidence. */

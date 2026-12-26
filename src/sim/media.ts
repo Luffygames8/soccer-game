@@ -1,7 +1,7 @@
-import { type Role, ROLE_LINE } from './rules';
+import { type Role, ROLE_LINE, WINDOWS, YEAR } from './rules';
 import type { Fixture, GameState, Person, Region, Story } from './types';
 import { Rng, clamp, mean } from './rng';
-import { age, fullName } from './ratings';
+import { age, fullName, ovr } from './ratings';
 import { members } from './squad';
 import { addMilestone } from './milestones';
 
@@ -20,6 +20,42 @@ export function marketFactor(s: GameState, buyer: string, p: Person): { appeal: 
 export function outburstRisk(t: Person['traits'], frustration: number): number {
   return clamp(0.03 + 0.22 * t.impulsiveness / 100 + 0.18 * frustration + 0.12 * t.outspokenness / 100
     - 0.2 * t.media / 100 - 0.12 * t.professionalism / 100, 0.01, 0.55);
+}
+
+/** The window a plea counts towards: the open one, or the next to open. */
+export function pleaKey(s: GameState, personId: string): string {
+  const seller = s.people[personId].clubId;
+  const d = s.day - s.season * YEAR;
+  const next = WINDOWS.findIndex(([, last]) => d <= last);
+  return `plea:${personId}:${seller}:${next < 0 ? s.season + 1 : s.season}:${Math.max(0, next)}`;
+}
+
+/**
+ * 08: a turned-down approach can draw a public plea. Once per player per window it costs attachment,
+ * draws attention, lets the seller accept 90% of its floor and reopens talks. Ability is untouched.
+ */
+export function transferPlea(s: GameState, p: Person, buyer: string): void {
+  const seller = p.clubId!;
+  const key = pleaKey(s, p.id);
+  if (s.done[key]) return;
+  // Only a player with a reason to go speaks up: a stronger suitor or real grievance, and a place to win.
+  if (s.clubs[buyer].strength < s.clubs[seller].strength && p.frustration < 30) return;
+  if (members(s, buyer, 'senior').some((x) => x.role === p.role && ovr(x) >= ovr(p) + 6)) return;
+  const t = p.traits;
+  const chance = clamp(0.1 + 0.4 * t.outspokenness / 100 + 0.25 * p.frustration / 100 - 0.2 * t.professionalism / 100
+    - 0.3 * (p.attachment[seller] ?? 0) / 100, 0, 0.6);
+  if (!new Rng(s.seed, 'plea', key).chance(chance)) return;
+  s.done[key] = true;
+  delete s.done[`rejected:${p.id}:${s.season}`];
+  p.attachment[seller] = bump(p.attachment[seller] ?? 0, -8);
+  p.attention = bump(p.attention, 12);
+  publish(s, {
+    id: key, day: s.day, type: 'plea', personId: p.id, clubId: seller, verified: true,
+    headline: `${fullName(p)}: "I want the chance to talk"`,
+    body: `After ${s.clubs[buyer].name}'s approach was turned down, ${fullName(p)} asked ${s.clubs[seller].short} publicly to let the move happen.`,
+    reactions: ['Home supporters feel let down.'],
+    effects: ['Attention +12', `Attachment to ${s.clubs[seller].short} -8`, 'Seller may accept 90% of the usual price this window'],
+  });
 }
 
 export const sponsorMultiplier = (globalReach: number): number => clamp(0.9 + 0.002 * globalReach, 0.9, 1.1);

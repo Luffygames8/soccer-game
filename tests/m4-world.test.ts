@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createCareer, fullSeason, must } from './helpers';
+import { createCareer, fullSeason, playMatch } from './helpers';
 import { marketMultiplier, matchStories, outburstRisk, decide } from '../src/sim/media';
 import { valuation } from '../src/sim/market';
 import { members } from '../src/sim/squad';
@@ -105,6 +105,6 @@ test('a real season publishes a frozen, checked award', () => {
   }
   const frozen = JSON.stringify(award);
   s.people[award.winners[0]].reach = { home: 0, neutral: 0, foreign: 0 };
-  s = must(s, { type: 'play' });
+  s = playMatch(s);
   expect(JSON.stringify(s.awards.find((a) => a.id === award.id))).toBe(frozen);
 });

@@ -1,10 +1,8 @@
 // Ordinary career through the real UI at phone widths. No debug hooks. Needs `npm run build` first.
-import { createRequire } from 'node:module';
+// The browser comes from the pinned `playwright` dev dependency: run `npx playwright install chromium` once.
 import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright';
 import { preview } from 'vite';
-const require = createRequire(import.meta.url);
-let chromium;
-try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(`${process.env.NODE_PATH ?? '/opt/node22/lib/node_modules'}/playwright`)); }
 
 const server = await preview({ preview: { port: 4173, strictPort: true } });
 const url = 'http://localhost:4173/';

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createCareer, dispatch, fullSeason, must } from './helpers';
+import { createCareer, dispatch, fullSeason, must, playMatch } from './helpers';
 import { growth } from '../src/sim/develop';
 import { estimateCentre, widths } from '../src/sim/scout';
 import { members } from '../src/sim/squad';
@@ -64,7 +64,7 @@ test('a scout report costs once, lands after seven days and adds evidence', () =
 test('sign, promote and promise: the start is honoured, debut credited once, no overspend', () => {
   let { s, id } = signAndPromote(createCareer(4));
   s = must(s, { type: 'promise', personId: id });
-  s = must(s, { type: 'play' });
+  s = playMatch(s);
   expect(s.promises[0].status).toBe('kept');
   expect(s.people[id].trust).toBe(60);
   expect(s.milestones.filter((m) => m.personId === id && m.type === 'debut')).toHaveLength(1);
@@ -79,7 +79,7 @@ test('a broken promise costs trust, against the same player kept', () => {
   const others = members(s, s.userClub, 'senior').filter((p) => p.id !== id);
   const xi = s.lineup.map((x) => (x === id ? others.find((p) => !s.lineup.includes(p.id) && p.role !== 'GK')!.id : x));
   s = must(s, { type: 'lineup', xi });
-  s = must(s, { type: 'play' });
+  s = playMatch(s);
   expect(s.promises[0].status).toBe('broken');
   expect(s.people[id].trust).toBe(35);
   expect(s.people[id].frustration).toBeGreaterThan(0);
@@ -87,7 +87,7 @@ test('a broken promise costs trust, against the same player kept', () => {
 
 test('selling a player keeps identity, training credit and the original report, with a legal XI left', () => {
   let { s, id } = signAndPromote(createCareer(4));
-  s = must(s, { type: 'play' });
+  s = playMatch(s);
   const original = s.dossiers[id].observations[0];
   const offer = s.bids.find((b) => b.status === 'open' && b.seller === s.userClub)!;
   const target = offer ? offer.personId : id;
@@ -102,7 +102,7 @@ test('selling a player keeps identity, training credit and the original report, 
       expect(s.lineup).not.toContain(target);
     }
   }
-  for (let i = 1; i < 14; i++) s = must(s, { type: 'play' });
+  for (let i = 1; i < 14; i++) s = playMatch(s);
   s = must(s, { type: 'endSeason' });
   expect(s.dossiers[id].observations[0]).toEqual(original);
   expect(s.people[id].trainingDays[s.userClub]).toBeGreaterThan(0);
@@ -161,6 +161,9 @@ test('senior registration waits for a window; the academy stays open', () => {
   const s = createCareer(4);
   s.day = 60;
   const p = trialist(s);
-  expect(dispatch(s, { type: 'signTrial', personId: p.id, to: 'senior' }).error).toMatch(/window/);
+  // Since Phase 1.1 an out-of-window senior trial is agreed and queued rather than refused.
+  const queued = must(s, { type: 'signTrial', personId: p.id, to: 'senior' });
+  expect(queued.signings?.[0].status).toBe('queued');
+  expect(queued.people[p.id].clubId).toBeNull();
   expect(dispatch(s, { type: 'signTrial', personId: p.id, to: 'academy' }).error).toBeNull();
 });

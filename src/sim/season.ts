@@ -5,10 +5,10 @@ import { age, fullName, ovr } from './ratings';
 import { autoLineup, lineupProblems, members } from './squad';
 import { simulate } from './match';
 import { makeFixtures, table } from './table';
-import { agePlayer, developRound } from './develop';
+import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge } from './scout';
-import { dayOfSeason, gbp, payroll, post, spendable, weeklySettlement } from './money';
-import { aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand } from './market';
+import { commitments, dayOfSeason, gbp, payroll, post, spendable, weeklySettlement } from './money';
+import { agreedDeal, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand } from './market';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
 import { decideAwards } from './awards';
 import { assessRetired, boostsFor, stampScores } from './legacy';
@@ -28,6 +28,8 @@ export const seasonComplete = (s: GameState): boolean => !nextFixture(s);
 
 /** One calendar day, in a fixed order. */
 export function tick(s: GameState): void {
+  // The day ending now is documented against whoever the player is registered with.
+  creditTraining(s);
   s.day++;
   const d = dayOfSeason(s);
   completeAssignments(s);
@@ -99,12 +101,13 @@ function recordMatch(s: GameState, f: Fixture): void {
   }
 }
 
-function settlePromises(s: GameState, f: Fixture): void {
+/** Participation is fixed when the lineups lock: only an injury carried into the match defers a promise. */
+function settlePromises(s: GameState, f: Fixture, injuredBefore: Record<string, number>): void {
   for (const pr of s.promises) {
     if (pr.status !== 'open' || (pr.clubId !== f.home && pr.clubId !== f.away)) continue;
     const p = s.people[pr.personId];
-    if (p.injuredUntil > f.day) { pr.fixtureId = 'next'; continue; }
     const kept = f.result!.players.some((m) => m.personId === pr.personId && m.started);
+    if (!kept && injuredBefore[p.id] > f.day) { pr.fixtureId = 'next'; continue; }
     pr.status = kept ? 'kept' : 'broken';
     pr.fixtureId = f.id;
     p.trust = clamp(p.trust + (kept ? 10 : -15), 0, 100);
@@ -121,7 +124,6 @@ function settlePromises(s: GameState, f: Fixture): void {
 /** Lock every lineup, then simulate, record, and let consequences follow. */
 export function playRound(s: GameState): void {
   const next = nextFixture(s)!;
-  advanceTo(s, next.day);
   const round = s.fixtures.filter((f) => f.season === s.season && f.round === next.round && !f.result);
   if (s.delegation.lineup || lineupProblems(s, s.userClub, s.lineup).length) s.lineup = fieldable(s, s.userClub);
   const xis: Record<string, string[]> = {};
@@ -134,6 +136,7 @@ export function playRound(s: GameState): void {
       if (!xis[c].includes(p.id) && p.injuredUntil <= s.day && s.clubs[c].captainId === p.id) p.frustration = clamp(p.frustration + 10, 0, 100);
     }
   }
+  const injuredBefore = Object.fromEntries(Object.values(s.people).map((p) => [p.id, p.injuredUntil]));
   for (const f of round) {
     f.result = simulate(s, f, xis);
     recordMatch(s, f);
@@ -144,7 +147,7 @@ export function playRound(s: GameState): void {
     p.recent.minutes = [...p.recent.minutes, mins].slice(-4);
   }
   for (const f of round) {
-    settlePromises(s, f);
+    settlePromises(s, f, injuredBefore);
     for (const c of [f.home, f.away]) {
       const goals = c === f.home ? [f.result!.home.goals, f.result!.away.goals] : [f.result!.away.goals, f.result!.home.goals];
       if (goals[0] < goals[1]) for (const m of f.result!.players) if (m.clubId === c) s.people[m.personId].frustration = clamp(s.people[m.personId].frustration + 15, 0, 100);
@@ -154,7 +157,7 @@ export function playRound(s: GameState): void {
     post(s, f.home, Math.round(MONEY.baseGate * demand), `gate:${f.id}`, 'gate', `Gate receipts v ${away.short}`);
     matchStories(s, f);
   }
-  developRound(s, (id) => boostsFor(s, id));
+  developRound(s, (id) => boostsFor(s, id), injuredBefore);
   expireDecisions(s);
 }
 
@@ -178,7 +181,7 @@ function coverSquad(s: GameState, clubId: string): void {
     const counts = lineCounts(squad());
     const short = (Object.keys(COVERAGE) as Line[]).find((l) => counts[l] < COVERAGE[l] + (l === 'GK' ? 0 : 1));
     if (!short && squad().length >= want) return;
-    if (squad().length >= SENIOR_MAX) return;
+    if (seniorPlaces(s, clubId) >= SENIOR_MAX) return;
     const thin = (['GK', 'DEF', 'MID', 'FWD'] as Line[]).sort((a, b) => counts[a] / COVERAGE[a] - counts[b] / COVERAGE[b])[0];
     const line = short ?? thin;
     const fits = (p: Person) => ROLE_LINE[p.role] === line;
@@ -200,6 +203,8 @@ export function rollover(s: GameState): void {
   if (s.done[key] || !seasonComplete(s)) return;
   advanceTo(s, s.season * YEAR + LAST_DAY);
   s.done[key] = true;
+  // No tick closes the last day of the year.
+  creditTraining(s);
 
   // 1. Freeze table, awards and prizes once.
   const rows = table(s);
@@ -258,6 +263,8 @@ export function rollover(s: GameState): void {
     const squad = members(s, c, 'senior').sort((a, b) => ovr(b) - ovr(a));
     const bar = squad.length > 17 ? ovr(squad[17]) - 4 : 0;
     for (const p of squad.filter((x) => x.contract!.until <= s.season)) {
+      // A signed agreement cannot be cancelled by the calendar: cover them until it settles.
+      if (s.bids.some((b) => b.status === 'agreed' && b.personId === p.id)) { p.contract!.until = s.season + 1; continue; }
       const user = c === s.userClub && !s.delegation.contracts;
       const wage = roundWage(wageDemand(s, p));
       const counts = lineCounts(members(s, c, 'senior'));
@@ -278,7 +285,7 @@ export function rollover(s: GameState): void {
   }
   for (const p of Object.values(s.people)) {
     if (p.squad === 'free') {
-      if (++p.unattachedSeasons > 2 && !s.dossiers[p.id]?.shortlisted) { p.squad = 'departed'; }
+      if (++p.unattachedSeasons > 2 && !s.dossiers[p.id]?.shortlisted && !agreedDeal(s, p.id)) { p.squad = 'departed'; }
     } else if (p.squad === 'pool' && age(p, s.day + 1) > 20) p.squad = 'free';
   }
 
@@ -287,8 +294,11 @@ export function rollover(s: GameState): void {
     const recurring = s.txns.filter((t) => t.clubId === c.id && t.day >= s.season * YEAR && t.kind !== 'transfer').reduce((t, x) => t + x.amount, 0);
     c.priorSurplus = recurring;
     c.sponsor = sponsorMultiplier(avg(c.reach));
+    // Money already promised stays funded; the new allowance is worked out on what is left.
+    const held = commitments(s, c.id);
+    const free = c.cash - 8 * (payroll(s, c.id) + held.wages + MONEY.weeklyOverhead);
     c.board = Math.max(0, Math.min(MONEY.boardCeiling + Math.max(0, Math.round(recurring * 0.25)),
-      Math.round(0.7 * Math.max(0, c.cash - 8 * (payroll(s, c.id) + MONEY.weeklyOverhead)))));
+      Math.round(0.7 * Math.max(0, free - held.fees)))) + Math.max(0, Math.min(held.fees, free));
     c.establishedReach = { home: c.establishedReach.home + (c.reach.home - c.establishedReach.home) * 0.25, neutral: c.establishedReach.neutral + (c.reach.neutral - c.establishedReach.neutral) * 0.25, foreign: c.establishedReach.foreign + (c.reach.foreign - c.establishedReach.foreign) * 0.25 };
     const rank = rows.findIndex((r) => r.clubId === c.id);
     c.strength = Math.round(60 + (rows.length - 1 - rank) * 1.4);
@@ -360,6 +370,7 @@ function compact(s: GameState): void {
   for (const k of Object.keys(s.cooldowns)) delete s.cooldowns[k];
   s.stories = s.stories.filter((x) => x.day >= cut - YEAR || x.type === 'award' || x.clubId === s.userClub).slice(-200);
   s.bids = s.bids.filter((b) => b.day >= cut || b.status === 'completed' || b.status === 'agreed');
+  if (s.signings) s.signings = s.signings.filter((x) => x.day >= cut || x.status === 'queued');
   s.promises = s.promises.filter((x) => x.made >= cut - YEAR || x.status === 'open');
 }
 

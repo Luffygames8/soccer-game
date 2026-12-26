@@ -1,4 +1,4 @@
-import { FAMILIES, FAMILY_SKILLS, ROLE_WEIGHTS, type Role } from './rules';
+import { FAMILIES, FAMILY_SKILLS, ROLE_WEIGHTS, YEAR, type Role } from './rules';
 import type { GameState, Person } from './types';
 import { Rng, clamp } from './rng';
 import { age, ovr, roleScore } from './ratings';
@@ -47,33 +47,60 @@ export function applyGrowth(p: Person, gain: number, boosts: Record<number, numb
   p.skills = apply(k).map((v) => Math.round(v * 1e5) / 1e5);
 }
 
-export function opportunity(minutes: number[], readiness: number, years: number): number {
-  const window = minutes.slice(-4);
-  const senior = window.length ? window.reduce((a, b) => a + b, 0) / (90 * window.length) : 0;
-  const youth = readiness * (years < 19 ? 0.65 : 0.35);
-  return clamp(Math.max(senior, youth), 0, 1);
+/** 06: the better of the rolling senior-minutes share and the rolling academy-session share. */
+export function opportunity(minutes: number[], sessions: number[], years: number): number {
+  const share = (values: number[], full: number) => {
+    const window = values.slice(-4);
+    return window.length ? window.reduce((a, b) => a + b, 0) / (full * window.length) : 0;
+  };
+  return clamp(Math.max(share(minutes, 90), share(sessions, 1) * (years < 19 ? 0.65 : 0.35)), 0, 1);
 }
 
-/** Called once per league round, after the match minutes are recorded. */
-export function developRound(s: GameState, legacyBoost: (clubId: string) => Record<number, number>): void {
-  const roundStart = s.day - 24;
+/** The day the training interval ending at this round began: the previous round, or day 0 of the season. */
+export function intervalStart(s: GameState): number {
+  const opening = s.season * YEAR;
+  return Math.max(opening, ...s.fixtures.filter((f) => f.season === s.season && f.day < s.day).map((f) => f.day));
+}
+
+/**
+ * Called once per league round, after the match minutes are recorded.
+ * `injuredBefore` is each player's injury date as the lineups locked, so an injury picked up
+ * today is charged to the next interval, not to the one just completed.
+ */
+export function developRound(s: GameState, legacyBoost: (clubId: string) => Record<number, number>, injuredBefore: Record<string, number>): void {
+  const start = intervalStart(s);
+  const length = Math.max(1, s.day - start);
   const boosts: Record<string, Record<number, number>> = {};
   for (const id of Object.keys(s.clubs)) boosts[id] = legacyBoost(id);
+  // Academy sessions only count from the day a player joined the club.
+  const joined = new Map<string, number>();
+  for (const t of s.transfers) if (t.to && t.day > start) joined.set(`${t.personId}:${t.to}`, t.day);
   for (const p of Object.values(s.people)) {
     if (p.squad === 'retired' || p.squad === 'departed') continue;
     const years = age(p, s.day);
-    const injured = clamp(p.injuredUntil - roundStart, 0, 24);
-    const readiness = 1 - injured / 24;
+    const injured = clamp((injuredBefore[p.id] ?? p.injuredUntil) - start, 0, length);
+    const readiness = 1 - injured / length;
     const club = p.clubId ? s.clubs[p.clubId] : null;
-    const q = club ? opportunity(p.recent.minutes, readiness, years) : 0.3;
+    if (club) {
+      const since = joined.get(`${p.id}:${club.id}`) ?? start;
+      const attended = clamp(readiness - (since - start) / length, 0, 1);
+      p.recent.youth = [...(p.recent.youth ?? []), p.squad === 'academy' ? attended : 0].slice(-4);
+    }
+    const q = club ? opportunity(p.recent.minutes, p.recent.youth!, years) : 0.3;
     const variation = new Rng(s.seed, 'variation', p.id, s.season).uniform(0.85, 1.15);
     const gain = growth({
       years, role: p.role, curve: p.curve, q, coaching: club?.coaching ?? 40, professionalism: p.traits.professionalism,
       readiness, variation, gap: Math.max(0, p.ceiling - ovr(p)), rounds: 14,
     });
     applyGrowth(p, gain, club && p.squad === 'academy' ? boosts[club.id] : {});
-    // Development credit counts documented training through age 21.
-    if (club && years <= 21) p.trainingDays[club.id] = (p.trainingDays[club.id] ?? 0) + 26 * readiness;
+  }
+}
+
+/** Development credit: one documented day for each fit day registered, through age 21. */
+export function creditTraining(s: GameState): void {
+  for (const p of Object.values(s.people)) {
+    if (!p.clubId || p.injuredUntil > s.day || age(p, s.day) > 21) continue;
+    p.trainingDays[p.clubId] = (p.trainingDays[p.clubId] ?? 0) + 1;
   }
 }
 
