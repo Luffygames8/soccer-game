@@ -1,4 +1,4 @@
-import { APPROACH, FORMATIONS, type Line, type Slot } from './rules';
+import { APPROACH, FORMATIONS, KEEPER, neutralConversion, type Line, type Slot } from './rules';
 import type { Duel, Fixture, GameState, MatchResult, Person, PlayerMatch, Shot, Stint, TeamStats } from './types';
 import { Rng, clamp, mean } from './rng';
 import { familiarity, fullName, roleScore } from './ratings';
@@ -23,17 +23,26 @@ function effective(x: Side['onPitch'][number]): number {
   return roleScore(x.p.skills, x.slot.role) - familiarity(x.p, x.slot.role) - 0.08 * Math.max(0, 90 - x.fitness) + confidenceAdj(x.p);
 }
 
-function lines(side: Side) {
+/** The chance a shot on target goes in against a keeper of this effective ability. */
+export function goalChance(quality: number, keeperAbility: number, rules: number): number {
+  if (rules < 2) return neutralConversion(quality);
+  const edge = clamp(keeperAbility - KEEPER.average, -KEEPER.span, KEEPER.span);
+  return clamp(neutralConversion(quality) * Math.exp((-KEEPER.conversion * edge) / KEEPER.scale), 0, 1);
+}
+
+function lines(side: Side, rules: number) {
   const of = (l: Line) => mean(side.onPitch.filter((x) => x.slot.line === l).map(effective));
   const gk = of('GK'), def = of('DEF'), mid = of('MID'), fwd = of('FWD');
   return {
     attack: 0.6 * fwd + 0.3 * mid + 0.1 * def,
-    prevention: 0.45 * def + 0.3 * gk + 0.25 * mid,
+    keeper: gk,
+    prevention: rules < 2 ? 0.45 * def + 0.3 * gk + 0.25 * mid : 0.45 * def + 0.25 * mid + 0.15 * gk + 0.15 * KEEPER.average,
     control: 0.6 * mid + 0.2 * fwd + 0.2 * def,
   };
 }
 
-export function expectedRate(own: ReturnType<typeof lines>, opp: ReturnType<typeof lines>, home: boolean, tactic: number, exposure: number): number {
+type Lines = Omit<ReturnType<typeof lines>, 'keeper'>;
+export function expectedRate(own: Lines, opp: Lines, home: boolean, tactic: number, exposure: number): number {
   const edge = (own.attack - opp.prevention) / 28 + (own.control - opp.control) / 65 + (home ? 0.1 : 0) + tactic + exposure;
   return clamp(1.25 * Math.exp(edge), 0.25, 4.5);
 }
@@ -93,7 +102,7 @@ export function simulate(s: GameState, fx: Fixture, xis: Record<string, string[]
         }
       }
     }
-    const ratings = sides.map(lines);
+    const ratings = sides.map((sd) => lines(sd, s.rules));
     for (let i = 0; i < 2; i++) {
       const att = sides[i], def = sides[1 - i];
       controls[i].push(ratings[i].control);
@@ -108,7 +117,7 @@ export function simulate(s: GameState, fx: Fixture, xis: Record<string, string[]
           ({ GK: 0, DEF: 1, MID: 3, FWD: 6 })[x.slot.line] * (0.5 + x.p.skills[F.Finishing] / 100));
         const quality = rng.weighted([[0.04, 0.4], [0.12, 0.4], [0.28, 0.2]], (q) => q[1])[0];
         const onTarget = rng.chance(0.4);
-        const goal = onTarget && rng.chance(quality / 0.4);
+        const goal = onTarget && rng.chance(goalChance(quality, ratings[1 - i].keeper, s.rules));
         const passer = rng.chance(0.7)
           ? rng.weighted(att.onPitch.filter((x) => x !== shooter), (x) => (x.slot.line === 'GK' ? 1 : (x.p.skills[F.Passing] + x.p.skills[F.Vision]) / 2) ** 2 / 100)
           : null;
@@ -118,7 +127,8 @@ export function simulate(s: GameState, fx: Fixture, xis: Record<string, string[]
         if (onTarget) {
           shooter.stat.onTarget++;
           keeper.stat.faced++;
-          keeper.stat.xgFaced += quality / 0.4;
+          // Credit stays against an average keeper, so a good one's saves show.
+          keeper.stat.xgFaced += neutralConversion(quality);
           if (!goal) keeper.stat.saves++;
         }
         if (goal) {

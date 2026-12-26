@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, expect, test } from 'vitest';
-import { createCareer, dispatch, fullSeasonEnd, must, playSeason, settle } from './helpers';
+import { createCareer, dispatch, firstRulesCareer, fullSeasonEnd, must, playSeason, settle } from './helpers';
 import { parseSave, SaveError, serialize } from '../src/sim/save';
 import { loadCareer, writeCareer } from '../src/storage/db';
 import { performances } from '../src/sim/awards';
@@ -12,9 +12,9 @@ import { members } from '../src/sim/squad';
 
 beforeEach(() => { globalThis.indexedDB = new IDBFactory(); });
 
-/** Seed 1: the season's award winner, p13, is released after the last match. */
+/** Seed 1 on the first match rules: the season's award winner, p13, is released after the last match. */
 function releasedWinner() {
-  let s = settle(playSeason(createCareer(1)));
+  let s = settle(playSeason(firstRulesCareer(1)));
   s = must(s, { type: 'release', personId: 'p13' });
   return fullSeasonEnd(s);
 }

@@ -1,6 +1,6 @@
 # Status
 
-**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 1 (unchanged) · **Rules version** 1 · `main` untouched.
+**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 2 · **Rules version** 2 · `main` untouched.
 
 ## State
 Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. The independent re-review of `5c7d066` found two more medium issues, fixed below; that patch has not yet been re-reviewed.
@@ -54,7 +54,25 @@ Keepers have one shot-stopping measure (goals prevented per on-target shot, 80%)
 
 "Before" is the reviewed build playing its own careers, so eligible counts differ slightly. Metric change alone left keeper wins unchanged; a full rescale cut them to about 1%.
 
-**For design** (a handoff on issue #1 now proposes a change; not started): in `match.ts` keeper quality only reduces the opponent's shot volume. An on-target shot scores with probability quality / 0.40 (as `07` specifies) whoever is in goal, so a keeper's save record is chance. Giving keeper skill a small effect on conversion would make the award measure skill; it changes every match and the written formula, so it is not done.
+**Changed by rules 2 (below).** The figures above are rules 1, where in `match.ts` keeper quality only reduces the opponent's shot volume. An on-target shot scores with probability quality / 0.40 (as `07` specifies) whoever is in goal, so a keeper's save record is chance. Giving keeper skill a small effect on conversion would make the award measure skill; it changes every match and the written formula, so it is not done.
+
+## Rules 2: goalkeepers influence saves
+Half the keeper's old effect on shot volume now acts on each shot on target (`07`, `match.ts`). New careers start on it; an existing career changes over at its next rollover and stored results are not recomputed. Save schema 2 stops an older build playing such a career by the old rule.
+
+Seeds 21–28 (not used before), 25 seasons, `tests/measure.longrun.ts`:
+
+| | Before (`ac13dc4`) | Rules 2 |
+|---|---|---|
+| Goals / shots / saves per match | 2.62 / 21.9 / 6.16 | 2.59 / 22.8 / 6.55 |
+| Goals per shot on target | 0.298 | 0.284 |
+| Draws / home wins | 25.3% / 40.1% | 25.7% / 39.6% |
+| Correlation of keeper ability with saves above expected | 0.04 | 0.20 |
+| Shortlist places GK / DEF / MID / FWD | 151 / 318 / 274 / 257 | 152 / 304 / 270 / 274 |
+| Player awards GK / DEF / MID / FWD | 28 / 51 / 42 / 79 | 31 / 48 / 41 / 80 |
+| Emergency signings / roster shortages | 5 / 1 | 0 / 0 |
+| Club-seasons ending in debt, of 1600 | 0 | 2 |
+
+The 0.6 award adjustment is unchanged and stays provisional. Slightly more shots and fewer goals per shot follow from average keepers being above 65. Emergency and debt counts are small enough to be chance.
 
 ## Money (8 seeds × 25 seasons, £m per club)
 | | Seeds 1–3 before → after | Seeds 11–15 before → after |

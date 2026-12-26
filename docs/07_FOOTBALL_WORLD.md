@@ -58,6 +58,8 @@ edge = (attack − opposing prevention) / 28
 rate = clamp(1.25 × exp(edge), 0.25, 4.50)
 ~~~
 
+**Rules 2 (goalkeepers).** Prevention is 0.45 DEF + 0.25 MID + 0.15 GK + 0.15 × 65. A shot on target scores with probability clamp((quality / 0.40) × exp(−0.15 × D / 28), 0, 1), where D = clamp(effective keeper ability − 65, −20, 20). The keeper's expected goals faced stays quality / 0.40. A career started earlier keeps the first formula until its season ends.
+
 Balanced gives 0/0. Attack gives +0.12/+0.10. Defend gives −0.12/−0.10. Each changes opportunity for both clubs. Two even balanced sides at constant fitness have rates about 1.381 and 1.250. Match strength, randomness and style allow upsets. Keep sponsorship, wealth and popularity out of this calculation.
 
 Generate shots per period from Poisson(rate / 0.12 / 6). Pick an eligible shooter on the pitch with relative positional weights 6 forward, 3 midfielder, 1 defender, 0 keeper, multiplied by (0.5 + finishing/100). Draw shot quality 0.04, 0.12 or 0.28 with probabilities 0.4, 0.4, 0.2. This gives mean 0.12. Draw on-target with probability 0.40, then goal conditional on target with probability quality / 0.40. This keeps goals ≤ shots on target ≤ shots and preserves expected conversion. Sum shot quality for xG. For 70% of shots record a final pass from a different on-field teammate selected by passing and vision. That player gets a chance created and, if the shot scores, an assist. Mark other shots unassisted. Track saves and actual chances created. Generate both teams’ possession as complementary shares from control, with capped noise. Report only measured or explicitly simulated events.

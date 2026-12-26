@@ -1,4 +1,4 @@
-import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL_SIZE, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role } from './rules';
+import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL_SIZE, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION } from './rules';
 import type { Fixture, GameState, Person, SeasonLine } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -310,6 +310,8 @@ export function rollover(s: GameState): void {
   compact(s);
   s.season++;
   s.day = s.season * YEAR;
+  // New match rules start with a new season, never part way through one. Stored results stay as played.
+  s.rules = RULES_VERSION;
   s.inbox = s.inbox.filter((x) => x.day >= s.day - 30).slice(-20);
   for (const p of Object.values(s.people)) {
     p.fitness = 100; p.recent.minutes = []; p.attnSum = 0; p.attnWeeks = 0;

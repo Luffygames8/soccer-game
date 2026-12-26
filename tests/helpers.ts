@@ -32,3 +32,5 @@ export function fullSeasonEnd(s: GameState): GameState {
   return s;
 }
 export { createCareer, dispatch };
+/** A career on the first match rules, for tests that pin what a particular seed produced under them. */
+export const firstRulesCareer = (seed: number): GameState => ({ ...createCareer(seed), rules: 1 });

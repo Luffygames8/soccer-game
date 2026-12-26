@@ -2,7 +2,7 @@ import type { GameState } from './types';
 import { SCHEMA } from './generate';
 import { isPrice } from './money';
 import { SPONSOR_RANGE } from './rules';
-import { APPROACH, FORMATIONS, ROLES, ROUND_DAYS, YEAR } from './rules';
+import { APPROACH, FORMATIONS, ROLES, ROUND_DAYS, RULES_VERSION, YEAR } from './rules';
 
 export class SaveError extends Error {}
 /** Written by a newer version of the game: it must be left exactly as it is. */
@@ -40,9 +40,12 @@ export function parseSave(text: string): GameState {
   const version = (raw as Obj).schema as number;
   if (version > SCHEMA) throw new NewerSaveError('This save was made by a newer version of the game. Update before opening it.');
   if (version < 1) fail('This save is too old to migrate');
+  need(Number.isInteger(version), 'schema');
   try {
     repair(raw as Obj);
     check(raw as Obj);
+    // An older build would play a newer career by the wrong rules, so what is stored from now on says so.
+    (raw as Obj).schema = SCHEMA;
   } catch (e) {
     // Anything the checks did not anticipate is still a damaged save, never a crash.
     if (e instanceof SaveError) throw e;
@@ -67,6 +70,7 @@ function repair(s: Obj): void {
 
 function check(s: Obj): void {
   fields(s, 'career', ['rules', 'seed', 'rev', 'season', 'day', 'serial'], ['userClub']);
+  need(Number.isInteger(s.rules) && (s.rules as number) >= 1 && (s.rules as number) <= RULES_VERSION, 'rules version');
   const season = s.season as number, day = s.day as number;
   need(season >= 0 && day >= season * YEAR && day < (season + 1) * YEAR, 'calendar');
   const clubs = obj(s.clubs, 'clubs'), people = obj(s.people, 'people');

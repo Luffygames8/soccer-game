@@ -1,5 +1,10 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
-export const RULES_VERSION = 1;
+/** 2: goalkeepers influence saves. A career moves up only at a season boundary. */
+export const RULES_VERSION = 2;
+/** Rules 2 keeper effect: half of the old influence on shot volume now acts on each shot on target. */
+export const KEEPER = { average: 65, span: 20, conversion: 0.15, scale: 28 };
+/** The chance a shot of this quality would have against an average keeper, given it is on target. */
+export const neutralConversion = (quality: number): number => quality / 0.4;
 
 export const YEAR = 364;
 export const ROUND_DAYS = Array.from({ length: 14 }, (_, r) => 21 + 24 * r);

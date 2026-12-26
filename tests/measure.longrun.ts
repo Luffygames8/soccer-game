@@ -1,0 +1,74 @@
+// Measured, not asserted: one set of numbers to compare builds by. SEEDS=21,22 LABEL=x npm run longrun -- measure
+import { test } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createCareer, fullSeasonEnd, playMatch } from './helpers';
+import { groupOf, performances, shortlist, type Group } from '../src/sim/awards';
+import { coverageGaps } from '../src/sim/generate';
+import { members } from '../src/sim/squad';
+import { age, ovr, roleScore } from '../src/sim/ratings';
+
+const SEEDS = (process.env.SEEDS ?? '21,22,23,24,25,26,27,28').split(',').map(Number);
+const HORIZON = 25;
+const GROUPS: Group[] = ['keeper', 'defender', 'midfielder', 'forward'];
+const zero = () => Object.fromEntries(GROUPS.map((g) => [g, 0])) as Record<Group, number>;
+const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
+const round = (v: number, d = 3) => Math.round(v * 10 ** d) / 10 ** d;
+
+test('build comparison', () => {
+  const t = { matches: 0, draws: 0, homeWins: 0, shots: 0, onTarget: 0, goals: 0, saves: 0 };
+  const listed = zero(), won = zero();
+  const keeper: [number, number][] = [];
+  const money = { deficitClubSeasons: 0, debtClubSeasons: 0, clubSeasons: 0 };
+  const cash: number[] = [], academyGain: number[] = [], youthMinutes: number[] = [], seniorLevel: number[] = [];
+  let emergencies = 0, shortages = 0;
+  const projects: Record<string, number> = {};
+  for (const seed of SEEDS) {
+    let s = createCareer(seed);
+    for (let season = 0; season < HORIZON; season++) {
+      const start = new Map(Object.values(s.people).filter((p) => p.squad === 'academy').map((p) => [p.id, ovr(p)]));
+      for (let i = 0; i < 14; i++) s = playMatch(s);
+      let youth = 0;
+      for (const f of s.fixtures.filter((f) => f.season === season && f.result)) {
+        const r = f.result!;
+        t.matches++; t.draws += +(r.home.goals === r.away.goals); t.homeWins += +(r.home.goals > r.away.goals);
+        for (const side of [r.home, r.away]) { t.shots += side.shots; t.onTarget += side.onTarget; t.goals += side.goals; }
+        for (const p of r.players) { t.saves += p.saves; if (age(s.people[p.personId], f.day) <= 19) youth += p.minutes; }
+      }
+      youthMinutes.push(youth / s.fixtureClubs.length);
+      const all = performances(s);
+      // Does a better keeper keep out more than the chances were worth?
+      for (const x of all.filter((x) => x.group === 'keeper' && x.minutes >= 504)) {
+        const ms = s.fixtures.filter((f) => f.season === season).flatMap((f) => f.result?.players.filter((m) => m.personId === x.personId) ?? []);
+        const faced = ms.reduce((n, m) => n + m.faced, 0);
+        if (faced) keeper.push([roleScore(s.people[x.personId].skills, 'GK'), ms.reduce((n, m) => n + m.xgFaced - m.conceded, 0) / faced]);
+      }
+      for (const x of shortlist(all)) listed[x.group]++;
+      for (const [id, was] of start) if (s.people[id].squad === 'academy') academyGain.push(ovr(s.people[id]) - was);
+      s = fullSeasonEnd(s);
+      for (const w of s.awards.find((a) => a.id === `player:${season}`)!.winners) won[groupOf(s.people[w])]++;
+      for (const c of s.fixtureClubs) {
+        const net = s.txns.filter((x) => x.clubId === c && x.day >= season * 364 && x.day < (season + 1) * 364 && !['transfer', 'prize', 'project'].includes(x.kind)).reduce((n, x) => n + x.amount, 0);
+        money.clubSeasons++; money.deficitClubSeasons += +(net < 0); money.debtClubSeasons += +(s.clubs[c].cash < 0);
+        shortages += coverageGaps(members(s, c, 'senior')).length;
+      }
+    }
+    for (const c of s.fixtureClubs) { cash.push(s.clubs[c].cash / 1e8); seniorLevel.push(...members(s, c, 'senior').map(ovr)); }
+    emergencies += s.emergencies.length;
+    for (const x of (s as { projects?: { kind: string }[] }).projects ?? []) projects[x.kind] = (projects[x.kind] ?? 0) + 1;
+  }
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const mx = mean(keeper.map((k) => k[0])), my = mean(keeper.map((k) => k[1]));
+  const cov = mean(keeper.map(([x, y]) => (x - mx) * (y - my)));
+  const corr = cov / Math.sqrt(mean(keeper.map(([x]) => (x - mx) ** 2)) * mean(keeper.map(([, y]) => (y - my) ** 2)));
+  const report = {
+    label: process.env.LABEL ?? '', seeds: SEEDS, seasons: HORIZON,
+    perMatch: { goals: round(t.goals / t.matches), shots: round(t.shots / t.matches), onTarget: round(t.onTarget / t.matches), saves: round(t.saves / t.matches) },
+    conversion: round(t.goals / t.onTarget, 4), draws: round(t.draws / t.matches), homeWins: round(t.homeWins / t.matches),
+    keeperSkillVsSaves: round(corr), listed, won, ...money, emergencies, shortages,
+    cashM: { min: round(Math.min(...cash), 1), median: round(median(cash), 1), max: round(Math.max(...cash), 1) },
+    youthMinutesPerClubSeason: Math.round(mean(youthMinutes)), academyGainPerSeason: round(mean(academyGain)), seniorMedian: round(median(seniorLevel), 1), projects,
+  };
+  mkdirSync('test-output', { recursive: true });
+  writeFileSync(`test-output/measure-${report.label || 'run'}.json`, JSON.stringify(report, null, 1));
+  console.log(JSON.stringify(report));
+});

@@ -2,9 +2,9 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, expect, test } from 'vitest';
-import { createCareer, dispatch, fullSeasonEnd, must, playMatch, playSeason, settle } from './helpers';
+import { createCareer, dispatch, firstRulesCareer, fullSeasonEnd, must, playMatch, playSeason, settle } from './helpers';
 import { parseSave, SaveError, serialize } from '../src/sim/save';
-import { loadCareer, writeCareer } from '../src/storage/db';
+import { rawCareer, writeCareer } from '../src/storage/db';
 import { completeQueued } from '../src/sim/market';
 import { MONEY } from '../src/sim/rules';
 import type { GameState } from '../src/sim/types';
@@ -23,7 +23,8 @@ test('terms that are negative, fractional or unsafe are refused, and the stored 
   const good = queuedDeal();
   await writeCareer(createCareer(1));
   await writeCareer(good);
-  const before = await loadCareer();
+  const before = await rawCareer();
+  expect(JSON.parse(before!).backup).toBeTruthy();
   const p = JSON.parse(serialize(good)).bids[0].personId as string;
   for (const value of BAD) {
     for (const damage of [
@@ -40,7 +41,7 @@ test('terms that are negative, fractional or unsafe are refused, and the stored 
     agreed(bad).fee = value;
     await expect(writeCareer(bad)).rejects.toBeInstanceOf(SaveError);
   }
-  expect(serialize((await loadCareer()).state!)).toBe(serialize(before.state!));
+  expect(await rawCareer()).toBe(before);
 });
 
 test('settlement itself never pays backwards, even if bad terms reach it', () => {
@@ -71,7 +72,8 @@ test('commands refuse offers that are not whole, positive amounts', () => {
 });
 
 test('prize money raises cash but neither the recurring surplus nor the allowance', () => {
-  const season = settle(playSeason(createCareer(1)));
+  // The exact surplus below is the figure the review measured, on the first match rules.
+  const season = settle(playSeason(firstRulesCareer(1)));
   // Ample liquidity, so the allowance ceiling is what decides the budget.
   season.clubs[season.userClub].cash += 100_000_000_00;
   const usual = MONEY.prizePerPlace;
