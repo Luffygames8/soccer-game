@@ -1,4 +1,4 @@
-import { MONEY, POUND, YEAR } from './rules';
+import { MONEY, POUND, WINDOWS, YEAR } from './rules';
 import type { GameState } from './types';
 import { members } from './squad';
 
@@ -55,6 +55,48 @@ export function spendable(s: GameState, clubId: string, extraWage = 0, except?: 
   const wages = payroll(s, clubId) + held.wages + extraWage;
   const free = Math.max(0, c.cash - 8 * (wages + MONEY.weeklyOverhead) - held.fees);
   return { cash: free, fee: Math.min(free, Math.max(0, c.board - held.fees)), wageRoom: MONEY.wageCap - wages };
+}
+
+/** The next day, counted from the start of this season, on which a waiting deal can be paid. */
+export const settlementDay = (day: number): number =>
+  WINDOWS.some(([open, close]) => day + 1 >= open && day + 1 <= close) ? day + 1 : WINDOWS.find(([open]) => open > day)?.[0] ?? YEAR;
+
+/** The smallest a home gate can be: the only gate money worth counting on. */
+export const certainGate = (s: GameState, clubId: string): number => Math.round(MONEY.baseGate * Math.min(0.6, s.clubs[clubId].capacity / 10000));
+
+/** Home matches already scheduled and still to play before this day of the season. */
+export const homeGamesBefore = (s: GameState, clubId: string, end: number): number =>
+  s.fixtures.filter((f) => f.season === s.season && f.home === clubId && !f.result && f.day < s.season * YEAR + end).length;
+
+/** Weekly income that does not depend on matches. */
+export const certainWeekly = (s: GameState, clubId: string): number =>
+  MONEY.weeklyDistribution + Math.round(MONEY.weeklySponsorBase * s.clubs[clubId].sponsor);
+
+/** How much cash certain income leaves unpaid, at this weekly cost, before this day of the season. */
+export function shortfallBefore(s: GameState, clubId: string, weekly: number, end: number): number {
+  // Weeks still to be paid: the one ending today, if today ends one, has already been settled.
+  const weeks = Math.max(0, Math.floor(end / 7) - Math.floor((dayOfSeason(s) + 1) / 7));
+  return Math.max(0, weeks * (weekly - certainWeekly(s, clubId)) - homeGamesBefore(s, clubId, end) * certainGate(s, clubId));
+}
+
+/**
+ * Why taking on this extra weekly wage, and paying this much now or later, would leave agreed deals
+ * unpayable. Nothing to protect means nothing to refuse, and a wage cut is always welcome. Surplus
+ * income is not counted in advance; a projected deficit is. `waiting` checks a deal that will itself
+ * sit until a window opens, so it applies even when nothing else is agreed.
+ */
+export function fundingError(s: GameState, clubId: string, extraWage: number, outlay = 0, except?: string, waiting = false): string | null {
+  const held = commitments(s, clubId, except);
+  if (!waiting && (!held.places || (extraWage <= 0 && outlay <= 0))) return null;
+  if (outlay <= fundedOutlay(s, clubId, extraWage, except)) return null;
+  return held.places ? 'That money is needed for the deals already agreed' : 'The wages due before the window would leave too little to pay the fee';
+}
+
+/** The largest fee or cost that certain income still covers when the next window opens. */
+export function fundedOutlay(s: GameState, clubId: string, extraWage: number, except?: string): number {
+  const held = commitments(s, clubId, except);
+  const weekly = payroll(s, clubId) + held.wages + extraWage + MONEY.weeklyOverhead;
+  return s.clubs[clubId].cash - held.fees - 8 * weekly - shortfallBefore(s, clubId, weekly, settlementDay(dayOfSeason(s)));
 }
 
 export function weeklySettlement(s: GameState, week: number): void {

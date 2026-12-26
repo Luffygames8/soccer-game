@@ -8,7 +8,7 @@ import { simulate } from './match';
 import { makeFixtures, table } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge } from './scout';
-import { commitments, dayOfSeason, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
+import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
 import { agreedDeal, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand } from './market';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
 import { decideAwards } from './awards';
@@ -273,9 +273,11 @@ export function rollover(s: GameState): void {
       const wage = roundWage(wageDemand(s, p));
       const counts = lineCounts(members(s, c, 'senior'));
       const needed = counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]];
-      const room = spendable(s, c, wage - p.contract!.wage).wageRoom >= 0;
+      const rise = wage - p.contract!.wage;
+      const room = spendable(s, c, rise).wageRoom >= 0;
       if (!user && (needed || (ovr(p) >= bar && room))) {
-        p.contract = { wage: room ? wage : p.contract!.wage, until: s.season + 1 + new Rng(s.seed, 'renew', p.id, s.season).int(0, 2) };
+        // A rise waits if an agreed deal needs the money; staying on current terms costs it nothing.
+        p.contract = { wage: room && !fundingError(s, c, rise) ? wage : p.contract!.wage, until: s.season + 1 + new Rng(s.seed, 'renew', p.id, s.season).int(0, 2) };
       } else {
         move(s, p, null, 'free', 0);
         if (c === s.userClub) s.inbox.push({ id: `in-exp-${p.id}-${s.season}`, day: s.day, title: `${fullName(p)} leaves`, body: 'Their contract expired.', rank: 2, link: `player:${p.id}` });

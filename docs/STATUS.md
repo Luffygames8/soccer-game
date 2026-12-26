@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 93 pass (was 37) |
+| Unit and scenario tests | `npm test` | 103 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -77,7 +77,7 @@ The 0.6 award adjustment is unchanged and stays provisional. Slightly more shots
 ## Club projects
 Optional, from the Club screen: one a season, each once ever. **Regional scouting desk** £500k: trips to, and reports on players from, one region take 6 days instead of 7. **Academy coaching** £750k: +5 coaching for academy players (cap 100, ceilings unchanged), from the next training interval. A confirm step shows cost, effect and what stays in the bank.
 
-Money that must stay in the bank: the larger of eight weeks' payroll and overhead and the season's projected shortfall (certain income only, smallest gates). While deals are agreed: their fees, plus the eight weeks, plus the shortfall (also measured to the day they are paid). The board allowance is not reduced; `project` spending is not recurring. Computer clubs use the same check after rollover and build half the time they can afford it. They send no scouts, so they never buy the desk.
+Money that must stay in the bank: the larger of eight weeks' payroll and overhead and the projected shortfall of the next 52 weeks, across the season end (certain income only: smallest gates, and only the fewest home games next season's rounds can hold). While deals are agreed: their fees, plus the eight weeks, plus the shortfall, also measured to the day they are paid. The board allowance is not reduced; `project` spending is not recurring. Computer clubs use the same check after rollover and build half the time they can afford it. They send no scouts, so they never buy the desk.
 
 Seeds 21–28, 25 seasons, against the rules 2 build above:
 
@@ -92,6 +92,9 @@ Seeds 21–28, 25 seasons, against the rules 2 build above:
 | Emergency signings / roster shortages | 0 / 0 | 5 / 1 |
 
 Emergency signings are back to the corrected baseline's level (5 and 1 at `ac13dc4`). Saving delays coaching but every computer club built it in the end, so it is not yet much of an identity choice. The desk and a manager's own purchases are not covered by these runs.
+
+## Funding rules (third review, of `531f912`)
+While a deal waits for a window, anything that adds wages or spends cash (promotion, renewal, signing, scouting, a second deal) is refused if certain income would no longer pay it. A surplus is never counted in advance; a deficit is. Cuts are always allowed, and so is anything needed for 18 seniors and line cover. A deal that will wait must itself survive the wait, which also lowers the largest offer shown. At season end, staff keep a good player on current terms when a rise would take promised money. The project reserve looks 52 weeks ahead, across the season end. The internal audit found seven further faults in the first fix, all closed. Tests: `funding`. Computer clubs deal only inside open windows, so the eight-seed figures are unchanged, with no agreed deal failing for money.
 
 ## Money (8 seeds × 25 seasons, £m per club)
 | | Seeds 1–3 before → after | Seeds 11–15 before → after |
@@ -133,4 +136,4 @@ The project agents in `.claude/agents` were still not registered in the session 
 ## Next action
 1. Independent review of `ae67b57` (rules 2) and the club projects commit on issue #1.
 2. Design follow-ups, routine decisions rest with the reviewer: make coaching a harder choice; whether the reserve should look past the season end (a purchase refused on day 0 can be allowed the day before).
-3. Known and older: renewals and promotions check the wage cap, not cash, so they can leave an agreed deal unfunded.
+3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.

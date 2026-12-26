@@ -4,7 +4,7 @@ import { NAMES, REGIONS } from './data';
 import type { Assignment, Dossier, GameState, Observation, Person } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
-import { spend, spendable } from './money';
+import { fundingError, spend, spendable } from './money';
 
 export function widths(k: number): { current: number; potential: number } {
   // The epsilon stops floating point noise pushing an exact half-width up a step.
@@ -113,7 +113,7 @@ export function assignmentError(s: GameState, scoutId: string, personId: string 
     if (s.assignments.some((a) => a.personId === personId)) return 'Another scout is already watching';
   } else if (!region || !(REGIONS as readonly string[]).includes(region)) return 'Unknown region';
   if (spendable(s, s.userClub).cash < MONEY.assignment) return 'Not enough uncommitted money';
-  return null;
+  return fundingError(s, s.userClub, 0, MONEY.assignment);
 }
 
 export function assign(s: GameState, scoutId: string, personId: string | null, region: string | null): void {

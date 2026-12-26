@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, type Family } from '../sim/rules';
-import { gbp, spendable } from '../sim/money';
+import { gbp } from '../sim/money';
 import { tripDays } from '../sim/projects';
 import { NAMES } from '../sim/data';
 import { assignmentError } from '../sim/scout';
-import { promoteError, queueTrialError, releaseError, renewError, roundWage, sellerFloor, signTrialError, wageDemand, windowOpen } from '../sim/market';
+import { offerLimit, promoteError, queueTrialError, releaseError, renewError, roundWage, sellerFloor, signTrialError, wageDemand, windowOpen } from '../sim/market';
 import { members } from '../sim/squad';
 import { nextFixture } from '../sim/season';
 import { inducted } from '../sim/legacy';
@@ -160,7 +160,7 @@ export function Player({ id }: { id: string }) {
               </>}
               {p.squad === 'senior' && <>
                 <label className="field">Offer (£m)<input type="number" min="0" step="0.1" value={fee} onChange={(e) => setFee(Number(e.target.value))} /></label>
-                <p className="meta">You can commit {gbp(spendable(s, s.userClub).fee)}. {windowOpen(s) ? 'The window is open.' : 'Agreed deals complete when the window opens.'}</p>
+                <p className="meta">You can commit {gbp(offerLimit(s, s.userClub, roundWage(wageDemand(s, p) * 1.1)))}. {windowOpen(s) ? 'The window is open.' : 'Agreed deals complete when the window opens.'}</p>
                 <button className="primary" disabled={!(fee > 0)} onClick={() => act({ type: 'bid', personId: id, fee: Math.round(fee * 1e8) })}>Offer £{fee.toFixed(1)}m</button>
                 {s.bids.filter((b) => b.personId === id && b.buyer === s.userClub).slice(-1).map((b) => <p key={b.id} className="meta">Last offer: {b.status}. {b.reason}</p>)}
               </>}

@@ -20,7 +20,7 @@ test('build comparison', () => {
   const keeper: [number, number][] = [];
   const money = { deficitClubSeasons: 0, debtClubSeasons: 0, clubSeasons: 0 };
   const cash: number[] = [], academyGain: number[] = [], youthMinutes: number[] = [], seniorLevel: number[] = [];
-  let emergencies = 0, shortages = 0;
+  let emergencies = 0, shortages = 0, failedDeals = 0;
   const projects: Record<string, number> = {};
   for (const seed of SEEDS) {
     let s = createCareer(seed);
@@ -35,6 +35,9 @@ test('build comparison', () => {
         for (const p of r.players) { t.saves += p.saves; if (age(s.people[p.personId], f.day) <= 19) youth += p.minutes; }
       }
       youthMinutes.push(youth / s.fixtureClubs.length);
+      // Agreed deals later cancelled because the money or wage room had gone.
+      const broke = /fund|wage room|wage cap/;
+      failedDeals += [...s.bids.filter((b) => b.status === 'withdrawn' && b.day >= season * 364), ...(s.signings ?? []).filter((x) => x.status === 'cancelled' && x.day >= season * 364)].filter((d) => broke.test(d.reason)).length;
       const all = performances(s);
       // Does a better keeper keep out more than the chances were worth?
       for (const x of all.filter((x) => x.group === 'keeper' && x.minutes >= 504)) {
@@ -64,7 +67,7 @@ test('build comparison', () => {
     label: process.env.LABEL ?? '', seeds: SEEDS, seasons: HORIZON,
     perMatch: { goals: round(t.goals / t.matches), shots: round(t.shots / t.matches), onTarget: round(t.onTarget / t.matches), saves: round(t.saves / t.matches) },
     conversion: round(t.goals / t.onTarget, 4), draws: round(t.draws / t.matches), homeWins: round(t.homeWins / t.matches),
-    keeperSkillVsSaves: round(corr), listed, won, ...money, emergencies, shortages,
+    keeperSkillVsSaves: round(corr), listed, won, ...money, emergencies, shortages, failedDeals,
     cashM: { min: round(Math.min(...cash), 1), median: round(median(cash), 1), max: round(Math.max(...cash), 1) },
     youthMinutesPerClubSeason: Math.round(mean(youthMinutes)), academyGainPerSeason: round(mean(academyGain)), seniorMedian: round(median(seniorLevel), 1), projects,
   };

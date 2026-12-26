@@ -120,15 +120,15 @@ test('gates that arrive after the window do not count towards paying a deal due 
   s.day = 118;
   s.fixtures.filter((f) => f.day < 118).forEach((f) => (f.result = { players: [] } as never));
   s.bids.push({ id: 'b1', status: 'agreed', buyer: me, seller: s.fixtureClubs.find((c) => c !== me)!, fee: 100_000_00, wage: 3_000_00 } as never);
-  // Weekly costs £6k above income: over the whole season the four later gates would hide that.
+  // Weekly costs £3k above income: over a whole year the four later gates would hide that.
   const income = MONEY.weeklyDistribution + Math.round(MONEY.weeklySponsorBase * s.clubs[me].sponsor);
   const [first] = members(s, me, 'senior');
-  first.contract!.wage += income + 6_000_00 - (payroll(s, me) + 3_000_00 + MONEY.weeklyOverhead);
+  first.contract!.wage += income + 3_000_00 - (payroll(s, me) + 3_000_00 + MONEY.weeklyOverhead);
   const held = commitments(s, me);
   const weekly = payroll(s, me) + held.wages + MONEY.weeklyOverhead;
-  const weeks = Math.floor(168 / 7) - Math.floor(118 / 7);
-  expect(weekly - income).toBe(6_000_00);
-  expect(projectReserve(s, me)).toBe(held.fees + 8 * weekly + weeks * 6_000_00);
+  const weeks = Math.floor(168 / 7) - Math.floor(119 / 7);
+  expect(weekly - income).toBe(3_000_00);
+  expect(projectReserve(s, me)).toBe(held.fees + 8 * weekly + weeks * 3_000_00);
 });
 
 test("a player assignment uses the player's own region, whatever the command says", () => {

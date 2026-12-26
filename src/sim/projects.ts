@@ -1,39 +1,43 @@
 /** Optional club projects: the other thing to do with money, or the reason to keep it. */
-import { MONEY, PROJECTS, WINDOWS, YEAR, ASSIGNMENT_DAYS, type ProjectKind } from './rules';
+import { MONEY, PROJECTS, ROUND_DAYS, YEAR, ASSIGNMENT_DAYS, type ProjectKind } from './rules';
 import { REGIONS } from './data';
 import type { GameState } from './types';
-import { commitments, dayOfSeason, payroll, post } from './money';
+import { makeFixtures } from './table';
+import { certainGate, certainWeekly, commitments, dayOfSeason, homeGamesBefore, payroll, post, settlementDay, shortfallBefore } from './money';
 
 export const project = (s: GameState, clubId: string, kind: ProjectKind) =>
   s.projects?.find((x) => x.clubId === clubId && x.kind === kind);
 
-/** The next day, counted from the start of this season, on which an agreed deal can be paid. */
-const settlementDay = (day: number): number => WINDOWS.find(([open]) => open > day)?.[0] ?? YEAR;
+/** The fewest home games any club has in the first `rounds` rounds of a schedule: its shape does not vary. */
+function fewestHomeGames(s: GameState, rounds: number): number {
+  const opening = makeFixtures(s.seed, s.season + 1, s.fixtureClubs).filter((f) => f.round < rounds);
+  return Math.min(...s.fixtureClubs.map((c) => opening.filter((f) => f.home === c).length));
+}
 
 /**
- * Money that must stay in the bank. Eight weeks of payroll and overhead, or the rest of the
- * season's projected shortfall if that is larger. The projection counts only income that is certain:
- * weekly distribution, sponsorship and the smallest possible gates. While deals are agreed but unpaid,
- * their fees, the eight weeks and the shortfall are all kept. The shortfall is then also measured to
- * the day the deals are paid, because gates that arrive later cannot help pay them.
+ * Home gates certain to arrive in the next 52 weeks: those still scheduled this season, plus the
+ * fewest home games next season's fixtures can contain in the part of it that falls inside the year.
+ */
+function gatesInAYear(s: GameState, clubId: string): number {
+  const next = ROUND_DAYS.filter((d) => d < dayOfSeason(s)).length;
+  return (homeGamesBefore(s, clubId, YEAR) + fewestHomeGames(s, next)) * certainGate(s, clubId);
+}
+
+/**
+ * Money that must stay in the bank: eight weeks of payroll and overhead, or the projected shortfall
+ * of the next 52 weeks if that is larger. It looks across the season boundary, so the answer does not
+ * change merely because the calendar turns. Only certain income counts. While deals are agreed but
+ * unpaid, their fees and the eight weeks are kept as well as the shortfall, which is also measured to
+ * the day the deals are paid.
  */
 export function projectReserve(s: GameState, clubId: string): number {
-  const c = s.clubs[clubId];
   const held = commitments(s, clubId);
   const weekly = payroll(s, clubId) + held.wages + MONEY.weeklyOverhead;
-  const income = MONEY.weeklyDistribution + Math.round(MONEY.weeklySponsorBase * c.sponsor);
-  const gate = Math.round(MONEY.baseGate * Math.min(0.6, c.capacity / 10000));
-  const today = dayOfSeason(s);
-  const shortfallBefore = (end: number): number => {
-    const weeks = Math.floor(end / 7) - Math.floor(today / 7);
-    const homeGames = s.fixtures.filter((f) => f.season === s.season && f.home === clubId && !f.result && f.day < s.season * YEAR + end).length;
-    return Math.max(0, weeks * (weekly - income) - homeGames * gate);
-  };
-  const season = shortfallBefore(YEAR);
+  const year = Math.max(0, 52 * (weekly - certainWeekly(s, clubId)) - gatesInAYear(s, clubId));
   const buffer = 8 * weekly;
   return held.places
-    ? held.fees + buffer + Math.max(season, shortfallBefore(settlementDay(today)))
-    : Math.max(buffer, season);
+    ? held.fees + buffer + Math.max(year, shortfallBefore(s, clubId, weekly, settlementDay(dayOfSeason(s))))
+    : Math.max(buffer, year);
 }
 
 export interface Quote { price: number; reserve: number; remaining: number; error: string | null }

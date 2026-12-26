@@ -1,9 +1,9 @@
-import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, WINDOWS, type Role } from './rules';
+import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, WINDOWS, type Role } from './rules';
 import type { Bid, GameState, Person, Signing } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
 import { members } from './squad';
-import { commitments, dealOrder, gbp, isPrice, post, spend, spendable, dayOfSeason } from './money';
+import { commitments, dealOrder, fundedOutlay, fundingError, gbp, isPrice, post, spend, spendable, dayOfSeason } from './money';
 import { wageFor, lineCounts } from './generate';
 import { marketFactor, pleaKey, transferPlea } from './media';
 import { addMilestone } from './milestones';
@@ -107,14 +107,14 @@ function trialChecks(s: GameState, clubId: string, p: Person, to: 'senior' | 'ac
     if (years > 18) return 'Too old for the academy';
     if (members(s, clubId, 'academy').length >= ACADEMY_PLACES) return 'Academy is full: promote or release a prospect first';
     if (spendable(s, clubId, 0, except).fee < fee) return `Not enough transfer money for the ${gbp(fee)} development cost`;
-    return null;
+    return fundingError(s, clubId, 0, fee, except);
   }
   if (years < 17) return 'Too young for a senior contract';
   if (seniorPlaces(s, clubId, except) >= SENIOR_MAX) return 'Senior squad is full';
   const m = spendable(s, clubId, roundWage(wageDemand(s, p)), except);
   if (m.wageRoom < 0) return 'No room under the weekly wage cap';
   if (m.fee < fee) return `Not enough transfer money for the ${gbp(fee)} development cost`;
-  return null;
+  return fundingError(s, clubId, roundWage(wageDemand(s, p)), fee, except);
 }
 
 export function signTrialError(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy'): string | null {
@@ -140,7 +140,8 @@ export function signTrial(s: GameState, clubId: string, personId: string, to: 's
 
 /** Why a senior trial signing cannot be agreed now for the next window, or null. */
 export function queueTrialError(s: GameState, clubId: string, p: Person): string | null {
-  return windowOpen(s) ? 'The window is open: sign them now' : trialChecks(s, clubId, p, 'senior');
+  if (windowOpen(s)) return 'The window is open: sign them now';
+  return trialChecks(s, clubId, p, 'senior') ?? fundingError(s, clubId, roundWage(wageDemand(s, p)), p.cost ?? 0, undefined, true);
 }
 
 export function queueTrial(s: GameState, clubId: string, personId: string): void {
@@ -178,11 +179,19 @@ function completeSigning(s: GameState, x: Signing): void {
   if (x.clubId === s.userClub) s.inbox.push({ id: `in-${x.id}`, day: s.day, rank: 2, link: `player:${p.id}`, title: `${fullName(p)} has signed`, body: 'The window is open and the agreed deal is done.' });
 }
 
+/** Without this player the club could not field a legal squad, so money does not stand in the way. */
+function needsCover(s: GameState, clubId: string, p: Person): boolean {
+  const squad = members(s, clubId, 'senior').filter((x) => x.id !== p.id);
+  const line = ROLE_LINE[p.role];
+  return squad.length < SENIOR_MIN || lineCounts(squad)[line] < COVERAGE[line];
+}
+
 export function promoteError(s: GameState, p: Person): string | null {
   if (!p?.clubId || p.squad !== 'academy') return 'Not an academy player';
   if (seniorPlaces(s, p.clubId) >= SENIOR_MAX) return 'Senior squad is full';
-  if (spendable(s, p.clubId, roundWage(wageDemand(s, p))).wageRoom < 0) return 'No room under the weekly wage cap';
-  return null;
+  const wage = roundWage(wageDemand(s, p));
+  if (spendable(s, p.clubId, wage).wageRoom < 0) return 'No room under the weekly wage cap';
+  return needsCover(s, p.clubId, p) ? null : fundingError(s, p.clubId, wage);
 }
 export function promote(s: GameState, personId: string): void {
   const p = s.people[personId];
@@ -194,8 +203,9 @@ export function promote(s: GameState, personId: string): void {
 export function renewError(s: GameState, p: Person): string | null {
   if (!p?.clubId || p.squad !== 'senior' || !p.contract) return 'No senior contract to renew';
   if (p.contract.until > s.season) return 'Their contract is not expiring this season';
-  if (spendable(s, p.clubId, roundWage(wageDemand(s, p)) - p.contract.wage).wageRoom < 0) return 'No room under the weekly wage cap';
-  return null;
+  const rise = roundWage(wageDemand(s, p)) - p.contract.wage;
+  if (spendable(s, p.clubId, rise).wageRoom < 0) return 'No room under the weekly wage cap';
+  return needsCover(s, p.clubId, p) ? null : fundingError(s, p.clubId, rise);
 }
 export function renew(s: GameState, personId: string): void {
   const p = s.people[personId];
@@ -251,7 +261,8 @@ function completeSale(s: GameState, b: Bid): void {
 
 /** Agreeing reserves the fee, wage and place. Deals wait for an open window and are revalidated there. */
 export function agree(s: GameState, b: Bid): string | null {
-  const why = dealError(s, b);
+  // A new agreement must not use up what an earlier one is waiting for.
+  const why = dealError(s, b) ?? fundingError(s, b.buyer, b.wage, b.fee, undefined, !windowOpen(s));
   if (why) return why;
   b.status = 'agreed';
   b.seq = ++s.serial;
@@ -281,6 +292,12 @@ function newBid(s: GameState, buyer: string, p: Person, fee: number, wage: numbe
   return b;
 }
 
+/** The largest fee a club can offer for someone on this wage. A deal that must wait has to survive the wait. */
+export function offerLimit(s: GameState, clubId: string, wage: number): number {
+  const now = spendable(s, clubId, wage).fee;
+  return windowOpen(s) ? now : Math.max(0, Math.min(now, fundedOutlay(s, clubId, wage)));
+}
+
 /** The user bids for another club's senior player. */
 export function userBid(s: GameState, personId: string, fee: number): string | null {
   const p = s.people[personId];
@@ -288,7 +305,8 @@ export function userBid(s: GameState, personId: string, fee: number): string | n
   if (!isPrice(fee)) return 'An offer must be a whole, positive amount';
   const wage = roundWage(wageDemand(s, p) * 1.1);
   const m = spendable(s, s.userClub, wage);
-  if (fee > m.fee) return `You can commit at most ${gbp(m.fee)}`;
+  const limit = offerLimit(s, s.userClub, wage);
+  if (fee > limit) return `You can commit at most ${gbp(limit)}`;
   if (m.wageRoom < 0) return `Their wage of ${gbp(wage)} a week would break the wage cap`;
   if (seniorPlaces(s, s.userClub) >= SENIOR_MAX) return 'Your senior squad is full';
   if (agreedDeal(s, p.id)) return 'They have already agreed a move';
