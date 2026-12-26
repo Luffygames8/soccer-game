@@ -11,7 +11,7 @@ export type Route =
 
 export interface Ctx {
   s: GameState;
-  act: (c: Command) => boolean;
+  act: (c: Command) => GameState | null;
   go: (r: Route) => void;
   back: () => void;
   tab: (key: string, initial: string) => [string, (v: string) => void];

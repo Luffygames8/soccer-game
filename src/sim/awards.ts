@@ -17,9 +17,9 @@ type Key = keyof Totals;
 type Metric = { weight: number; reverse?: boolean; num: (t: Totals) => number; den: (t: Totals) => number; prior: number };
 const per90 = (weight: number, key: Key, reverse = false): Metric => ({ weight, reverse, num: (t) => t[key] * 90, den: (t) => t.minutes, prior: 450 });
 const METRICS: Record<Group, Metric[]> = {
+  // One shot-stopping measure: goals prevented per on-target shot, so volume faced is not rewarded twice.
   keeper: [
-    { weight: 45, num: (t) => t.saves, den: (t) => t.faced, prior: 10 },
-    { weight: 35, num: (t) => (t.xgFaced - t.conceded) * 90, den: (t) => t.minutes, prior: 450 },
+    { weight: 80, num: (t) => t.xgFaced - t.conceded, den: (t) => t.faced, prior: 40 },
     { weight: 20, num: (t) => t.cleanSheets, den: (t) => t.apps, prior: 5 },
   ],
   defender: [
@@ -52,6 +52,14 @@ export function percentile(value: number, group: number[], reverse = false): num
   return (100 * (below + 0.5 * equal)) / group.length;
 }
 
+/** Share of a standard normal below z (Abramowitz and Stegun 26.2.17). */
+export function normalCdf(z: number): number {
+  const k = 1 / (1 + 0.2316419 * Math.abs(z));
+  const tail = 0.3989422804014327 * Math.exp((-z * z) / 2)
+    * k * (0.31938153 + k * (-0.356563782 + k * (1.781477937 + k * (-1.821255978 + k * 1.330274429))));
+  return z >= 0 ? 1 - tail : tail;
+}
+
 function scorer(group: Group, reference: Totals[]): (t: Totals) => number {
   const metrics = METRICS[group].map((m) => {
     const num = reference.reduce((s, t) => s + m.num(t), 0), den = reference.reduce((s, t) => s + m.den(t), 0);
@@ -59,7 +67,16 @@ function scorer(group: Group, reference: Totals[]): (t: Totals) => number {
     const shrunk = (t: Totals) => (m.num(t) + centre * m.prior) / (m.den(t) + m.prior);
     return { m, shrunk, values: reference.map(shrunk) };
   });
-  return (t) => metrics.reduce((s, { m, shrunk, values }) => s + m.weight * (reference.length ? percentile(shrunk(t), values, m.reverse) : 50), 0) / 100;
+  if (!reference.length) return () => 50;
+  const composite = (t: Totals) => metrics.reduce((s, { m, shrunk, values }) => s + m.weight * percentile(shrunk(t), values, m.reverse), 0) / 100;
+  // Roles blend different numbers of measures, so their composites spread very differently: a
+  // two-measure keeper reaches extremes that a four-measure midfielder almost never does.
+  // Scoring each composite by its distance from the role average, in role standard deviations,
+  // puts all four on one scale while a truly exceptional season still stands out.
+  const all = reference.map(composite);
+  const centre = mean(all);
+  const spread = Math.sqrt(mean(all.map((v) => (v - centre) ** 2)));
+  return (t) => (spread > 1e-9 ? 100 * normalCdf((composite(t) - centre) / spread) : 50);
 }
 
 export const merit = (p: number, d: number, c: number, t: number): number => 0.6 * p + 0.15 * d + 0.15 * c + 0.1 * t;

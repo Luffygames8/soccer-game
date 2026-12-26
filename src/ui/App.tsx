@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createCareer, dispatch, type Command } from '../sim/commands';
 import type { GameState } from '../sim/types';
+import { NewerSaveError } from '../sim/save';
 import { loadCareer, writeCareer } from '../storage/db';
 import { Icon } from './art';
 import { GameContext, type Route } from './common';
@@ -29,19 +30,24 @@ export function App() {
   const main = useRef<HTMLElement>(null);
   const restore = useRef(0);
 
-  const commit = useCallback((next: GameState) => {
+  /** Show a career without writing it: opening or reloading must not rotate the backup. */
+  const adopt = useCallback((next: GameState) => {
     live.current = next;
     setState(next);
-    // A test fixture never overwrites a real career.
-    if (!next.fixtureMode) writeCareer(next).catch(() => setNotice('Could not save on this device. Export your career from Club settings.'));
   }, []);
+  const commit = useCallback((next: GameState) => {
+    adopt(next);
+    // A test fixture never overwrites a real career.
+    if (!next.fixtureMode) writeCareer(next).catch((e) => setNotice(e instanceof NewerSaveError ? e.message : 'Could not save on this device. Export your career from Club settings.'));
+  }, [adopt]);
 
   useEffect(() => {
     loadCareer().then(({ state: saved, warning }) => {
       if (warning) setNotice(warning);
-      commit(saved ?? createCareer(freshSeed()));
+      if (saved) adopt(saved);
+      else commit(createCareer(freshSeed()));
     }).catch((e: Error) => setBlocked(e.message));
-  }, [commit]);
+  }, [adopt, commit]);
 
   const route = stack[stack.length - 1];
   useLayoutEffect(() => { if (main.current) main.current.scrollTop = restore.current; restore.current = 0; }, [stack]);
@@ -59,17 +65,17 @@ export function App() {
     restore.current = scrolls.current[stack.length - 2] ?? 0;
     setStack(stack.slice(0, -1));
   };
-  const act = (command: Command): boolean => {
+  const act = (command: Command): GameState | null => {
     if (slow.has(command.type)) {
-      if (Date.now() - lastSlow.current < 500) return false; // double tap
+      if (Date.now() - lastSlow.current < 500) return null; // double tap
       lastSlow.current = Date.now();
     }
     const out = dispatch(live.current!, command, state.rev);
-    if (out.error) { setNotice(out.error); return false; }
-    if (out.state === live.current) return false;
+    if (out.error) { setNotice(out.error); return null; }
+    if (out.state === live.current) return null;
     setNotice('');
     commit(out.state);
-    return true;
+    return out.state;
   };
   const tab = (key: string, initial: string): [string, (v: string) => void] =>
     [tabs.current[key] ?? initial, (v) => { tabs.current[key] = v; redraw((n) => n + 1); }];

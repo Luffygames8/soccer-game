@@ -1,4 +1,5 @@
-import { FORMATIONS } from '../sim/rules';
+import { FORMATIONS, LAST_DAY, YEAR } from '../sim/rules';
+import { blocking, expiringContracts } from '../sim/decisions';
 import { table } from '../sim/table';
 import { nextFixture } from '../sim/season';
 import { lineupProblems } from '../sim/squad';
@@ -38,6 +39,12 @@ export function Home() {
   const problems = s.delegation.lineup ? [] : lineupProblems(s, s.userClub, s.lineup);
   const offers = s.bids.filter((b) => b.status === 'open' && b.seller === s.userClub);
   const decisions = s.stories.filter((x) => x.decision && !x.decision.chosen);
+  const pausing = nextFixture(s) ? blocking(s, nextFixture(s)!.day) : blocking(s, s.season * YEAR + LAST_DAY);
+  const expiring = expiringContracts(s);
+  const queued = [
+    ...s.bids.filter((b) => b.status === 'agreed' && b.buyer === s.userClub),
+    ...(s.signings ?? []).filter((x) => x.status === 'queued' && x.clubId === s.userClub),
+  ];
   const inbox = [...s.inbox].sort((a, b) => a.rank - b.rank || b.day - a.day).slice(0, 3);
   const last = [...s.fixtures].reverse().find((f) => f.result && (f.home === s.userClub || f.away === s.userClub) && f.season === s.season);
   const summary = s.history.at(-1);
@@ -63,7 +70,7 @@ export function Home() {
 
       {offers.map((b) => (
         <div key={b.id} className="card urgent">
-          <p><b>{s.clubs[b.buyer].short} offer {gbp(b.fee)}</b> for {s.people[b.personId].first} {s.people[b.personId].last}. Declined automatically after {dateLabel(b.deadline)} ({Math.max(0, b.deadline - s.day)} days).</p>
+          <p><b>{s.clubs[b.buyer].short} offer {gbp(b.fee)}</b> for {s.people[b.personId].first} {s.people[b.personId].last}. Answer by {dateLabel(b.deadline)}: {Math.max(0, b.deadline - s.day)} days left, then it lapses.</p>
           <p className="meta">{b.reason}</p>
           <div className="btn-row">
             <button className="secondary" onClick={() => act({ type: 'answerBid', bidId: b.id, answer: 'accept' })}>Accept</button>
@@ -75,23 +82,40 @@ export function Home() {
       {decisions.map((d) => (
         <div key={d.id} className="card urgent">
           <p><b>{d.headline}</b></p>
+          <p className="meta">Answer by {dateLabel(d.decision!.deadline)}: {Math.max(0, d.decision!.deadline - s.day)} days left, then staff handle it.</p>
           <div className="btn-row">{d.decision!.options.map((o) => <button key={o.id} className="secondary" onClick={() => act({ type: 'decide', storyId: d.id, choice: o.id })}>{o.label}</button>)}</div>
         </div>
       ))}
+
+      {queued.length > 0 && <p className="meta pad">Agreed, joining when the window opens: {queued.map((x) => `${s.people[x.personId].last} (${gbp(x.fee)})`).join(', ')}. Their fees and wages are set aside.</p>}
+
+      {pausing.length > 0 && (
+        <div className="card urgent" role="status">
+          <p><b>Paused: {pausing.length === 1 ? 'a decision' : `${pausing.length} decisions`} would lapse before {next ? 'the next match' : 'the season ends'}.</b> Answer above{pausing.some((d) => d.kind === 'offer') ? ', or turn the offers down' : ''}.</p>
+          {pausing.some((d) => d.kind === 'offer') && <button className="secondary wide" onClick={() => act({ type: 'declineOffers' })}>Decline all offers</button>}
+        </div>
+      )}
 
       {next && opponent ? (
         <div className="fixture">
           <div className="versus"><Crest club={club} size={44} /><div><h2>{club.short} v {opponent.short}</h2><p className="meta">League · Round {next.round + 1} of 14 · {home ? 'Home' : 'Away'} · {dateLabel(next.day)}</p></div><Crest club={opponent} size={44} /></div>
           {problems.length
             ? <><p className="warn" role="alert">{problems[0]}</p><button className="primary" onClick={() => go({ name: 'squad' })}>Fix lineup</button></>
-            : <button className="primary" onClick={() => { if (act({ type: 'play' })) go({ name: 'match', id: next.id }); }}>Play match</button>}
+            : <button className="primary" disabled={pausing.length > 0} onClick={() => {
+              // A new offer on the way leaves the match unplayed: stay here and show it.
+              if (act({ type: 'play' })?.fixtures.find((f) => f.id === next.id)?.result) go({ name: 'match', id: next.id });
+              else document.querySelector('.screen')?.scrollTo({ top: 0 });
+            }}>Play match</button>}
           {pending.length > 0 && <button className="secondary wide" onClick={() => act({ type: 'advance' })}>Wait for scout report first</button>}
           <p className="meta center">{s.clubs[s.userClub].formation} ({FORMATIONS[club.formation].length} selected) · {club.approach} · {opponent.short} form {rows.find((r) => r.clubId === opponent.id)!.form.slice(-5).join(' ') || 'none yet'}</p>
         </div>
       ) : (
         <div className="fixture">
           <h2 className="center">Season {s.season + 1} is complete</h2>
-          <button className="primary" onClick={() => act({ type: 'endSeason' })}>Finish season</button>
+          {expiring.length > 0 && <p className="warn">Contracts ending: {expiring.map((p) => p.last).join(', ')}. Renew them from the squad, or let them leave.</p>}
+          <button className="primary" disabled={pausing.length > 0} onClick={() => act({ type: 'endSeason', letContractsLapse: expiring.length > 0 })}>
+            {expiring.length ? `Let ${expiring.length} leave and finish season` : 'Finish season'}
+          </button>
         </div>
       )}
 

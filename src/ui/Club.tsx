@@ -1,4 +1,4 @@
-import { gbp, payroll, spendable } from '../sim/money';
+import { commitments, gbp, payroll, spendable } from '../sim/money';
 import { MONEY } from '../sim/rules';
 import { avg } from '../sim/media';
 import { benefit, boostsFor, clubsOf, inducted, legacyScore, tier } from '../sim/legacy';
@@ -78,6 +78,7 @@ export function Club() {
       {view === 'Finances' && <>
         <Stats items={[[gbp(c.cash), 'Cash'], [gbp(money.fee), 'Transfer money'], [gbp(c.board), 'Board allowance']]} />
         <Stats items={[[gbp(payroll(s, s.userClub)), 'Weekly wages'], [gbp(MONEY.wageCap), 'Wage cap'], [`${Math.round(avg(c.reach))}`, 'Club reach']]} />
+        {commitments(s, s.userClub).places > 0 && <p className="meta pad">Set aside for agreed deals: {gbp(commitments(s, s.userClub).fees)} in fees and {gbp(commitments(s, s.userClub).wages)} a week. Paid only when each deal completes.</p>}
         <Section title="This season">
           <table className="data"><tbody>{Object.entries(byKind).map(([k, v]) => <tr key={k}><td className="left">{k}</td><td>{gbp(v)}</td></tr>)}</tbody></table>
           {!Object.keys(byKind).length && <p className="empty">No money has moved yet this season.</p>}

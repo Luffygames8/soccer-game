@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, type Family } from '../sim/rules';
 import { gbp, spendable } from '../sim/money';
 import { assignmentError } from '../sim/scout';
-import { promoteError, releaseError, renewError, roundWage, sellerFloor, signTrialError, wageDemand, windowOpen } from '../sim/market';
+import { promoteError, queueTrialError, releaseError, renewError, roundWage, sellerFloor, signTrialError, wageDemand, windowOpen } from '../sim/market';
 import { members } from '../sim/squad';
 import { nextFixture } from '../sim/season';
 import { inducted } from '../sim/legacy';
@@ -104,7 +104,11 @@ export function Player({ id }: { id: string }) {
 
   const to = years <= 18 && members(s, s.userClub, 'academy').length < 12 ? 'academy' : 'senior';
   const trial = p.squad === 'pool' || p.squad === 'free';
-  const trialError = trial ? signTrialError(s, s.userClub, p, to) : null;
+  // Outside a window a senior trial can be agreed now; the money and wage are held until it settles.
+  const queue = !windowOpen(s);
+  const seniorError = !trial ? null : queue ? queueTrialError(s, s.userClub, p) : signTrialError(s, s.userClub, p, 'senior');
+  const trialError = trial ? (to === 'academy' ? signTrialError(s, s.userClub, p, to) : seniorError) : null;
+  const agreed = s.signings?.find((x) => x.personId === id && x.status === 'queued');
 
   return (
     <>
@@ -145,10 +149,12 @@ export function Player({ id }: { id: string }) {
               <button className="secondary" onClick={() => act({ type: 'shortlist', personId: id })}>{d?.shortlisted ? 'Remove from shortlist' : 'Shortlist'}</button>
               <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · 7 days · £2k</button>
               {scoutError && <p className="meta">{scoutError}</p>}
-              {trial && <>
-                <button className="primary" disabled={!!trialError} onClick={() => act({ type: 'signTrial', personId: id, to })}>Sign to {to === 'academy' ? 'academy' : 'senior squad'} · {gbp(p.cost ?? 0)}</button>
+              {trial && agreed && <p className="meta">Agreed with {s.clubs[agreed.clubId].short}: joins when the window opens. {gbp(agreed.fee)} and {gbp(agreed.wage)}/wk are set aside.</p>}
+              {trial && !agreed && <>
+                <button className="primary" disabled={!!trialError} onClick={() => act({ type: 'signTrial', personId: id, to })}>{to === 'academy' ? 'Sign to academy' : queue ? 'Agree now, joins next window' : 'Sign to senior squad'} · {gbp(p.cost ?? 0)}</button>
                 {trialError && <p className="warn">{trialError}</p>}
-                {to === 'academy' && <button className="secondary" disabled={!!signTrialError(s, s.userClub, p, 'senior')} onClick={() => act({ type: 'signTrial', personId: id, to: 'senior' })}>Sign straight to senior squad · {gbp(roundWage(wageDemand(s, p)))}/wk</button>}
+                {to === 'senior' && queue && !trialError && <p className="meta">Senior registration is closed. Agreeing now sets aside {gbp(p.cost ?? 0)}, {gbp(roundWage(wageDemand(s, p)))}/wk and a squad place.</p>}
+                {to === 'academy' && <button className="secondary" disabled={!!seniorError} onClick={() => act({ type: 'signTrial', personId: id, to: 'senior' })}>{queue ? 'Agree senior contract for next window' : 'Sign straight to senior squad'} · {gbp(roundWage(wageDemand(s, p)))}/wk</button>}
               </>}
               {p.squad === 'senior' && <>
                 <label className="field">Offer (£m)<input type="number" min="0" step="0.1" value={fee} onChange={(e) => setFee(Number(e.target.value))} /></label>

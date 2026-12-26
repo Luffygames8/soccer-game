@@ -1,32 +1,240 @@
 import type { GameState } from './types';
 import { SCHEMA } from './generate';
+import { APPROACH, FORMATIONS, ROLES, ROUND_DAYS, YEAR } from './rules';
 
 export class SaveError extends Error {}
+/** Written by a newer version of the game: it must be left exactly as it is. */
+export class NewerSaveError extends SaveError {}
 
 export const serialize = (s: GameState): string => JSON.stringify(s);
 
 const fail = (why: string): never => { throw new SaveError(why); };
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+type Obj = Record<string, unknown>;
+const isObject = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
+const need = (ok: unknown, what: string): void => { if (!ok) fail(`Save is damaged: ${what}`); };
+
+// JSON turns NaN and Infinity into null, so "is a number" also catches those.
+const num = Number.isFinite as (v: unknown) => v is number;
+const str = (v: unknown): v is string => typeof v === 'string';
+const obj = (v: unknown, what: string): Obj => { need(isObject(v), what); return v as Obj; };
+const list = (v: unknown, what: string): unknown[] => { need(Array.isArray(v), what); return v as unknown[]; };
+const rows = (v: unknown, what: string): Obj[] => list(v, what).map((x) => obj(x, what));
+const fields = (v: Obj, what: string, numbers: string[], strings: string[] = []): void => {
+  for (const k of numbers) need(num(v[k]), `${what} ${k}`);
+  for (const k of strings) need(str(v[k]), `${what} ${k}`);
+};
+const numberMap = (v: unknown, what: string): void => need(Object.values(obj(v, what)).every((x) => num(x)), what);
+const has = (o: Obj, k: unknown): boolean => str(k) && Object.hasOwn(o, k);
 
 /** Parse and check a save. Throws SaveError and never touches anything already stored. */
 export function parseSave(text: string): GameState {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { fail('That file is not a career save'); }
   if (!isObject(raw) || typeof raw.schema !== 'number') fail('That file is not a career save');
-  const s = raw as unknown as GameState;
-  if (s.schema > SCHEMA) fail('This save was made by a newer version of the game. Update before opening it.');
-  if (s.schema < 1) fail('This save is too old to migrate');
-  for (const k of ['clubs', 'people', 'dossiers', 'done', 'lots', 'delegation'] as const) if (!isObject(s[k])) fail(`Save is damaged: ${k}`);
-  for (const k of ['fixtures', 'txns', 'bids', 'transfers', 'promises', 'stories', 'awards', 'milestones', 'inductions', 'nominations', 'history', 'inbox', 'assignments', 'lineup', 'fixtureClubs', 'scouts', 'emergencies'] as const) {
-    if (!Array.isArray(s[k])) fail(`Save is damaged: ${k}`);
+  const version = (raw as Obj).schema as number;
+  if (version > SCHEMA) throw new NewerSaveError('This save was made by a newer version of the game. Update before opening it.');
+  if (version < 1) fail('This save is too old to migrate');
+  try {
+    check(raw as Obj);
+  } catch (e) {
+    // Anything the checks did not anticipate is still a damaged save, never a crash.
+    if (e instanceof SaveError) throw e;
+    fail('Save is damaged');
   }
-  for (const k of ['seed', 'rev', 'season', 'day', 'serial'] as const) if (!Number.isFinite(s[k])) fail(`Save is damaged: ${k}`);
-  if (!s.clubs[s.userClub]) fail('Save is damaged: your club is missing');
-  for (const c of s.fixtureClubs) if (!s.clubs[c] || !Number.isFinite(s.clubs[c].cash)) fail('Save is damaged: clubs');
-  for (const [id, p] of Object.entries(s.people)) {
-    if (!isObject(p) || p.id !== id || !Array.isArray(p.skills) || p.skills.length !== 30 || !p.skills.every(Number.isFinite)) fail(`Save is damaged: player ${id}`);
-    if (p.clubId !== null && !s.clubs[p.clubId]) fail(`Save is damaged: registration of ${id}`);
+  return raw as unknown as GameState;
+}
+
+function check(s: Obj): void {
+  fields(s, 'career', ['rules', 'seed', 'rev', 'season', 'day', 'serial'], ['userClub']);
+  const season = s.season as number, day = s.day as number;
+  need(season >= 0 && day >= season * YEAR && day < (season + 1) * YEAR, 'calendar');
+  const clubs = obj(s.clubs, 'clubs'), people = obj(s.people, 'people');
+  const club = (v: unknown, what: string) => need(has(clubs, v), `${what} club`);
+  const person = (v: unknown, what: string) => need(has(people, v), `${what} player`);
+  const clubOrNull = (v: unknown, what: string) => { if (v !== null) club(v, what); };
+  const personOrNull = (v: unknown, what: string) => { if (v !== null) person(v, what); };
+
+  const clubIds = list(s.fixtureClubs, 'fixtureClubs');
+  need(clubIds.length >= 2 && new Set(clubIds).size === clubIds.length, 'league');
+  for (const c of clubIds) club(c, 'league');
+  need(has(clubs, s.userClub) && clubIds.includes(s.userClub), 'your club is missing');
+
+  for (const [id, value] of Object.entries(clubs)) {
+    const c = obj(value, `club ${id}`);
+    need(c.id === id, `club ${id}`);
+    fields(c, `club ${id}`, ['riskWeight', 'minStanding', 'coaching', 'strength', 'capacity', 'cash', 'board', 'sponsor'], ['name', 'short']);
+    for (const k of ['reach', 'establishedReach', 'reachGain']) { numberMap(c[k], `club ${id} ${k}`); fields(c[k] as Obj, `club ${id}`, ['home', 'neutral', 'foreign']); }
+    need(has(FORMATIONS, c.formation) && has(APPROACH, c.approach), `club ${id} tactics`);
+    list(c.colors, `club ${id} colours`);
+    personOrNull(c.captainId, `club ${id} captain`);
   }
-  for (const f of s.fixtures) if (!s.clubs[f.home] || !s.clubs[f.away]) fail('Save is damaged: fixtures');
-  return s;
+
+  const squads = ['senior', 'academy', 'pool', 'free', 'retired', 'departed'];
+  const counters: [RegExp, string[]][] = [[/^p(\d+)$/, Object.keys(people)]];
+  for (const [id, value] of Object.entries(people)) {
+    const what = `player ${id}`;
+    const p = obj(value, what);
+    need(p.id === id, what);
+    fields(p, what, ['born', 'appearance', 'ceiling', 'fitness', 'injuredUntil', 'confidence', 'frustration', 'trust', 'reputation', 'standing', 'attention', 'unattachedSeasons', 'attnSum', 'attnWeeks'], ['first', 'last', 'nat']);
+    need(Array.isArray(p.skills) && p.skills.length === 30 && p.skills.every((x) => num(x)), what);
+    need((ROLES as readonly unknown[]).includes(p.role) && list(p.secondary, what).every((r) => (ROLES as readonly unknown[]).includes(r)), `${what} role`);
+    need(squads.includes(p.squad as string), `${what} squad`);
+    clubOrNull(p.clubId, `registration of ${id}`);
+    need((p.clubId !== null) === (p.squad === 'senior' || p.squad === 'academy'), `registration of ${id}`);
+    if (p.squad === 'senior' || p.contract !== null) fields(obj(p.contract, `${what} contract`), `${what} contract`, ['wage', 'until']);
+    for (const k of ['reach', 'approval']) fields(obj(p[k], what), what, ['home', 'neutral', 'foreign']);
+    fields(obj(p.traits, what), what, ['professionalism', 'impulsiveness', 'outspokenness', 'media', 'empathy', 'resilience']);
+    for (const k of ['attachment', 'trainingDays', 'debut']) numberMap(p[k], `${what} ${k}`);
+    const recent = obj(p.recent, what);
+    for (const k of ['form', 'minutes', 'youth']) if (k !== 'youth' || recent[k] !== undefined) need(list(recent[k], what).every((x) => num(x)), `${what} recent`);
+    for (const l of rows(p.seasons, `${what} seasons`)) {
+      fields(l, `${what} season`, ['season', 'apps', 'starts', 'minutes', 'goals', 'assists', 'shots', 'onTarget', 'chances', 'duels', 'duelsWon', 'faced', 'saves', 'xgFaced', 'conceded', 'onPitchConceded', 'cleanSheets', 'ratingSum', 'attachment']);
+      club(l.clubId, `${what} season`);
+    }
+    if (p.apology !== undefined) club(obj(p.apology, what).clubId, `${what} apology`);
+  }
+
+  const xi = list(s.lineup, 'lineup');
+  need(xi.length <= 11, 'lineup');
+  for (const id of xi) personOrNull(id, 'lineup');
+
+  fields(obj(s.delegation, 'delegation'), 'delegation', []);
+  for (const k of ['lineup', 'interviews', 'contracts', 'training', 'squad']) need(typeof (s.delegation as Obj)[k] === 'boolean', `delegation ${k}`);
+  numberMap(s.lots, 'lots');
+  numberMap(s.cooldowns, 'cooldowns');
+  numberMap(s.ledgerCarry, 'ledger');
+  obj(s.done, 'done');
+
+  for (const x of rows(s.scouts, 'scouts')) fields(x, 'scout', ['judgment'], ['id', 'name']);
+  const scoutIds = (s.scouts as Obj[]).map((x) => x.id);
+  need(scoutIds.length > 0, 'scouts');
+  for (const [id, value] of Object.entries(obj(s.dossiers, 'dossiers'))) {
+    const d = obj(value, 'dossier');
+    person(id, 'dossier');
+    need(d.personId === id, 'dossier');
+    fields(d, 'dossier', ['knowledge', 'lastObserved'], ['strength', 'risk']);
+    if (d.attrs !== null) need(list(d.attrs, 'dossier').length === 30, 'dossier attributes');
+    if (d.estimate !== null) fields(obj(d.estimate, 'dossier'), 'estimate', ['current', 'low', 'high', 'potLow', 'potHigh']);
+    for (const o of rows(d.observations, 'observations')) {
+      fields(o, 'observation', ['day', 'minutes', 'knowledge', 'currentMid'], ['scout', 'note', 'source']);
+      for (const k of ['current', 'potential']) need(list(o[k], 'observation').length === 2, 'observation range');
+    }
+  }
+  for (const a of rows(s.assignments, 'assignments')) {
+    fields(a, 'assignment', ['start', 'due'], ['id']);
+    need(scoutIds.includes(a.scoutId), 'assignment scout');
+    personOrNull(a.personId, 'assignment');
+  }
+
+  checkFixtures(s, clubIds as string[], club, person);
+
+  for (const t of rows(s.txns, 'transactions')) { fields(t, 'transaction', ['day', 'amount'], ['key', 'kind']); club(t.clubId, 'transaction'); }
+  const bidIds: unknown[] = [];
+  for (const b of rows(s.bids, 'bids')) {
+    fields(b, 'bid', ['day', 'deadline', 'fee', 'wage'], ['id', 'reason']);
+    person(b.personId, 'bid'); club(b.buyer, 'bid'); club(b.seller, 'bid');
+    need(['open', 'agreed', 'completed', 'rejected', 'withdrawn', 'expired'].includes(b.status as string), 'bid status');
+    obj(b.dossier, 'bid');
+    bidIds.push(b.id);
+  }
+  need(new Set(bidIds).size === bidIds.length, 'duplicate bid');
+  const signings = s.signings === undefined ? [] : rows(s.signings, 'signings');
+  for (const x of signings) {
+    fields(x, 'signing', ['day', 'fee', 'wage', 'seq'], ['id', 'reason']);
+    person(x.personId, 'signing'); club(x.clubId, 'signing');
+    need(['queued', 'completed', 'cancelled'].includes(x.status as string), 'signing status');
+  }
+  for (const t of rows(s.transfers, 'transfers')) { fields(t, 'transfer', ['day', 'fee']); person(t.personId, 'transfer'); clubOrNull(t.from, 'transfer'); clubOrNull(t.to, 'transfer'); }
+  for (const p of rows(s.promises, 'promises')) {
+    fields(p, 'promise', ['made'], ['id', 'fixtureId']);
+    person(p.personId, 'promise'); club(p.clubId, 'promise');
+    need(['open', 'kept', 'broken'].includes(p.status as string), 'promise status');
+  }
+  for (const x of rows(s.stories, 'stories')) {
+    fields(x, 'story', ['day'], ['id', 'type', 'headline', 'body']);
+    personOrNull(x.personId, 'story'); clubOrNull(x.clubId, 'story');
+    list(x.reactions, 'story'); list(x.effects, 'story');
+    if (x.decision !== undefined) {
+      const d = obj(x.decision, 'decision');
+      fields(d, 'decision', ['deadline']);
+      rows(d.options, 'decision');
+      person(x.personId, 'decision'); club(x.clubId, 'decision');
+    }
+  }
+  for (const a of rows(s.awards, 'awards')) {
+    fields(a, 'award', ['season', 'day'], ['id', 'kind', 'note']);
+    for (const w of list(a.winners, 'award')) person(w, 'award winner');
+    for (const c of rows(a.candidates, 'award')) {
+      person(c.personId, 'candidate'); club(c.clubId, 'candidate');
+      fields(c, 'candidate', ['merit', 'total', 'minutes', 'goals', 'assists']);
+      numberMap(c.shares, 'candidate shares');
+    }
+  }
+  const milestoneIds: string[] = [];
+  for (const m of rows(s.milestones, 'milestones')) {
+    fields(m, 'milestone', ['day'], ['id', 'type', 'text']);
+    person(m.personId, 'milestone'); club(m.clubId, 'milestone');
+    milestoneIds.push(m.id as string);
+  }
+  for (const n of rows(s.nominations, 'nominations')) { person(n.personId, 'nomination'); club(n.clubId, 'nomination'); list(n.lastVote, 'nomination'); }
+  for (const i of rows(s.inductions, 'inductions')) {
+    fields(i, 'induction', ['season', 'day', 'skill']);
+    person(i.personId, 'induction'); club(i.clubId, 'induction');
+    fields(obj(i.score, 'induction'), 'induction', ['total']);
+    fields(obj(i.snapshot, 'induction'), 'induction', ['age', 'from', 'to', 'apps', 'goals', 'assists', 'titles', 'awards'], ['name']);
+    rows(i.votes, 'induction');
+  }
+  for (const h of rows(s.history, 'history')) {
+    fields(h, 'history', ['season', 'userRank'], ['surprise', 'decision', 'next']);
+    club(h.champion, 'history');
+    for (const r of rows(h.table, 'history')) club(r.clubId, 'history');
+    if (h.topScorer !== null) person(obj(h.topScorer, 'history').personId, 'history');
+  }
+  for (const m of rows(s.inbox, 'inbox')) fields(m, 'inbox', ['day', 'rank'], ['id', 'title', 'body']);
+  for (const e of rows(s.emergencies, 'emergencies')) { person(e.personId, 'emergency'); club(e.clubId, 'emergency'); }
+
+  // New ids are issued from `serial`, so it must be ahead of every id already issued.
+  counters.push([/^b(\d+)$/, bidIds as string[]], [/^m(\d+)$/, milestoneIds], [/^q(\d+)$/, signings.map((x) => x.id as string)]);
+  for (const [pattern, ids] of counters) {
+    for (const id of ids) { const n = pattern.exec(id); need(!n || Number(n[1]) <= (s.serial as number), 'id counter'); }
+  }
+}
+
+/** Whole double round robins, played in order, with the calendar between the last result and the next match. */
+function checkFixtures(s: Obj, clubIds: string[], club: (v: unknown, what: string) => void, person: (v: unknown, what: string) => void): void {
+  const season = s.season as number, day = s.day as number;
+  const rounds = 2 * (clubIds.length - 1);
+  const bySeason = new Map<number, Obj[]>();
+  const ids = new Set<unknown>();
+  for (const f of rows(s.fixtures, 'fixtures')) {
+    fields(f, 'fixture', ['season', 'round', 'day'], ['id', 'home', 'away']);
+    club(f.home, 'fixtures'); club(f.away, 'fixtures');
+    need(!ids.has(f.id), 'duplicate fixture');
+    ids.add(f.id);
+    need((f.season as number) <= season && f.day === (f.season as number) * YEAR + ROUND_DAYS[f.round as number], 'fixture date');
+    bySeason.set(f.season as number, [...(bySeason.get(f.season as number) ?? []), f]);
+    if (f.result === null) continue;
+    const r = obj(f.result, 'result');
+    for (const side of ['home', 'away']) fields(obj(r[side], 'result'), 'result', ['goals', 'shots', 'onTarget', 'xg', 'possession']);
+    for (const m of rows(r.players, 'result')) {
+      person(m.personId, 'result'); club(m.clubId, 'result');
+      fields(m, 'result', ['minutes', 'goals', 'assists', 'rating']);
+    }
+    for (const g of rows(r.goals, 'result')) { person(g.scorer, 'goal'); club(g.clubId, 'goal'); }
+    for (const k of ['stints', 'shots', 'duels', 'notes']) list(r[k], 'result');
+  }
+  need(bySeason.has(season), 'current schedule');
+  for (const [year, all] of bySeason) {
+    need(all.length === rounds * clubIds.length / 2, 'schedule length');
+    need(new Set(all.map((f) => `${f.home}:${f.away}`)).size === all.length, 'schedule pairings');
+    let unplayed = false;
+    for (let round = 0; round < rounds; round++) {
+      const games = all.filter((f) => f.round === round);
+      need(new Set(games.flatMap((f) => [f.home, f.away])).size === clubIds.length && games.length * 2 === clubIds.length, 'schedule round');
+      const played = games.filter((f) => f.result !== null).length;
+      need(played === 0 || played === games.length, 'half-played round');
+      if (played) need(!unplayed && (games[0].day as number) <= day, 'results out of order');
+      else { need(year === season && (games[0].day as number) >= day, 'missing results'); unplayed = true; }
+    }
+  }
 }
