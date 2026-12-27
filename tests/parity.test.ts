@@ -1,0 +1,55 @@
+// Ordinary single-league careers must not change while a second league is built beside them. The hashes
+// were recorded before any two-league code; regenerate with PARITY=record only for a deliberate change.
+import { expect, test } from 'vitest';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createCareer, dispatch, fullSeasonEnd, must, playMatch, settle } from './helpers';
+import { serialize } from '../src/sim/save';
+import { nextFixture } from '../src/sim/season';
+import { age } from '../src/sim/ratings';
+import type { GameState } from '../src/sim/types';
+
+const FILE = 'tests/fixtures/single-league-parity.json';
+const hash = (s: GameState) => createHash('sha256').update(serialize(s)).digest('hex').slice(0, 24);
+
+/** Scouting, a desk, a trialist, a bid and lapsing contracts, so the market paths are covered too. */
+function busy(seed: number): GameState {
+  let s = must(createCareer(seed), { type: 'project', kind: 'desk', region: 'Iberia' });
+  s = must(s, { type: 'scout', scoutId: s.scouts[0].id, personId: null, region: 'Iberia' });
+  s = must(s, { type: 'delegate', key: 'contracts', value: false });
+  for (let i = 0; i < 3; i++) s = playMatch(s);
+  const prospect = Object.values(s.people).filter((p) => p.squad === 'pool' && age(p, s.day) <= 18).sort((a, b) => a.id.localeCompare(b.id))[0];
+  const tried = dispatch(settle(s), { type: 'signTrial', personId: prospect.id, to: 'academy' });
+  if (!tried.error) s = tried.state;
+  for (const p of Object.values(s.people).filter((x) => x.squad === 'senior' && x.clubId !== s.userClub).sort((a, b) => a.id.localeCompare(b.id)).slice(0, 4)) {
+    const bid = dispatch(settle(s), { type: 'bid', personId: p.id, fee: 100_000_000 });
+    if (!bid.error) s = bid.state;
+  }
+  while (nextFixture(s)) s = playMatch(s);
+  s = fullSeasonEnd(s);
+  for (let i = 0; i < 14; i++) s = playMatch(s);
+  return s;
+}
+
+function snapshots(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const seed of [1, 2, 3]) {
+    let s = createCareer(seed);
+    out[`${seed}:day0`] = hash(s);
+    for (let i = 0; i < 7; i++) s = playMatch(s);
+    out[`${seed}:round7`] = hash(s);
+    for (let season = 1; season <= (seed === 1 ? 10 : 3); season++) {
+      while (nextFixture(s)) s = playMatch(s);
+      s = fullSeasonEnd(s);
+      if ([1, 3, 10].includes(season)) out[`${seed}:season${season}`] = hash(s);
+    }
+    out[`${seed}:busy`] = hash(busy(seed));
+  }
+  return out;
+}
+
+test('ordinary careers are byte for byte what they were before the second league', { timeout: 120_000 }, () => {
+  const now = snapshots();
+  if (process.env.PARITY === 'record') writeFileSync(FILE, `${JSON.stringify(now, null, 2)}\n`);
+  expect(now).toEqual(JSON.parse(readFileSync(FILE, 'utf8')));
+});
