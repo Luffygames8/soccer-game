@@ -332,6 +332,15 @@ function checkLeagues(s: Obj, domestic: string[], clubs: Obj, people: Obj, club:
     need(p.league === undefined || ids.includes(p.league as string), 'player league');
     if (p.clubId !== null) need(p.league === home.get(p.clubId), 'registration across leagues');
   }
+  // Anything still waiting to complete must stay inside one league, or completing it would spoil the save.
+  const pending = [
+    ...rows(s.signings ?? [], 'signings').filter((x) => x.status === 'queued').map((x) => [x.personId, x.clubId]),
+    ...rows(s.bids, 'bids').filter((x) => x.status === 'open' || x.status === 'agreed').map((x) => [x.personId, x.buyer]),
+  ];
+  for (const [who, buyer] of pending) {
+    person(who, 'deal'); club(buyer, 'deal');
+    need((people[who as string] as Obj).league === home.get(buyer), 'deal across leagues');
+  }
   need(all.every((f) => f.competition === undefined || ids.includes(f.competition as string)), 'fixture league');
   need(awards.every((a) => a.competition === undefined || ids.includes(a.competition as string)), 'award league');
   need(new Set(awards.map((a) => a.id)).size === awards.length, 'duplicate award');

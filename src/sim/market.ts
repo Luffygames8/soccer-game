@@ -165,6 +165,7 @@ function completeSigning(s: GameState, x: Signing): void {
   const m = spendable(s, x.clubId, x.wage, x.id);
   const why = !isPrice(x.fee) || !isPrice(x.wage) ? 'The terms are not valid'
     : p.squad !== 'pool' && p.squad !== 'free' ? 'No longer available'
+    : !sameMarket(s, x.clubId, p) ? ABROAD
     : seniorPlaces(s, x.clubId, x.id) >= SENIOR_MAX ? 'Senior squad is full'
       : m.wageRoom < 0 ? 'No room under the weekly wage cap' : m.fee < x.fee ? 'The fee can no longer be funded' : null;
   if (why) {
@@ -286,7 +287,8 @@ function completeSale(s: GameState, b: Bid): void {
   b.status = 'completed';
   move(s, p, b.buyer, 'senior', b.fee);
   p.contract = { wage: b.wage, until: s.season + 3 };
-  addMilestone(s, p.id, b.buyer, 'transfer', `Moved from ${s.clubs[b.seller].short} to ${s.clubs[b.buyer].short} for ${gbp(b.fee)}`);
+  // Abroad, the price follows the true rating and would give it away.
+  addMilestone(s, p.id, b.buyer, 'transfer', `Moved from ${s.clubs[b.seller].short} to ${s.clubs[b.buyer].short}${p.league ? '' : ` for ${gbp(b.fee)}`}`);
   note(`${s.clubs[b.buyer].name} signed ${fullName(p)} for ${gbp(b.fee)}.`);
 }
 

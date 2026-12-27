@@ -247,7 +247,8 @@ function leagueAwards(s: GameState, league: string): void {
     s.awards.push(award);
     for (const w of winners) {
       const p = s.people[w];
-      const label = kind === 'youth' ? 'Young Player of the Season' : 'League Player of the Season';
+      const abroad = s.leagues?.find((l) => l.id === league);
+      const label = `${kind === 'youth' ? 'Young Player of the Season' : 'League Player of the Season'}${abroad ? ` (${abroad.name})` : ''}`;
       const clubId = order.find((c) => c.personId === w)!.clubId;
       s.milestones.push({ id: `m${++s.serial}`, day: s.day, personId: w, clubId, type: kind === 'youth' ? 'award-youth' : 'award', text: `${label}, season ${s.season + 1}` });
       p.reputation = clamp(p.reputation + 8, 0, 100);

@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 173 pass (was 37) |
+| Unit and scenario tests | `npm test` | 184 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -211,6 +211,16 @@ Deferred renewals could leave a stretched club with 28 seniors. Promotions, rene
 
 Match-day cover above the maximum is now temporary (next section).
 
+## Phase 2A: two-league test world (awaiting independent review)
+Open from Club settings or `?fixture=two-league`. It has its own database (`football-annual-two-league`), so the real career is never opened or written; deleting that database removes it. **Ordinary careers are not expanded**, and nothing can add a league to an existing career. Do not enable that before review.
+
+- Eight fictional Iberian clubs with squads, academies, a 12-place local pool, 56 fixtures on the same 14 dates, their own table, awards, prizes, titles and history. No transfers, bids or trials across leagues; no price or wage shown abroad.
+- Saves use schema 1000 + `SCHEMA` and open only at that exact number: no migration, start a new one instead.
+- `tests/parity.test.ts` holds ordinary careers byte for byte to what they were before the second league (seeds 1-3; hashes in `tests/fixtures/`). Record new ones only for a deliberate rules change.
+- Measured, seed 1, one league -> two: save after round 14, year 1 1.4 -> 2.8 MB, year 25 4.4 -> 8.6 MB; rollover year 25 0.5 -> 1.8 s on the build machine, not a phone (`tests/two-league.longrun.ts`).
+- Known limits: "last five appearances" is empty at the start of a season (match detail is cleared at rollover); the domestic league's later ids and names can differ from an ordinary career of the same seed; not tried on a real phone.
+- Open design point, present in ordinary careers before this: "Likely price" for an unscouted player follows the true rating closely enough to hint at it.
+
 ## Temporary match-day cover (schema 8)
 A club must always field eleven. A player brought in for a match when 26 permanent places are taken is **temporary**: marked on the player and squad screens, holding no place, not renewable, sellable or promisable, and left out of wage-cap and funding checks so he cannot cancel a signed deal (his wage is still paid). He leaves the day the club can field eleven without him, or at season end; appearances and history stay. Register him permanently only with a free place and the usual wage and funding checks. Cover below the maximum is an ordinary signing, as before. Old saves keep the contracts they have: extras already signed or renewed stay, but while over the maximum an emergency signing cannot be renewed.
 
@@ -257,6 +267,9 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Wait for the next design handoff on issue #1; no new systems until then.
-2. Independent review of the squad-maximum correction.
+1. Stop here: wait for independent review of the two-league test world and the temporary-cover correction on issue #1.
+2. Do not enable a second league in ordinary careers until a handoff says so.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
+
+**Phase 2A specialists** (project agent types were available this time; observed models unverified): football-architect (opus) design; simulation-developer (sonnet) second league; mobile-ui-developer (sonnet) screens and browser run; testing-specialist (haiku) tests and measurements; code-auditor (opus) audit, one leak and three minor items fixed. The lead reran all checks and confirmed the new audit tests fail without the fixes.
+

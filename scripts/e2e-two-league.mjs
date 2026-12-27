@@ -153,6 +153,7 @@ async function run(width, height, wholeSeason) {
     const text = await screen.textContent();
     if (overview) check(text.includes('Signing abroad is not available'), `${tag} ${when}: no plain statement about signing abroad`);
     check(!/Likely price|Trial fee|\/wk|wage|Offer|Sign to|Agree |Contract to/i.test(text), `${tag} ${when}: price, wage or signing shown abroad`);
+    if (!overview) check(!text.includes('£'), `${tag} ${when}: an amount of money shown against a player abroad`);
     check((await screen.locator('.verdict', { hasText: /^Sign$/ }).count()) === 0, `${tag} ${when}: Sign verdict abroad`);
   };
   await noBuying('before scouting');

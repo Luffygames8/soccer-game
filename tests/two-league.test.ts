@@ -331,3 +331,30 @@ test('save refusals: an ordinary save with league fields, a bad two-league save,
   expect(nextFixture(reopened)).toBeDefined();
   expect(seasonComplete(reopened)).toBe(false);
 });
+
+test('no fee is recorded against a player abroad, whose price would give away an unscouted rating', { timeout: 60_000 }, () => {
+  let s = twoLeagueCareer(1);
+  const abroad = () => s.milestones.filter((m) => m.type === 'transfer' && s.people[m.personId].league);
+  for (let season = 0; season < 4 && !abroad().length; season++) {
+    while (nextFixture(s)) s = playMatch(s);
+    s = fullSeasonEnd(s);
+  }
+  expect(abroad().length).toBeGreaterThan(0);
+  for (const m of abroad()) expect(m.text).not.toContain('£');
+});
+
+test('a queued signing or open bid across leagues is refused on load', () => {
+  const s = twoLeagueCareer(1);
+  const player = Object.values(s.people).find((p) => p.squad === 'pool' && p.league)!;
+  s.signings = [{ id: `q${++s.serial}`, seq: s.serial, day: s.day, personId: player.id, clubId: s.userClub, fee: 0, wage: 50_000, status: 'queued', reason: 'edited' }];
+  expect(() => parseSave(serialize(s))).toThrow(/across leagues/);
+});
+
+test('foreign honours name their league', { timeout: 60_000 }, () => {
+  let s = twoLeagueCareer(1);
+  while (nextFixture(s)) s = playMatch(s);
+  s = fullSeasonEnd(s);
+  const foreign = s.stories.filter((x) => x.type === 'award' && x.personId && s.people[x.personId].league);
+  expect(foreign.length).toBeGreaterThan(0);
+  for (const x of foreign) expect(x.headline).toContain(s.leagues![0].name);
+});

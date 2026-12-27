@@ -386,7 +386,7 @@ export function rollover(s: GameState): void {
   }
   for (const p of Object.values(s.people)) {
     if (p.squad === 'free') {
-      if (++p.unattachedSeasons > 2 && !s.dossiers[p.id]?.shortlisted && !agreedDeal(s, p.id)) { p.squad = 'departed'; }
+      if (++p.unattachedSeasons > 2 && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !agreedDeal(s, p.id)) { p.squad = 'departed'; }
     } else if (p.squad === 'pool' && age(p, s.day + 1) > 20) p.squad = 'free';
   }
 
