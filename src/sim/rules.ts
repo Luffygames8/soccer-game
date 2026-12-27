@@ -77,6 +77,8 @@ export const APPROACH: Record<Approach, { attack: number; exposure: number }> = 
 /** One shared pool of unattached youngsters, topped up to these numbers per region at each of two intakes a season. */
 export const POOL = { home: 12, away: 6, youngAway: 4, midSeasonDay: 168 };
 export const ACADEMY_PLACES = 12;
+/** Days before a player will hear another offer after turning a wage down. */
+export const WAGE_PAUSE = 7;
 export const SENIOR_MIN = 18;
 export const SENIOR_MAX = 26;
 export const COVERAGE: Record<Line, number> = { GK: 2, DEF: 6, MID: 5, FWD: 3 };

@@ -39,11 +39,13 @@ button:disabled { opacity: .45; cursor: default; }
 .link.pad { padding-inline: 16px; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; } .btn-row > * { flex: 1 1 auto; padding-inline: 8px; }
 .actions { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
+.terms { display: flex; gap: 8px; align-items: flex-end; } .terms .field { min-width: 0; }
 .sticky { position: sticky; bottom: -16px; padding: 8px 16px; background: var(--black); border-top: 1px solid var(--rule); }
 .section-head { display: flex; justify-content: space-between; align-items: center; background: var(--graphite); padding: 4px 16px; margin-top: 8px; min-height: 36px; }
 .section-head .link { min-height: 36px; font-size: .875rem; }
 .card { margin: 8px 16px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 12px; background: var(--charcoal); }
 .card.urgent { border-left: 4px solid var(--orange); }
+.actions .card { margin: 0; }
 .card .data td:first-child { padding-left: 0; } .card .data td:last-child { padding-right: 0; }
 .actions.flush { padding-inline: 0; }
 .card.honour, .plaque { border-color: var(--copper); }

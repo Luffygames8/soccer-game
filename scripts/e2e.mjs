@@ -35,7 +35,7 @@ async function run(width, height, recruit) {
     check(!bad.overflow, `${tag} ${name}: horizontal overflow`);
     check(!bad.clipped.length, `${tag} ${name}: clipped ${bad.clipped.slice(0, 4).join(' | ')}`);
     check(!bad.small.length, `${tag} ${name}: small targets ${bad.small.slice(0, 4).join(' | ')}`);
-    if (shot) await page.screenshot({ path: `${out}/${tag}-${name}.png` });
+    if (shot) await page.screenshot({ path: `${shots}/${tag}-${name}.png` });
   };
   const tab = (name) => page.locator('nav').getByRole('button', { name, exact: true }).click();
   const button = (name) => page.getByRole('button', { name }).first();
@@ -135,13 +135,17 @@ async function run(width, height, recruit) {
       await tab('Scout');
       await trialists.nth(i).click();
       const agree = page.getByRole('button', { name: /^(Agree now, joins next window|Agree senior contract for next window)/ });
-      if (!await agree.count() || await agree.first().isDisabled()) continue;
+      if (!await agree.count()) continue;
+      const wageField = page.getByLabel('Weekly wage (£ per week)');
+      check(await wageField.inputValue() === '' && await agree.first().isDisabled(), `${tag}: signing not blank and disabled before a wage is typed`);
+      await wageField.fill('8000');
+      if (await agree.first().isDisabled()) continue;
       const who = await page.locator('.identity h2').textContent();
       await agree.first().scrollIntoViewIfNeeded();
       await layout('queue-offer');
       asked = '';
       await agree.first().click();
-      check(/You commit £[\d,]+ fee and £[\d,]+ a week\. Contract: /.test(asked), `${tag}: agreeing did not state the terms first (${asked})`);
+      check(/You commit £[\d,]+ fee and £8,000 a week\. Contract: the season they join, then 2 more\./.test(asked), `${tag}: agreeing did not state the terms first (${asked})`);
       const done = page.getByText('joins when the window opens');
       await done.waitFor();
       await done.scrollIntoViewIfNeeded();
@@ -297,7 +301,9 @@ async function run(width, height, recruit) {
     await tab('Scout');
     await page.locator('.screen .row:has(.portrait)').first().click();
     signed = await page.locator('.identity h2').textContent();
-    await button(/^Sign to/).click();
+    const signing = button(/^Sign to/);
+    if ((await signing.textContent()).startsWith('Sign to senior')) await page.getByLabel('Weekly wage (£ per week)').fill('8000');
+    await signing.click();
     if (await page.getByRole('button', { name: 'Promote to senior squad' }).count()) await button('Promote to senior squad').click();
     await button('Promise a start next match').click();
     await layout('signed');
@@ -504,7 +510,7 @@ async function scoutingTrial(width, height) {
     check(!bad.overflow, `${tag} ${name}: horizontal overflow`);
     check(!bad.clipped.length, `${tag} ${name}: clipped ${bad.clipped.slice(0, 4).join(' | ')}`);
     check(!bad.small.length, `${tag} ${name}: targets under 44px ${bad.small.slice(0, 4).join(' | ')}`);
-    await page.screenshot({ path: `${out}/${tag}-${name}.png` });
+    await page.screenshot({ path: `${shots}/${tag}-${name}.png` });
   };
   const reload = async () => { await page.reload(); await page.locator('.clubbar').or(page.locator('nav')).first().waitFor(); };
   const results = page.locator('.screen section', { has: page.getByRole('heading', { name: 'Search results' }) });
@@ -639,6 +645,7 @@ async function hiddenFigures(width, height) {
   const saved = async () => JSON.parse(await stored());
   const loaded = async () => { await page.locator('.clubbar').waitFor(); await page.waitForTimeout(300); };
   const load = async (state) => {
+    if (await toast.count()) await toast.click();
     await tab('Club');
     await button('Settings').click();
     await page.locator('input[type=file]').setInputFiles({ name: 'copy.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(state)) });
@@ -721,53 +728,139 @@ async function hiddenFigures(width, height) {
     check(!seen[0][label].Overview.text.includes('/wk') || label === 'senior', `${tag}: a wage shown for an unscouted trialist`);
   }
 
-  // A blind offer: blank until typed, the binding terms asked first, and nothing sent on Cancel.
-  await load(copy(75));
-  await open(senior);
-  const input = page.locator('.screen input[type=number]');
-  const offer = page.locator('.screen button.primary', { hasText: /offer/i });
-  check(await input.inputValue() === '' && await offer.isDisabled(), `${tag}: offer not blank at first`);
-  await input.fill('0.1');
-  answer = false;
-  let before = await stored();
-  await offer.scrollIntoViewIfNeeded();
-  await offer.click();
-  check(/a £100,000 fee and £[\d,]+ a week\. Contract: the season they join, then 3 more\./.test(asked.at(-1)), `${tag}: offer terms not stated (${asked.at(-1)})`);
-  check(await stored() === before, `${tag}: a cancelled offer changed the career`);
-  check(!/a week/.test(await screen.textContent()), `${tag}: binding wage left on the page`);
-  answer = true;
-  await input.fill('999');
-  await offer.click();
-  await toast.waitFor();
-  check((await toast.textContent()).includes('You can commit at most') && await stored() === before, `${tag}: refused offer not explained (${await toast.textContent()})`);
-  await shoot('offer-refused');
-  await toast.click();
-  await input.fill('0.1');
-  await offer.click();
-  check((await saved()).bids.filter((b) => b.personId === senior).length === 1, `${tag}: confirmed offer not sent exactly once`);
-  await page.getByText('Last offer:').scrollIntoViewIfNeeded();
-  await shoot('offer-answered');
+  // Offers made blind, on both profiles: cancelled, over the cap, sent with too low a wage, tapped twice.
+  // The club is made rich enough to fund any fee, and its own players in that role weak enough that the
+  // answer cannot turn on who the target would have to displace.
+  const rich = (level) => {
+    const s = copy(level);
+    s.clubs[s.userClub].cash = 100_000_000_000;
+    s.clubs[s.userClub].board = 100_000_000_000;
+    for (const p of Object.values(s.people)) if (p.clubId === s.userClub && p.role === s.people[senior].role) p.skills = p.skills.map(() => 40);
+    return s;
+  };
+  const wageField = () => page.getByLabel('Weekly wage (£ per week)');
+  const feeField = () => page.getByLabel('Fee (£m)');
+  const offer = () => page.locator('.screen button.primary', { hasText: /offer/i });
+  const sign = () => page.getByRole('button', { name: /^(Sign to senior squad|Sign straight to senior squad)/ });
+  const pausedCard = page.locator('.screen .refusal[role="status"]');
+  const bidsFor = async (id) => (await saved()).bids.filter((b) => b.personId === id);
+  const told = [];
+  for (const level of [60, 75]) {
+    const log = {};
+    await load(rich(level));
+    await open(senior);
+    check(await feeField().inputValue() === '' && await wageField().inputValue() === '' && await offer().isDisabled(), `${tag}: offer not blank at first`);
+    await feeField().fill('200');
+    check(await offer().isDisabled(), `${tag}: offer enabled without a wage`);
+    await wageField().fill('100000');
+    let before = await stored();
+    answer = false;
+    await offer().click();
+    log.cancelled = asked.at(-1);
+    check(log.cancelled.endsWith('If accepted you commit a £200,000,000 fee and £100,000 a week. Contract: the season they join, then 3 more.'), `${tag}: offer terms not stated (${log.cancelled})`);
+    check(await stored() === before, `${tag}: a cancelled offer changed the career`);
+    check(!(await screen.textContent()).includes('£100,000 a week'), `${tag}: binding wage left on the page`);
+    answer = true;
+    await offer().click();
+    await toast.waitFor();
+    log.overCap = await toast.textContent();
+    check(log.overCap.includes('would break the wage cap') && await stored() === before, `${tag}: wage-cap refusal not explained (${log.overCap})`);
+    await shoot(`offer-over-cap-${level}`);
+    await toast.click();
+    await wageField().fill('50');
+    const shownBefore = asked.length;
+    await offer().click();
+    await pausedCard.waitFor();
+    check(await pausedCard.evaluate((el) => el === document.activeElement), `${tag}: refusal did not take focus`);
+    // The second tap of a double tap, landing where the button still is.
+    await offer().click({ force: true });
+    check(asked.length === shownBefore + 1 && (await bidsFor(senior)).length === 1 && (await bidsFor(senior))[0].status === 'rejected', `${tag}: a double tap did not send exactly one offer`);
+    check(await offer().isDisabled(), `${tag}: offer enabled while talks are paused`);
+    log.paused = await pausedCard.textContent();
+    check(/turned down your terms\. They will talk again from S1 · W2 \(7 days\)/.test(log.paused), `${tag}: pause not stated (${log.paused})`);
+    await page.reload();
+    await loaded();
+    await open(senior);
+    await feeField().fill('200');
+    await wageField().fill('50000');
+    check(await pausedCard.textContent() === log.paused && await offer().isDisabled(), `${tag}: pause lost on reload`);
+    check(await page.getByRole('button', { name: /^Scout( again)? ·/ }).isEnabled() && await button(/shortlist/i).isEnabled(), `${tag}: pause blocked scouting or shortlisting`);
+    await page.reload();
+    await loaded();
+    await open(senior);
+    log.senior = await snapshot();
+    await pausedCard.scrollIntoViewIfNeeded();
+    await shoot(`offer-paused-${level}`);
 
-  // The button ignores the hidden wage, so the real check has to speak when it fails.
-  const tight = copy(75);
-  const mine = Object.values(tight.people).filter((p) => p.clubId === tight.userClub && p.squad === 'senior');
-  const bill = mine.reduce((t, p) => t + p.contract.wage, 0);
-  mine[0].contract.wage += 9_500_000 - bill - 100;
-  tight.clubs[tight.userClub].cash = 10_000_000_000;
-  await load(tight);
+    await load(rich(level));
+    await open(trial);
+    check(await wageField().inputValue() === '' && await sign().isDisabled(), `${tag}: signing not blank at first`);
+    before = await stored();
+    await wageField().fill('100000');
+    log.trialOverCap = await screen.innerText();
+    check(await sign().isDisabled() && log.trialOverCap.includes('No room under the weekly wage cap'), `${tag}: trial wage-cap refusal not shown`);
+    await shoot(`sign-over-cap-${level}`);
+    await wageField().fill('50');
+    answer = false;
+    await sign().click();
+    log.trialCancelled = asked.at(-1);
+    check(/You commit £[\d,]+ fee and £50 a week\. Contract: the season they join, then 2 more\./.test(log.trialCancelled) && await stored() === before, `${tag}: signing terms not asked first (${log.trialCancelled})`);
+    answer = true;
+    const count = asked.length;
+    await sign().dblclick();
+    await pausedCard.waitFor();
+    const after = await saved();
+    check(asked.length === count + 1 && after.people[trial].squad === 'pool' && after.cooldowns[`wage:${trial}`] === after.day, `${tag}: refused signing wrong or repeated`);
+    check(await toast.count() === 0 && await sign().isDisabled(), `${tag}: signing enabled while talks are paused`);
+    await page.reload();
+    await loaded();
+    await open(trial);
+    await wageField().fill('8000');
+    check(await pausedCard.count() === 1 && await sign().isDisabled(), `${tag}: trial pause lost on reload`);
+    await page.reload();
+    await loaded();
+    await open(trial);
+    log.trial = await snapshot();
+    await pausedCard.scrollIntoViewIfNeeded();
+    await shoot(`sign-paused-${level}`);
+    told.push(log);
+  }
+  for (const key of Object.keys(told[0])) check(JSON.stringify(told[0][key]) === JSON.stringify(told[1][key]), `${tag}: hidden skills change what follows a blind offer (${key})`);
+
+  // Accepted offers, tapped twice: one fee, one contract, at exactly the typed wage.
+  await load(rich(75));
+  await open(senior);
+  await feeField().fill('200');
+  await wageField().fill('20000');
+  await offer().dblclick();
+  let done = await saved();
+  check(done.bids.filter((b) => b.personId === senior).length === 1 && done.transfers.filter((t) => t.personId === senior).length === 1 && done.people[senior].contract.wage === 2_000_000, `${tag}: accepted offer not applied exactly once at the typed wage`);
+  await load(rich(75));
   await open(trial);
-  const sign = page.getByRole('button', { name: /^(Sign to senior squad|Sign straight to senior squad)/ });
-  check(await sign.isEnabled(), `${tag}: senior signing greyed out by the hidden wage`);
-  before = await stored();
-  answer = false;
-  await sign.click();
-  check(/You commit £[\d,]+ fee and £[\d,]+ a week\. Contract: the season they join, then 2 more\./.test(asked.at(-1)) && await stored() === before, `${tag}: signing terms not asked first (${asked.at(-1)})`);
-  answer = true;
-  await sign.click();
-  await toast.waitFor();
-  check((await toast.textContent()).includes('wage cap') && await stored() === before, `${tag}: failed signing not explained (${await toast.textContent()})`);
-  await shoot('sign-refused');
-  await toast.click();
+  await wageField().fill('8000');
+  await sign().dblclick();
+  done = await saved();
+  check(done.transfers.filter((t) => t.personId === trial).length === 1 && done.people[trial].contract.wage === 800_000, `${tag}: signing not applied exactly once at the typed wage`);
+
+  // Under eighteen: a pause stops the senior contract only; the academy place stays open.
+  const young = people.find((p) => p.squad === 'pool' && age(p) === 17 || p.squad === 'pool' && age(p) === 18)?.id;
+  if (young) {
+    const s = rich(75);
+    s.dossiers[young] = { ...base.dossiers[trial], personId: young };
+    await load(s);
+    await tab('Scout');
+    await page.getByRole('tab', { name: 'Shortlist' }).click();
+    await page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[young].first[0]}. ${base.people[young].last}` }).first().click();
+    const academy = button(/^Sign to academy/);
+    if (await academy.count()) {
+      await wageField().fill('50');
+      await sign().click();
+      await pausedCard.waitFor();
+      check(await academy.isEnabled() && await sign().isDisabled(), `${tag}: pause wrong for an academy-age player`);
+      await pausedCard.scrollIntoViewIfNeeded();
+      await shoot('academy-paused');
+    } else console.log(`${tag}: the young pool player is not offered the academy`);
+  } else console.log(`${tag}: no academy-age pool player to check`);
 
   // Scouted: rounded ranges, from the report, that survive a reload.
   for (const [label, id] of [['senior', senior], ['trial', trial]]) {
@@ -787,7 +880,9 @@ async function hiddenFigures(width, height) {
     const shown = await figures();
     const range = /^£[\d.]+[km]?(–£[\d.]+[km]?)?(\/wk)?$/;
     check(shown.length === 1 && range.test(shown[0]), `${tag}: no range for the scouted ${label} (${shown})`);
-    if (label === 'senior') check(await page.locator('.screen input[type=number]').inputValue() === '', `${tag}: scouting filled in an offer`);
+    const blanks = await page.locator('.screen input[type=number]').evaluateAll((els) => els.map((e) => e.value));
+    check(blanks.length === (label === 'senior' ? 2 : 1) && blanks.every((v) => v === ''), `${tag}: scouting filled in an offer (${blanks})`);
+    check(/Your scout's report suggests £\S+ a week\./.test(await screen.innerText()), `${tag}: no wage hint for the scouted ${label}`);
     await page.reload();
     await loaded();
     await tab('Scout');

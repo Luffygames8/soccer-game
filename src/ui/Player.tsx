@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, type Family } from '../sim/rules';
 import { gbp } from '../sim/money';
 import { tripDays } from '../sim/projects';
 import { NAMES } from '../sim/data';
 import { assignmentError } from '../sim/scout';
-import { bidWage, offerLimit, promoteError, publicSignError, registerError, releaseError, renewError, roundWage, wageDemand, windowOpen } from '../sim/market';
+import { offerLimit, promoteError, publicSignError, registerError, releaseError, renewError, retryDay, roundWage, wageDemand, windowOpen } from '../sim/market';
 import { members } from '../sim/squad';
 import { nextFixture } from '../sim/season';
 import { inducted } from '../sim/legacy';
@@ -134,14 +134,26 @@ export function Player({ id }: { id: string }) {
   const a = ability(s, p);
   const years = playerAge(s, p);
   const club = p.clubId ? s.clubs[p.clubId] : null;
-  // Blank on purpose: any suggested figure would start from what the seller will take.
+  // Both blank on purpose: the manager names the terms. A scout's range is offered as a hint, never filled in.
   const [fee, setFee] = useState('');
+  const [wageText, setWageText] = useState('');
   const promise = s.promises.filter((x) => x.personId === id).at(-1);
   const debut = p.clubId ? p.debut[p.clubId] : undefined;
   // Someone else's price and unsigned wage come from the scouting report alone, never from true ability.
   const money = mine ? null : moneyEstimate(s, p);
-  const wage: ReactNode = p.contract ? `${gbp(p.contract.wage)}/wk` : mine ? `${gbp(roundWage(wageDemand(s, p)))}/wk` : estimate(money?.wage, '/wk');
+  // wageDemand is only ever read for the manager's own players: it follows hidden ability.
+  const wageShown: ReactNode = p.contract ? `${gbp(p.contract.wage)}/wk` : mine ? `${gbp(roundWage(wageDemand(s, p)))}/wk` : estimate(money?.wage, '/wk');
   const offer = Math.round(Number(fee) * 1e8);
+  const typed = Math.round(Number(wageText) * 100);
+  const wageOffer = typed > 0 ? typed : 0;
+  // A turned-down wage stops talks for a while. The command reports no error for a trialist, so it is read here.
+  const retry = retryDay(s, id);
+  const pauseNote = useRef<HTMLDivElement>(null);
+  const wasPaused = useRef(retry);
+  useEffect(() => {
+    if (retry !== null && wasPaused.current === null) pauseNote.current?.focus();
+    wasPaused.current = retry;
+  }, [retry]);
   const scout = s.scouts.find((x) => !s.assignments.some((y) => y.scoutId === x.id));
   const scoutError = scout ? assignmentError(s, scout.id, id, null) : 'Both scouts are busy';
 
@@ -163,19 +175,32 @@ export function Player({ id }: { id: string }) {
   // Outside a window a senior trial can be agreed now; the money and wage are held until it settles.
   const queue = !windowOpen(s);
   // Buttons are greyed only for reasons that hold whatever the player would ask. The command checks the rest.
-  const seniorError = trial ? publicSignError(s, s.userClub, p, 'senior') : null;
+  const seniorError = trial ? publicSignError(s, s.userClub, p, 'senior', wageOffer) : null;
   const trialError = trial ? (to === 'academy' ? publicSignError(s, s.userClub, p, to) : seniorError) : null;
   const agreed = s.signings?.find((x) => x.personId === id && x.status === 'queued');
 
-  // Binding figures appear only here, at the moment of committing.
+  // The dialog repeats the manager's own figures to the penny before anything is sent.
+  const send = (command: Parameters<typeof act>[0]) => {
+    // Cleared once sent, so a second tap meets a disabled button instead of repeating the offer.
+    if (act(command)) { setFee(''); setWageText(''); }
+  };
   const signSenior = () => {
-    const terms = `${exact(p.cost ?? 0)} fee and ${exact(roundWage(wageDemand(s, p)))} a week. Contract: the season they join, then 2 more.`;
+    const terms = `${exact(p.cost ?? 0)} fee and ${exact(wageOffer)} a week. Contract: the season they join, then 2 more.`;
     const how = queue ? 'Agree now, to join when the window opens?' : 'Sign to the senior squad?';
-    if (window.confirm(`${name(p)}: ${how}\n\nYou commit ${terms}`)) act({ type: 'signTrial', personId: id, to: 'senior' });
+    if (window.confirm(`${name(p)}: ${how}\n\nYou commit ${terms}`)) send({ type: 'signTrial', personId: id, to: 'senior', wage: wageOffer });
   };
   const bid = () => {
-    if (window.confirm(`Offer ${exact(offer)} for ${name(p)}?\n\nIf accepted you commit a ${exact(offer)} fee and ${exact(bidWage(s, p))} a week. Contract: the season they join, then 3 more.`)) act({ type: 'bid', personId: id, fee: offer });
+    if (window.confirm(`Offer for ${name(p)}?\n\nIf accepted you commit a ${exact(offer)} fee and ${exact(wageOffer)} a week. Contract: the season they join, then 3 more.`)) send({ type: 'bid', personId: id, fee: offer, wage: wageOffer });
   };
+  const wageInput = (
+    <label className="field">Weekly wage (£ per week)<input type="number" inputMode="numeric" min="0" step="50" value={wageText} onChange={(e) => setWageText(e.target.value)} /></label>
+  );
+  const wageHint = <p className="meta">{money ? `Your scout's report suggests ${money.wage[0] === money.wage[1] ? gbp(money.wage[0]) : `${gbp(money.wage[0])}–${gbp(money.wage[1])}`} a week.` : 'No report on their wage: the figure is your judgement. A scout can suggest a range.'}</p>;
+  const refusal = retry !== null && (
+    <div className="card urgent refusal" role="status" tabIndex={-1} ref={pauseNote}>
+      <p><b>They turned down your terms.</b> They will talk again from {dateLabel(retry)} ({retry - s.day} {retry - s.day === 1 ? 'day' : 'days'}).</p>
+    </div>
+  );
 
   return (
     <>
@@ -201,7 +226,7 @@ export function Player({ id }: { id: string }) {
             mine ? [`${Math.round(p.fitness)}%`, p.injuredUntil > s.day ? `Injured ${p.injuredUntil - s.day}d` : 'Fitness'] : [a.knowledge === null ? '—' : `${Math.round(a.knowledge * 100)}%`, 'Knowledge']]} />}
           {!retired && !abroad && <Stats items={[
             ...(trial ? [[gbp(p.cost ?? 0), 'Trial fee'] as [ReactNode, string]] : mine ? [] : [[p.contract ? estimate(money?.price) : '—', 'Likely price'] as [ReactNode, string]]),
-            [wage, p.contract ? 'Wage' : 'Senior wage est.'],
+            [wageShown, p.contract ? 'Wage' : 'Senior wage est.'],
             [p.contract ? `S${p.contract.until + 1}` : '—', 'Contract to'],
           ]} />}
           {trial && p.poolDeadline && <p className="warn pad">Another club may move after {dateLabel(p.poolDeadline)} ({p.poolDeadline - s.day} days){s.assignments.some((x) => x.personId === id && x.due > p.poolDeadline!) ? '. Your scout will not report in time.' : '.'}</p>}
@@ -219,18 +244,26 @@ export function Player({ id }: { id: string }) {
               <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · {tripDays(s, s.userClub, where)} days · {gbp(MONEY.assignment)}</button>
               <p className="meta">{scoutError ?? `Report due ${dateLabel(s.day + tripDays(s, s.userClub, where))}.`}</p>
               {!abroad && <>
-              {trial && agreed && <p className="meta">Agreed with {s.clubs[agreed.clubId].short}: joins when the window opens. {gbp(agreed.fee)} and {gbp(agreed.wage)}/wk are set aside.</p>}
+              {trial && agreed && <p className="meta">Agreed with {s.clubs[agreed.clubId].short}: joins when the window opens. {exact(agreed.fee)} and {exact(agreed.wage)} a week are set aside.</p>}
               {trial && !agreed && <>
-                <button className="primary" disabled={!!trialError} onClick={() => (to === 'senior' ? signSenior() : act({ type: 'signTrial', personId: id, to }))}>{to === 'academy' ? 'Sign to academy' : queue ? 'Agree now, joins next window' : 'Sign to senior squad'} · {gbp(p.cost ?? 0)}</button>
+                {to === 'senior' && <>{wageInput}{wageHint}</>}
+                <button className="primary" disabled={!!trialError || (to === 'senior' && (!wageOffer || retry !== null))} onClick={() => (to === 'senior' ? signSenior() : act({ type: 'signTrial', personId: id, to }))}>{to === 'academy' ? 'Sign to academy' : queue ? 'Agree now, joins next window' : 'Sign to senior squad'} · {gbp(p.cost ?? 0)}</button>
                 {trialError && <p className="warn">{trialError}</p>}
-                {to === 'senior' && queue && !trialError && <p className="meta">Senior registration is closed. Agreeing now sets aside the fee, their wage and a squad place. You see the wage before you commit.</p>}
-                {to === 'academy' && <button className="secondary" disabled={!!seniorError} onClick={signSenior}>{queue ? 'Agree senior contract for next window' : 'Sign straight to senior squad'}</button>}
+                {to === 'senior' && queue && !trialError && <p className="meta">Senior registration is closed. Agreeing now sets aside the fee, the wage you offer and a squad place.</p>}
+                {to === 'academy' && <>{wageInput}{wageHint}</>}
+                {to === 'academy' && <button className="secondary" disabled={!!seniorError || !wageOffer || retry !== null} onClick={signSenior}>{queue ? 'Agree senior contract for next window' : 'Sign straight to senior squad'}</button>}
                 {to === 'academy' && seniorError && seniorError !== trialError && <p className="warn">{seniorError}</p>}
+                {refusal}
               </>}
               {p.squad === 'senior' && <>
-                <label className="field">Offer (£m)<input type="number" inputMode="decimal" min="0" step="0.1" value={fee} onChange={(e) => setFee(e.target.value)} /></label>
-                <p className="meta">Transfer money: {gbp(offerLimit(s, s.userClub, 0))}, before this player's wage. {windowOpen(s) ? 'The window is open.' : 'Agreed deals complete when the window opens.'}</p>
-                <button className="primary" disabled={!(offer > 0)} onClick={bid}>{offer > 0 ? `Offer ${gbp(offer)}` : 'Make offer'}</button>
+                <div className="terms">
+                  <label className="field">Fee (£m)<input type="number" inputMode="decimal" min="0" step="0.1" value={fee} onChange={(e) => setFee(e.target.value)} /></label>
+                  {wageInput}
+                </div>
+                {wageHint}
+                <p className="meta">Transfer money: {gbp(offerLimit(s, s.userClub, wageOffer))}{wageOffer ? ' with this wage' : ", before this player's wage"}. {windowOpen(s) ? 'The window is open.' : 'Agreed deals complete when the window opens.'}</p>
+                <button className="primary" disabled={!(offer > 0 && wageOffer > 0) || retry !== null} onClick={bid}>{offer > 0 ? `Offer ${gbp(offer)}` : 'Make offer'}</button>
+                {refusal}
                 {s.bids.filter((b) => b.personId === id && b.buyer === s.userClub).slice(-1).map((b) => <p key={b.id} className="meta">Last offer: {b.status}. {b.reason}</p>)}
               </>}
               </>}

@@ -1,5 +1,5 @@
 import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
-import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION } from './rules';
+import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION, WAGE_PAUSE } from './rules';
 import type { Fixture, GameState, Person, SeasonLine, Story } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -521,7 +521,8 @@ function compact(s: GameState): void {
   s.txns = s.txns.filter((t) => t.day >= cut);
   // Transaction keys carry the season, day or bid id, so old ones can never be replayed.
   for (const k of Object.keys(s.done)) if (k.startsWith('txn:') || k.startsWith('story:s')) delete s.done[k];
-  for (const k of Object.keys(s.cooldowns)) delete s.cooldowns[k];
+  // A wage refusal in the last days of a season still has to be waited out.
+  for (const k of Object.keys(s.cooldowns)) if (!(k.startsWith('wage:') && s.day - s.cooldowns[k] < WAGE_PAUSE)) delete s.cooldowns[k];
   s.stories = capStories(s, s.stories.filter((x) => x.day >= cut - YEAR || x.type === 'award' || x.clubId === s.userClub));
   s.bids = s.bids.filter((b) => b.day >= cut || b.status === 'completed' || b.status === 'agreed');
   if (s.signings) s.signings = s.signings.filter((x) => x.day >= cut || x.status === 'queued');

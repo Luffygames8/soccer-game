@@ -1,4 +1,4 @@
-import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, WINDOWS, type Role, YEAR } from './rules';
+import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, WAGE_PAUSE, SENIOR_MIN, WINDOWS, type Role, YEAR } from './rules';
 import type { Bid, GameState, Person, Signing } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -144,15 +144,15 @@ export function signTrialError(s: GameState, clubId: string, p: Person, to: 'sen
  * What rules a signing out before terms are discussed. It ignores the wage asked, which follows hidden
  * ability, so a screen can grey out a button without giving that away.
  */
-export const publicSignError = (s: GameState, clubId: string, p: Person, to: 'senior' | 'academy'): string | null =>
-  trialChecks(s, clubId, p, to, undefined, 0)
+export const publicSignError = (s: GameState, clubId: string, p: Person, to: 'senior' | 'academy', wage = 0): string | null =>
+  trialChecks(s, clubId, p, to, undefined, wage)
     // Agreed outside a window, the fee must also survive the wait.
-    ?? (to === 'senior' && !windowOpen(s) ? fundingError(s, clubId, 0, p.cost ?? 0, undefined, true) : null);
+    ?? (to === 'senior' && !windowOpen(s) ? fundingError(s, clubId, wage, p.cost ?? 0, undefined, true) : null);
 
-export function signTrial(s: GameState, clubId: string, personId: string, to: 'senior' | 'academy'): void {
+export function signTrial(s: GameState, clubId: string, personId: string, to: 'senior' | 'academy', offered?: number): void {
   const p = s.people[personId];
   const fee = p.cost ?? 0;
-  const wage = roundWage(wageDemand(s, p));
+  const wage = offered ?? trialAsk(s, p);
   if (fee) {
     spend(s, clubId, fee, `trial:${p.id}:${s.day}`, 'transfer', `Development cost for ${fullName(p)}`);
     s.clubs[clubId].board -= fee;
@@ -169,10 +169,10 @@ export function queueTrialError(s: GameState, clubId: string, p: Person): string
   return trialChecks(s, clubId, p, 'senior') ?? fundingError(s, clubId, roundWage(wageDemand(s, p)), p.cost ?? 0, undefined, true);
 }
 
-export function queueTrial(s: GameState, clubId: string, personId: string): void {
+export function queueTrial(s: GameState, clubId: string, personId: string, offered?: number): void {
   const p = s.people[personId];
   const seq = ++s.serial;
-  (s.signings ??= []).push({ id: `q${seq}`, seq, day: s.day, personId, clubId, fee: p.cost ?? 0, wage: roundWage(wageDemand(s, p)), status: 'queued', reason: 'Joins when the window opens' });
+  (s.signings ??= []).push({ id: `q${seq}`, seq, day: s.day, personId, clubId, fee: p.cost ?? 0, wage: offered ?? trialAsk(s, p), status: 'queued', reason: 'Joins when the window opens' });
   delete p.poolDeadline;
 }
 
@@ -352,18 +352,56 @@ export function offerLimit(s: GameState, clubId: string, wage: number): number {
 /** The weekly wage a player asks of the manager's club. Binding if a bid at it is accepted. */
 export const bidWage = (s: GameState, p: Person): number => roundWage(wageDemand(s, p) * 1.1);
 
-/** The user bids for another club's senior player. */
-export function userBid(s: GameState, personId: string, fee: number): string | null {
+/** The day the manager may offer this player terms again, or null if they may now. */
+export function retryDay(s: GameState, personId: string): number | null {
+  const refused = s.cooldowns[`wage:${personId}`];
+  return refused !== undefined && s.day < refused + WAGE_PAUSE ? refused + WAGE_PAUSE : null;
+}
+const PAUSED = 'They are not ready to talk terms again yet';
+const REFUSED = 'Turned down the terms: they want a better wage';
+
+/** A wage too low is answered without saying what would do, and costs a short wait. */
+function refuseWage(s: GameState, personId: string): void {
+  s.cooldowns[`wage:${personId}`] = s.day;
+}
+
+/** The weekly wage a free or trial player asks. Never shown: the manager makes the offer. */
+const trialAsk = (s: GameState, p: Person): number => roundWage(wageDemand(s, p));
+
+/**
+ * The manager offers a free or trial player a senior contract, to start now or at the next window.
+ * Affordability is judged on the wage offered alone.
+ */
+export function offerTrial(s: GameState, personId: string, wage: number): string | null {
+  const p = s.people[personId];
+  if (!isPrice(wage)) return 'A wage must be a whole, positive amount';
+  if (retryDay(s, personId) !== null) return PAUSED;
+  const now = windowOpen(s);
+  const why = now ? trialChecks(s, s.userClub, p, 'senior', undefined, wage)
+    : trialChecks(s, s.userClub, p, 'senior', undefined, wage) ?? fundingError(s, s.userClub, wage, p.cost ?? 0, undefined, true);
+  if (why) return why;
+  if (wage < trialAsk(s, p)) {
+    refuseWage(s, personId);
+    s.inbox.push({ id: `in-wage-${personId}-${s.day}`, day: s.day, rank: 3, link: `player:${personId}`, title: `${fullName(p)} turns your terms down`, body: REFUSED });
+  } else if (now) signTrial(s, s.userClub, personId, 'senior', wage);
+  else queueTrial(s, s.userClub, personId, wage);
+  return null;
+}
+
+/** The user bids for another club's senior player. An offered wage binds; without one, the player's own figure is used. */
+export function userBid(s: GameState, personId: string, fee: number, offered?: number): string | null {
   const p = s.people[personId];
   // Before anything is recorded: a player abroad can neither be refused nor unsettled by an approach.
   if (p && !sameMarket(s, s.userClub, p)) return ABROAD;
   if (!p?.clubId || p.clubId === s.userClub || p.squad !== 'senior') return 'Not available to bid for';
   if (!isPrice(fee)) return 'An offer must be a whole, positive amount';
-  const wage = bidWage(s, p);
+  if (offered !== undefined && !isPrice(offered)) return 'A wage must be a whole, positive amount';
+  if (retryDay(s, p.id) !== null) return PAUSED;
+  const wage = offered ?? bidWage(s, p);
   const m = spendable(s, s.userClub, wage);
   const limit = offerLimit(s, s.userClub, wage);
   if (fee > limit) return `You can commit at most ${gbp(limit)}`;
-  if (m.wageRoom < 0) return `Their wage of ${gbp(wage)} a week would break the wage cap`;
+  if (m.wageRoom < 0) return `A wage of ${gbp(wage)} a week would break the wage cap`;
   if (seniorPlaces(s, s.userClub) >= SENIOR_MAX) return 'Your senior squad is full';
   if (agreedDeal(s, p.id)) return 'They have already agreed a move';
   const blocked = sellError(s, p);
@@ -380,6 +418,11 @@ export function userBid(s: GameState, personId: string, fee: number): string | n
   const rival = members(s, s.userClub, 'senior').filter((x) => x.role === p.role).map(ovr);
   if (rival.length && Math.max(...rival) >= ovr(p) + 6) {
     newBid(s, s.userClub, p, fee, wage, 'The player declined: too little chance of playing').status = 'rejected';
+    return null;
+  }
+  if (wage < bidWage(s, p)) {
+    refuseWage(s, p.id);
+    newBid(s, s.userClub, p, fee, wage, REFUSED).status = 'rejected';
     return null;
   }
   return agree(s, newBid(s, s.userClub, p, fee, wage, 'Terms agreed'));

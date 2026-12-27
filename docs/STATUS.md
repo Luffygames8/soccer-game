@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 190 pass (was 37) |
+| Unit and scenario tests | `npm test` | 195 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -221,9 +221,9 @@ Open from Club settings or `?fixture=two-league`. It has its own database (`foot
 - Known limits: "last five appearances" is empty at the start of a season (match detail is cleared at rollover); the domestic league's later ids and names can differ from an ordinary career of the same seed; not tried on a real phone.
 
 ## What a manager learns about other players' money
-Nothing on the page before scouting: no price or unsigned wage, a blank offer, and the club's general budget. After scouting, ranges from the saved report and public facts (`moneyEstimate`, `src/ui/view.ts`); the seller's true floor is never shown. Offers and senior signings confirm the exact fee and wage first. Fees of sales the manager was no party to show as undisclosed. Screens must use `publicSignError`, not the real check, to enable signing.
+Nothing on the page before scouting: no price or unsigned wage, a blank offer, and the club's general budget. After scouting, ranges from the saved report and public facts (`moneyEstimate`, `src/ui/view.ts`); the seller's true floor is never shown. The manager types the weekly wage for any external senior signing; it binds, and affordability is judged on it alone. Too low is refused without a figure and pauses that player's talks for 7 days (`cooldowns['wage:<id>']`, kept across the changeover). Offers confirm the typed figures first. Fees of sales the manager was no party to show as undisclosed. Screens must use `publicSignError`, not the real check, to enable signing.
 
-Open for the designer: the confirmation and refusal notices state the wage asked, which follows true ability and can be read then cancelled; averaging displayed attributes approximates true ability; existing contract wages follow ability; a public transfer plea implies the bid was near the floor.
+Still follows ability: averaging displayed attributes approximates it (being corrected); existing contract wages; a public transfer plea implies the bid was near the floor.
 
 ## Season changeover speed (2A.1)
 Year 25, two leagues, seed 1, same build machine, median of 15: 1220 -> 714 ms (one league 364 -> 197 ms); a completed round is unchanged (439 -> 441 ms; an earlier 215 ms figure only timed the stop before the match). Results are byte-identical: `tests/parity-late.longrun.ts` holds two-league and 25-year careers, `tests/perf.longrun.ts` times the steps. The expensive signing checks now stop at the first candidate that passes, so `signTrialError` and `promoteError` must stay pure. `members()` scanning everyone who ever played is the largest remaining cost.

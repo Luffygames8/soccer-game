@@ -6,7 +6,7 @@ import type { Delegation, GameState } from './types';
 import { newGame } from './generate';
 import { nextFixture, playRound, rollover, seasonComplete, startSeason, tick } from './season';
 import { assign, assignmentError, discover, dossier, followUpError, openingTrialists } from './scout';
-import { answerBid, move, promote, promoteError, endCover, register, registerError, releaseError, renew, renewError, signTrial, signTrialError, userBid, queueTrial, queueTrialError, windowOpen } from './market';
+import { answerBid, move, promote, promoteError, endCover, register, registerError, releaseError, renew, renewError, signTrial, signTrialError, userBid, offerTrial, queueTrial, queueTrialError, windowOpen } from './market';
 import { decide } from './media';
 import { assess, clubsOf, inducted } from './legacy';
 import { autoLineup } from './squad';
@@ -20,8 +20,8 @@ export type Command =
   | { type: 'followUp'; findId: string; personId: string }
   | { type: 'pauseReports'; value: boolean }
   | { type: 'shortlist'; personId: string }
-  | { type: 'signTrial'; personId: string; to: 'senior' | 'academy' }
-  | { type: 'bid'; personId: string; fee: number }
+  | { type: 'signTrial'; personId: string; to: 'senior' | 'academy'; wage?: number }
+  | { type: 'bid'; personId: string; fee: number; wage?: number }
   | { type: 'answerBid'; bidId: string; answer: 'accept' | 'decline' | 'counter'; counter?: number }
   | { type: 'promote'; personId: string } | { type: 'release'; personId: string } | { type: 'renew'; personId: string } | { type: 'register'; personId: string }
   | { type: 'focus'; personId: string; focus: Family | null }
@@ -123,6 +123,12 @@ function run(s: GameState, c: Command): string | null {
     case 'shortlist': { const d = dossier(s, c.personId); d.shortlisted = !d.shortlisted; return null; }
     case 'signTrial': {
       const p = s.people[c.personId];
+      // A senior contract on an offered wage is a negotiation; academy places and fees are fixed.
+      if (c.to === 'senior' && c.wage !== undefined) {
+        const why = offerTrial(s, c.personId, c.wage);
+        if (!why && s.delegation.lineup) s.lineup = autoLineup(s, s.userClub);
+        return why;
+      }
       if (c.to === 'senior' && !windowOpen(s)) {
         const why = queueTrialError(s, s.userClub, p);
         if (why) return why;
@@ -135,7 +141,7 @@ function run(s: GameState, c: Command): string | null {
       if (s.delegation.lineup) s.lineup = autoLineup(s, s.userClub);
       return null;
     }
-    case 'bid': return userBid(s, c.personId, c.fee);
+    case 'bid': return userBid(s, c.personId, c.fee, c.wage);
     case 'answerBid': {
       const err = answerBid(s, c.bidId, c.answer, c.counter);
       if (!err && s.delegation.lineup) s.lineup = autoLineup(s, s.userClub);
