@@ -8,6 +8,8 @@ import type { Club, GameState, Person, SeasonLine } from './types';
 import { ovr, roleScore } from './ratings';
 
 export const SCHEMA = 8;
+/** The two-league test world is disposable: it opens only in the exact build family that made it. */
+export const FIXTURE_SCHEMA = 1000 + SCHEMA;
 
 export function emptyLine(season: number, clubId: string): SeasonLine {
   return {

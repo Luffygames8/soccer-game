@@ -45,6 +45,8 @@ export interface Person {
   poolDeadline?: number;
   /** Match-day cover above the squad maximum: no permanent place, and gone once the squad can cope. */
   temporary?: boolean;
+  /** Which league's clubs can register them. Absent means the player's own league. */
+  league?: string;
 }
 
 export interface Observation {
@@ -83,6 +85,8 @@ export interface Club {
 export interface Fixture {
   id: string; season: number; round: number; day: number; home: string; away: string;
   result: MatchResult | null;
+  /** Absent means the player's own league. */
+  competition?: string;
 }
 
 export interface Stint { personId: string; clubId: string; role: Role; label: string; from: number; to: number }
@@ -140,6 +144,7 @@ export interface Candidate {
 export interface Award {
   id: string; season: number; day: number; kind: 'player' | 'youth'; winners: string[];
   candidates: Candidate[]; note: string;
+  competition?: string;
 }
 
 export interface Milestone { id: string; day: number; personId: string; clubId: string; type: string; text: string }
@@ -160,6 +165,12 @@ export interface SeasonSummary {
   champion: string; userRank: number; topScorer: { personId: string; goals: number } | null;
   surprise: string; decision: string; next: string;
 }
+
+export interface LeagueSeason {
+  season: number; champion: string; table: SeasonSummary['table']; topScorer: SeasonSummary['topScorer'];
+}
+/** A league other than the player's own. */
+export interface League { id: string; name: string; region: string; clubIds: string[]; history: LeagueSeason[] }
 
 export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean; offers?: boolean; coaching?: boolean }
 
@@ -203,5 +214,7 @@ export interface GameState {
   signings?: Signing[];
   projects?: Project[];
   coaching?: CoachingPlace[];
-  fixtureMode?: 'veteran';
+  /** Only in the two-league test world. */
+  leagues?: League[];
+  fixtureMode?: 'veteran' | 'two-league';
 }

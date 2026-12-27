@@ -1,6 +1,6 @@
 import { REGIONS } from './data';
 import type { GameState } from './types';
-import { SCHEMA } from './generate';
+import { FIXTURE_SCHEMA, SCHEMA } from './generate';
 import { isPrice } from './money';
 import { COACHING, SPONSOR_RANGE, PROJECTS } from './rules';
 import { APPROACH, FORMATIONS, ROLES, ROUND_DAYS, RULES_VERSION, YEAR } from './rules';
@@ -39,7 +39,10 @@ export function parseSave(text: string): GameState {
   try { raw = JSON.parse(text); } catch { fail('That file is not a career save'); }
   if (!isObject(raw) || typeof raw.schema !== 'number') fail('That file is not a career save');
   const version = (raw as Obj).schema as number;
-  if (version > SCHEMA) throw new NewerSaveError('This save was made by a newer version of the game. Update before opening it.');
+  // The two-league test world has its own numbering, so a build without it calls the save newer, not damaged.
+  const expected = (raw as Obj).fixtureMode === 'two-league' ? FIXTURE_SCHEMA : SCHEMA;
+  if (expected === FIXTURE_SCHEMA && version !== expected) throw new NewerSaveError('This test world was made by a different version of the game. Start a new one.');
+  if (version > expected) throw new NewerSaveError('This save was made by a newer version of the game. Update before opening it.');
   if (version < 1) fail('This save is too old to migrate');
   need(Number.isInteger(version), 'schema');
   // Newer match rules mean a newer game too: leave the save alone rather than call it damaged.
@@ -50,7 +53,7 @@ export function parseSave(text: string): GameState {
     repair(raw as Obj);
     check(raw as Obj);
     // An older build would play a newer career by the wrong rules, so what is stored from now on says so.
-    (raw as Obj).schema = SCHEMA;
+    (raw as Obj).schema = expected;
   } catch (e) {
     // Anything the checks did not anticipate is still a damaged save, never a crash.
     if (e instanceof SaveError) throw e;
@@ -175,7 +178,7 @@ function check(s: Obj): void {
     personOrNull(a.personId, 'assignment');
   }
 
-  checkFixtures(s, clubIds as string[], club, person);
+  checkLeagues(s, clubIds as string[], clubs, people, club, person);
 
   for (const t of rows(s.txns, 'transactions')) { fields(t, 'transaction', ['day', 'amount'], ['key', 'kind']); pence(t.amount, 'transaction amount'); club(t.clubId, 'transaction'); }
   const done = s.done as Obj;
@@ -303,13 +306,69 @@ function check(s: Obj): void {
   }
 }
 
+/** One league, unless this is the two-league test world, where nothing may cross between them. */
+function checkLeagues(s: Obj, domestic: string[], clubs: Obj, people: Obj, club: (v: unknown, what: string) => void, person: (v: unknown, what: string) => void): void {
+  const all = rows(s.fixtures, 'fixtures');
+  const persons = Object.values(people) as Obj[];
+  const awards = rows(s.awards, 'awards');
+  if (s.fixtureMode !== 'two-league') {
+    need(s.leagues === undefined && persons.every((p) => p.league === undefined)
+      && all.every((f) => f.competition === undefined) && awards.every((a) => a.competition === undefined), 'a second league');
+    checkFixtures(s, all, domestic, club, person);
+    return;
+  }
+  const extra = rows(s.leagues, 'leagues');
+  need(extra.length > 0, 'leagues');
+  const home = new Map<unknown, string | undefined>(domestic.map((c) => [c, undefined]));
+  for (const l of extra) {
+    fields(l, 'league', [], ['id', 'name', 'region']);
+    need(l.id !== 'domestic' && !String(l.id).includes(':'), 'league id');
+    for (const c of list(l.clubIds, 'league clubs')) { club(c, 'league'); need(!home.has(c), 'a club in two leagues'); home.set(c, l.id as string); }
+  }
+  need(Object.keys(clubs).every((c) => home.has(c)), 'a club in no league');
+  const ids = extra.map((l) => l.id as string);
+  need(new Set(ids).size === ids.length, 'duplicate league');
+  for (const p of persons) {
+    need(p.league === undefined || ids.includes(p.league as string), 'player league');
+    if (p.clubId !== null) need(p.league === home.get(p.clubId), 'registration across leagues');
+  }
+  need(all.every((f) => f.competition === undefined || ids.includes(f.competition as string)), 'fixture league');
+  need(awards.every((a) => a.competition === undefined || ids.includes(a.competition as string)), 'award league');
+  need(new Set(awards.map((a) => a.id)).size === awards.length, 'duplicate award');
+  need(new Set(all.map((f) => f.id)).size === all.length, 'duplicate fixture');
+  const inLeague = (id: string | undefined) => all.filter((f) => f.competition === id);
+  for (const id of [undefined, ...ids]) {
+    const mine = inLeague(id);
+    need(mine.every((f) => home.get(f.home) === id && home.get(f.away) === id), 'fixture across leagues');
+    checkFixtures(s, mine, id === undefined ? domestic : [...home].filter(([, l]) => l === id).map(([c]) => c as string), club, person);
+  }
+  // The leagues share a calendar: a round is played everywhere or nowhere.
+  const played = new Map<string, boolean>();
+  for (const f of all) {
+    const key = `${f.season as number}:${f.round as number}`;
+    need(!played.has(key) || played.get(key) === (f.result !== null), 'leagues out of step');
+    played.set(key, f.result !== null);
+  }
+  for (const l of extra) {
+    const past = rows(l.history, 'league history');
+    need(past.length === (s.season as number), 'league history');
+    past.forEach((h, i) => {
+      need(h.season === i, 'league history');
+      const table = rows(h.table, 'league history');
+      for (const r of table) need(home.get(r.clubId) === l.id, 'league history club');
+      need(table.length > 0 && h.champion === table[0].clubId, 'league champion');
+      if (h.topScorer !== null) person(obj(h.topScorer, 'league history').personId, 'league history');
+    });
+  }
+}
+
 /** Whole double round robins, played in order, with the calendar between the last result and the next match. */
-function checkFixtures(s: Obj, clubIds: string[], club: (v: unknown, what: string) => void, person: (v: unknown, what: string) => void): void {
+function checkFixtures(s: Obj, fixtures: Obj[], clubIds: string[], club: (v: unknown, what: string) => void, person: (v: unknown, what: string) => void): void {
   const season = s.season as number, day = s.day as number;
   const rounds = 2 * (clubIds.length - 1);
   const bySeason = new Map<number, Obj[]>();
   const ids = new Set<unknown>();
-  for (const f of rows(s.fixtures, 'fixtures')) {
+  for (const f of fixtures) {
     fields(f, 'fixture', ['season', 'round', 'day'], ['id', 'home', 'away']);
     club(f.home, 'fixtures'); club(f.away, 'fixtures');
     need(!ids.has(f.id), 'duplicate fixture');

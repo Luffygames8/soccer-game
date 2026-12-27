@@ -1,15 +1,18 @@
 import type { GameState } from '../sim/types';
 import { NewerSaveError, parseSave, serialize } from '../sim/save';
 
-const DB = 'football-annual';
+/** The two-league test world has a database of its own, so it can never touch a real career. */
+export type Store = 'career' | 'two-league';
+const DB: Record<Store, string> = { career: 'football-annual', 'two-league': 'football-annual-two-league' };
+const storeFor = (state: GameState): Store => (state.fixtureMode === 'two-league' ? 'two-league' : 'career');
 const STORE = 'career';
 
 /** The save this session last read or wrote successfully, so it need not be re-checked on every action. */
-let trusted: string | undefined;
+const trusted: Partial<Record<Store, string>> = {};
 
-function open(): Promise<IDBDatabase> {
+function open(which: Store): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
+    const req = indexedDB.open(DB[which], 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -24,9 +27,9 @@ function read(db: IDBDatabase, key: string): Promise<string | undefined> {
   });
 }
 
-function inspect(text: string | undefined): 'valid' | 'damaged' | 'newer' | 'absent' {
+function inspect(which: Store, text: string | undefined): 'valid' | 'damaged' | 'newer' | 'absent' {
   if (text === undefined) return 'absent';
-  if (text === trusted) return 'valid';
+  if (text === trusted[which]) return 'valid';
   try { parseSave(text); return 'valid'; } catch (e) { return e instanceof NewerSaveError ? 'newer' : 'damaged'; }
 }
 
@@ -39,7 +42,8 @@ export async function writeCareer(state: GameState): Promise<void> {
   const text = serialize(state);
   // Never store what a reload would refuse: the last good save and its backup stay as they are.
   parseSave(text);
-  const db = await open();
+  const which = storeFor(state);
+  const db = await open(which);
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
@@ -48,7 +52,7 @@ export async function writeCareer(state: GameState): Promise<void> {
       const prior = store.get('current');
       prior.onsuccess = () => {
         const current = prior.result as string | undefined;
-        const found = inspect(current);
+        const found = inspect(which, current);
         if (found === 'newer') {
           refused = new NewerSaveError('A newer version of the game has saved this career. Reload to update.');
           tx.abort();
@@ -62,29 +66,29 @@ export async function writeCareer(state: GameState): Promise<void> {
       tx.onerror = () => reject(refused ?? tx.error);
       tx.onabort = () => reject(refused ?? tx.error);
     });
-    trusted = text;
+    trusted[which] = text;
   } finally {
     db.close();
   }
 }
 
 /** The stored text exactly as it is, so a career that will not open can still be exported. */
-export async function rawCareer(): Promise<string | null> {
-  const db = await open();
+export async function rawCareer(which: Store = 'career'): Promise<string | null> {
+  const db = await open(which);
   const [current, backup] = [await read(db, 'current'), await read(db, 'backup')];
   db.close();
   return current === undefined ? null : JSON.stringify({ current, backup: backup ?? null });
 }
 
 /** Reads only. Opening a career changes nothing on the device. */
-export async function loadCareer(): Promise<{ state: GameState | null; warning: string | null }> {
-  const db = await open();
+export async function loadCareer(which: Store = 'career'): Promise<{ state: GameState | null; warning: string | null }> {
+  const db = await open(which);
   const [current, backup] = [await read(db, 'current'), await read(db, 'backup')];
   db.close();
   if (current === undefined) return { state: null, warning: null };
   try {
     const state = parseSave(current);
-    trusted = current;
+    trusted[which] = current;
     return { state, warning: null };
   } catch (e) {
     // A newer save must be left alone rather than replaced with the older backup.
