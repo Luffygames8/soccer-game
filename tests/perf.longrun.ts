@@ -1,7 +1,7 @@
 // Where a two-league season changeover spends its time (TEST FIXTURE). Run with nothing else running:
 //   npx vitest run --config vitest.longrun.config.ts tests/perf.longrun.ts
 // The careers timed are built once and cached in PERF_DIR (if set), so a before and an after time the same states.
-import { test } from 'vitest';
+import { expect, test } from 'vitest';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { twoLeagueCareer } from '../src/sim/fixtures';
 import { createCareer, dispatch, fullSeason, must, playMatch, settle } from './helpers';
@@ -35,6 +35,25 @@ function states(config: 'one' | 'two'): Record<number, GameState> {
   return made;
 }
 
+/** The settled state whose next Play command resolves the coming round, checked to resolve it exactly once. */
+function beforeRound(from: GameState): { ready: GameState; round: number } {
+  const target = nextFixture(from)!.id;
+  const played = (s: GameState) => s.fixtures.filter((f) => f.season === s.season && f.result).length;
+  let ready = from;
+  for (let guard = 0; guard < 40; guard++) {
+    const out = dispatch(ready, { type: 'play' });
+    expect(out.error).toBeNull();
+    if (out.state.fixtures.find((f) => f.id === target)!.result) {
+      expect(played(ready)).toBe(0);
+      expect(out.state.fixtures.filter((f) => f.id === target && f.result)).toHaveLength(1);
+      expect(played(out.state)).toBe(from.fixtureClubs.length / 2 * (1 + (from.leagues?.length ?? 0)));
+      return { ready, round: played(out.state) };
+    }
+    ready = settle(out.state);
+  }
+  throw new Error('the round was never played');
+}
+
 function time(label: string, run: () => void): string {
   const ms: number[] = [];
   for (let i = 0; i < RUNS; i++) { const at = performance.now(); run(); ms.push(performance.now() - at); }
@@ -57,10 +76,13 @@ test('where the time goes: median (slowest) ms over repeated runs', () => {
       }
       const after = dispatch(before, { type: 'endSeason', letContractsLapse: true }).state;
       const text = serialize(after);
+      // Two different commands after a changeover: the first may only stop for news, so both are timed.
       const eve = settle(after);
+      const { ready, round } = beforeRound(eve);
       out(`${config} year ${year} (ms): ${[
         time('changeover command', () => dispatch(before, { type: 'endSeason', letContractsLapse: true })),
-        time('match command', () => dispatch(eve, { type: 'play' })),
+        time('to first interruption', () => dispatch(eve, { type: 'play' })),
+        time(`round of ${round} played`, () => dispatch(ready, { type: 'play' })),
         time('copy', () => structuredClone(before)),
         time('serialize', () => serialize(after)),
         time('parse+validate', () => parseSave(text)),
