@@ -925,12 +925,116 @@ async function hiddenFigures(width, height) {
   await context.close();
 }
 
+/** A development plan set, followed through a match, handed back to the staff and kept through a reload. */
+async function developmentPlans(width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
+  const page = await context.newPage();
+  page.on('dialog', (d) => d.accept());
+  page.on('pageerror', (e) => failures.push(`${width} plans: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width} plans: console ${m.text()}`); });
+  const tag = `${width}-plans`;
+  const tab = (name) => page.locator('nav').getByRole('button', { name, exact: true }).click();
+  const button = (name) => page.getByRole('button', { name }).first();
+  const saved = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const req = indexedDB.open('football-annual', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction('career');
+      const current = tx.objectStore('career').get('current');
+      tx.oncomplete = () => { req.result.close(); resolve(JSON.parse(current.result)); };
+    };
+  }));
+  const plan = page.locator('.screen section', { has: page.getByRole('heading', { name: 'Development plan' }) });
+  const layout = async (name, at = plan) => {
+    const bad = await page.evaluate(() => {
+      const main = document.querySelector('.screen');
+      return {
+        overflow: main.scrollWidth > main.clientWidth,
+        clipped: [...main.querySelectorAll('button, .col, h2, h3, b, small, .growth span')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.textContent.slice(0, 30)),
+        small: [...main.querySelectorAll('button, select, label.check')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44); }).map((e) => e.textContent.slice(0, 20)),
+      };
+    });
+    check(!bad.overflow, `${tag} ${name}: horizontal overflow`);
+    check(!bad.clipped.length, `${tag} ${name}: clipped ${bad.clipped.slice(0, 4).join(' | ')}`);
+    check(!bad.small.length, `${tag} ${name}: targets under 44px ${bad.small.slice(0, 4).join(' | ')}`);
+    if (await at.count()) await at.first().evaluate((el) => el.scrollIntoView());
+    await page.screenshot({ path: `${shots}/${tag}-${name}.png` });
+  };
+
+  await page.goto(url);
+  await button('Play match').waitFor();
+  const start = await saved();
+  const kid = Object.values(start.people).find((p) => p.clubId === start.userClub && p.squad === 'academy' && p.role !== 'GK' && p.injuredUntil <= start.day);
+  const stored = async () => (await saved()).people[kid.id];
+  const open = async () => {
+    await tab('Academy');
+    await page.getByRole('tab', { name: 'Prospects' }).click();
+    await page.locator('.screen .row:has(.portrait)', { hasText: `${kid.first[0]}. ${kid.last}` }).first().click();
+  };
+  await open();
+  await plan.waitFor();
+  const focus = plan.getByRole('group', { name: 'Training focus' }).getByRole('button');
+  await focus.nth(1).click();
+  check(await focus.nth(1).getAttribute('aria-pressed') === 'true' && (await stored()).planOwn === true && !!(await stored()).focus, `${tag}: focus not set as your own`);
+  await layout('focus');
+  const select = plan.getByLabel('New position');
+  await select.selectOption({ index: 1 });
+  await plan.getByRole('button', { name: 'Start position training' }).press('Enter');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Second position', null, { timeout: 2000 }).catch(() => failures.push(`${tag}: focus lost on starting position training`));
+  const bar = plan.getByRole('progressbar');
+  check(await bar.getAttribute('aria-valuenow') === '0' && !!(await stored()).retrain, `${tag}: position training not started`);
+  const text = await page.locator('.screen').textContent();
+  check(!/ceiling|curve|early bloomer|late bloomer/i.test(text), `${tag}: hidden development detail on screen`);
+  await layout('learning');
+  for (let i = 0; i < 5 && !await page.getByRole('heading', { name: 'Full time' }).count(); i++) {
+    await tab('Home');
+    // Answers within half a second of Play are ignored as part of the same double tap.
+    await page.waitForTimeout(520);
+    if (await button('Decline all offers').count()) await button('Decline all offers').click();
+    await page.waitForTimeout(520);
+    await button('Play match').click();
+  }
+  await page.getByRole('heading', { name: 'Full time' }).waitFor({ timeout: 5000 });
+  await open();
+  const done = (await stored()).retrain?.done;
+  check(done > 0 && Number(await bar.getAttribute('aria-valuenow')) === Math.floor(done * 100), `${tag}: progress not shown after a round (${done})`);
+  check(await plan.locator('.growth').count() === 1, `${tag}: no progress history after a round`);
+  await layout('history', plan.getByRole('heading', { name: 'Progress' }));
+  await tab('Academy');
+  await page.getByRole('tab', { name: 'Training' }).click();
+  check((await page.locator('.screen').textContent()).includes('Learning '), `${tag}: academy list lacks position training`);
+  const delegate = page.getByRole('checkbox', { name: 'Staff set plans each season' });
+  check(await delegate.isChecked(), `${tag}: plan delegation not on at first`);
+  await delegate.click();
+  check((await saved()).delegation.training === false, `${tag}: plan delegation not saved`);
+  await delegate.click();
+  await layout('academy', page.getByRole('tablist'));
+  await open();
+  await plan.getByRole('button', { name: 'Use staff plan' }).click();
+  const after = await stored();
+  check(!after.planOwn && after.retrain?.done === done, `${tag}: staff plan not applied, or it lost progress`);
+  check((await plan.textContent()).includes('Following the staff plan'), `${tag}: staff plan not shown as followed`);
+  await layout('staff', plan.locator('.card'));
+  await page.reload();
+  await page.locator('.clubbar').waitFor();
+  await open();
+  const kept = await stored();
+  check(!kept.planOwn && kept.retrain?.done === done && kept.focus === after.focus && Number(await bar.getAttribute('aria-valuenow')) === Math.floor(done * 100), `${tag}: plan lost on reload`);
+  await plan.getByRole('button', { name: 'Stop position training' }).click();
+  check(!(await stored()).retrain && await select.count() === 1, `${tag}: position training not stopped`);
+  await tab('Squad');
+  check(!(await page.locator('.screen').textContent()).includes('undefined'), `${tag}: squad text broken`);
+  await context.close();
+}
+
 await hiddenFigures(375, 812);
 await hiddenFigures(430, 932);
 await run(375, 812, true);
 await run(430, 932, false);
 await scoutingTrial(375, 812);
 await scoutingTrial(430, 932);
+await developmentPlans(375, 812);
+await developmentPlans(430, 932);
 await browser.close();
 await sim.close();
 server.httpServer.close();

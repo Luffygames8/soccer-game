@@ -1,4 +1,4 @@
-import { FAMILIES, FAMILY_SKILLS, ROLE_WEIGHTS, YEAR, type Family, type Role } from './rules';
+import { FAMILIES, FAMILY_SKILLS, ROLE_WEIGHTS, YEAR, type Family, type Role, RETRAIN } from './rules';
 import type { Person } from './types';
 import { mean } from './rng';
 
@@ -14,7 +14,8 @@ export const ovr = (p: Person): number => Math.max(...[p.role].map((r) => roleSc
 
 export function familiarity(p: Person, role: Role): number {
   if ((p.role === 'GK') !== (role === 'GK')) return 40; // no emergency keepers by toggling position
-  if (p.role === role) return 0;
+  // Learning another position unsettles their own a little: the plan is not free, even for someone past growing.
+  if (p.role === role) return p.retrain ? RETRAIN.penalty : 0;
   return p.secondary.includes(role) ? 3 : 9;
 }
 

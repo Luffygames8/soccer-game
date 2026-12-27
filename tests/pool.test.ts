@@ -1,3 +1,4 @@
+import { RULES_VERSION } from '../src/sim/rules';
 import { expect, test } from 'vitest';
 import { createCareer, fullSeasonEnd, must, playMatch, settle } from './helpers';
 import { LOCAL_CONTACT, localTip } from '../src/sim/scout';
@@ -73,7 +74,7 @@ test('an existing career keeps its people and takes the wider pool at its next s
   s = midSeason(s);
   expect(pool(s, 'Iberia')).toHaveLength(0);
   const next = finish(s);
-  expect(next.rules).toBe(4);
+  expect(next.rules).toBe(RULES_VERSION);
   expect(added(next, 'y1.0.1.')).toHaveLength(POOL.away);
   for (const id of before) expect(next.people[id]).toBeDefined();
 });

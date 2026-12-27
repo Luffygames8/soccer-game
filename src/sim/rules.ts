@@ -1,6 +1,6 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
-/** 2: goalkeepers influence saves. 3: academy coaching is individual. A career moves up only at a season boundary. */
-export const RULES_VERSION = 4;
+/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. A career moves up only at a season boundary. */
+export const RULES_VERSION = 5;
 /** Rules 2 keeper effect: half of the old influence on shot volume now acts on each shot on target. */
 export const KEEPER = { average: 65, span: 20, conversion: 0.15, scale: 28 };
 /** The chance a shot of this quality would have against an average keeper, given it is on target. */
@@ -51,6 +51,12 @@ export const SECONDARY_ROLES: Record<Role, Role[]> = {
   GK: [], CB: ['FB', 'DM'], FB: ['W', 'CB'], DM: ['CM', 'CB'],
   CM: ['AM', 'DM'], AM: ['CM', 'W'], W: ['AM', 'ST'], ST: ['W', 'AM'],
 };
+
+/**
+ * Position training. `share` of each round's growth is forgone, `penalty` is paid in the
+ * player's own position meanwhile, and the move takes `near` or `far` fit rounds.
+ */
+export const RETRAIN = { share: 0.25, penalty: 1, near: 14, far: 28, maxSecondary: 2 };
 
 export type Line = 'GK' | 'DEF' | 'MID' | 'FWD';
 export const ROLE_LINE: Record<Role, Line> = {
@@ -123,4 +129,16 @@ export type ProjectKind = keyof typeof PROJECTS;
 export const COACHING = {
   places: 2, bonus: 0.1, cap: 0.5, maxAge: 18, worthwhile: 8,
   cushion: { academy: 0, trader: 0.5, challenger: 0.5, veteran: 1 },
+};
+
+/** What a focus is called for each position. The numbers behind them are the skill families. */
+export const PLAN_NAMES: Record<Role, Partial<Record<Family, string>>> = {
+  GK: { K: 'Shot-stopping and command', C: 'Distribution', M: 'Footwork', P: 'Presence' },
+  CB: { D: 'Stopper', P: 'Aerial dominance', C: 'Ball-playing', T: 'Composure on the ball', M: 'Recovery pace', A: 'Set-piece threat' },
+  FB: { D: 'Defensive full-back', M: 'Overlapping runner', C: 'Delivery', P: 'Engine', T: 'Inverted touch', A: 'Arriving in the box' },
+  DM: { D: 'Ball winner', C: 'Deep playmaker', P: 'Enforcer', M: 'Cover ground', T: 'Press resistance', A: 'Long-range threat' },
+  CM: { C: 'Playmaker', T: 'Ball carrier', D: 'Box-to-box defending', M: 'Mobility', A: 'Late runs', P: 'Work and strength' },
+  AM: { C: 'Creator', T: 'Close control', A: 'Second striker', M: 'Burst', D: 'Pressing', P: 'Strength' },
+  W: { M: 'Speed', T: 'Dribbler', A: 'Inside forward', C: 'Crosser', D: 'Tracking back', P: 'Strength' },
+  ST: { A: 'Finisher', P: 'Target forward', M: 'Runner in behind', T: 'Link play', C: 'Deep-lying forward' },
 };

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, type Family } from '../sim/rules';
+import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS } from '../sim/rules';
 import { gbp } from '../sim/money';
 import { tripDays } from '../sim/projects';
 import { NAMES } from '../sim/data';
@@ -12,6 +12,7 @@ import { canBuy, leagueOf, sameMarket } from '../sim/leagues';
 import { ovr } from '../sim/ratings';
 import type { Person } from '../sim/types';
 import { Portrait } from './art';
+import { DevelopmentPlan } from './Plan';
 import { Header, Section, Stats, Tabs, useGame } from './common';
 import { ability, dateLabel, moneyEstimate, name, playerAge, seasonLabel } from './view';
 
@@ -286,12 +287,8 @@ export function Player({ id }: { id: string }) {
             <>
               <Section title="Development">
                 <p className="pad">{debut !== undefined ? (debut < 0 ? 'Senior debut came before this career.' : `Senior debut ${dateLabel(debut)}.`) : 'No senior debut yet.'} Trust {Math.round(p.trust)} · Confidence {Math.round(p.confidence)}</p>
-                <div className="controls"><label>Training focus<select value={p.focus ?? ''} onChange={(e) => act({ type: 'focus', personId: id, focus: (e.target.value || null) as Family | null })}>
-                  <option value="">Balanced (delegated)</option>
-                  {FAMILIES.filter((f) => ROLE_WEIGHTS[p.role][f]).map((f) => <option key={f} value={f}>{FAMILY_NAMES[f]}</option>)}
-                </select></label></div>
-                <p className="meta pad">A focus shifts which skills grow. It does not add growth.</p>
               </Section>
+              {(p.squad === 'senior' || p.squad === 'academy') && <DevelopmentPlan key={id} person={p} />}
               <div className="actions">
                 {p.squad === 'academy' && <>
                   <p className="meta">Promotion costs {gbp(roundWage(wageDemand(s, p)))} a week. First-team competition: {incumbents.slice(0, 3).map((x) => `${x.last} (${Math.round(ovr(x))})`).join(', ') || 'none'}. A promotion does not guarantee a start.</p>

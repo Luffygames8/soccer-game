@@ -1,3 +1,4 @@
+import { RULES_VERSION } from '../src/sim/rules';
 import { expect, test } from 'vitest';
 import { createCareer, fullSeasonEnd, playMatch } from './helpers';
 import { gapPlaces, rebuildSquad, stretched, weeklyWage } from '../src/sim/planning';
@@ -172,7 +173,7 @@ test('an old-rules career rebuilds only from its next rollover', () => {
   s.rules = 3;
   for (const c of ai(s)) s.clubs[c].cash = POOR;
   const next = fullSeasonEnd(s);
-  expect(next.rules).toBe(4);
+  expect(next.rules).toBe(RULES_VERSION);
   expect(next.transfers.filter((t) => t.day === next.season * 364 && !t.to)).toEqual([]);
 });
 

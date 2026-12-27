@@ -7,6 +7,8 @@ import { newGame } from './generate';
 import { nextFixture, playRound, rollover, seasonComplete, startSeason, tick } from './season';
 import { assign, assignmentError, discover, dossier, followUpError, openingTrialists } from './scout';
 import { answerBid, move, promote, promoteError, endCover, register, registerError, releaseError, renew, renewError, signTrial, signTrialError, userBid, offerTrial, pauseError, queueTrial, queueTrialError, windowOpen } from './market';
+import { applyStaffPlan, planned, retrainError } from './plans';
+import { FAMILIES, type Role } from './rules';
 import { decide } from './media';
 import { assess, clubsOf, inducted } from './legacy';
 import { autoLineup } from './squad';
@@ -25,6 +27,8 @@ export type Command =
   | { type: 'answerBid'; bidId: string; answer: 'accept' | 'decline' | 'counter'; counter?: number }
   | { type: 'promote'; personId: string } | { type: 'release'; personId: string } | { type: 'renew'; personId: string } | { type: 'register'; personId: string }
   | { type: 'focus'; personId: string; focus: Family | null }
+  | { type: 'retrain'; personId: string; role: Role | null }
+  | { type: 'staffPlan'; personId: string }
   | { type: 'promise'; personId: string }
   | { type: 'decide'; storyId: string; choice: string }
   | { type: 'nominate'; personId: string }
@@ -185,7 +189,27 @@ function run(s: GameState, c: Command): string | null {
     case 'focus': {
       const p = s.people[c.personId];
       if (p?.clubId !== s.userClub) return 'Not your player';
+      if (c.focus !== null && !FAMILIES.includes(c.focus)) return 'No such focus';
       p.focus = c.focus;
+      if (planned(s)) p.planOwn = true;
+      return null;
+    }
+    case 'retrain': {
+      const p = s.people[c.personId];
+      if (p?.clubId !== s.userClub) return 'Not your player';
+      if (c.role !== null) {
+        const why = retrainError(s, p, c.role);
+        if (why) return why;
+        if (p.retrain?.role !== c.role) p.retrain = { role: c.role, done: 0, from: s.day };
+      } else delete p.retrain;
+      p.planOwn = true;
+      return null;
+    }
+    case 'staffPlan': {
+      const p = s.people[c.personId];
+      if (p?.clubId !== s.userClub) return 'Not your player';
+      if (!planned(s)) return 'Staff plans start next season';
+      applyStaffPlan(s, p);
       return null;
     }
     case 'promise': {

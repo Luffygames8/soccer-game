@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CoachingPlace } from '../sim/types';
-import { COACHING, FAMILY_NAMES } from '../sim/rules';
+import type { CoachingPlace, Person } from '../sim/types';
+import { COACHING } from '../sim/rules';
+import { planned } from '../sim/plans';
+import { percent, planName, Progress, seasonChange } from './Plan';
 import { candidates, coachingDelegated, firstTraining, hasPlaces, placesOf } from '../sim/coaching';
 import { project } from '../sim/projects';
 import { members } from '../sim/squad';
@@ -113,6 +115,24 @@ function Coaching() {
   );
 }
 
+function Training({ kids }: { kids: Person[] }) {
+  const { s, act } = useGame();
+  const live = planned(s);
+  return (
+    <>
+      {live ? <>
+        <label className="check"><input type="checkbox" checked={s.delegation.training} onChange={(e) => act({ type: 'delegate', key: 'training', value: e.target.checked })} />Staff set plans each season</label>
+        <p className="meta pad">At the first training of each season, for senior and academy players. Plans you set yourself are left alone.</p>
+      </> : <p className="pad">Development plans start next season.</p>}
+      <div className="row head"><span className="who">Player and plan</span><span className="col wide-col">{live ? 'Season' : ''}</span><span className="col">Mins</span></div>
+      {kids.map((p) => <PlayerRow key={p.id} person={p} cols={[live ? seasonChange(p, s.season) : '', p.recent.minutes.reduce((a, b) => a + b, 0)]}
+        sub={<>{p.role} · {planName(p, p.focus)}{live ? ` · ${p.planOwn ? 'yours' : 'staff'}` : ''}{p.retrain && <span className="under">Learning {p.retrain.role} {percent(p)}%<Progress person={p} /></span>}</>} />)}
+      {live && kids.length > 0 && <p className="meta pad">Season: ability change since this season's first training. Open a player to change their plan.</p>}
+      {!kids.length && <p className="empty">No academy players yet.</p>}
+    </>
+  );
+}
+
 export function Academy() {
   const { s, go, tab } = useGame();
   const [view, setView] = tab('academy', 'Prospects');
@@ -135,10 +155,7 @@ export function Academy() {
         {!kids.length && <p className="empty">New players arrive at the end of each season. You can also sign trialists from Scout.</p>}
         {kids[0] && <div className="sticky"><button className="primary" disabled={!!promoteError(s, ready[0] ?? kids[0])} onClick={() => go({ name: 'player', id: (ready[0] ?? kids[0]).id })}>Review promotion</button></div>}
       </>}
-      {view === 'Training' && <>
-        <div className="row head"><span className="who">Player</span><span className="col wide-col">Plan</span><span className="col">Mins</span></div>
-        {kids.map((p) => <PlayerRow key={p.id} person={p} sub={p.role} cols={[<span className="range">{p.focus ? FAMILY_NAMES[p.focus] : 'Balanced'}</span>, p.recent.minutes.reduce((a, b) => a + b, 0)]} />)}
-      </>}
+      {view === 'Training' && <Training kids={kids} />}
       {view === 'Alumni' && <>
         {alumni.map((p) => <PlayerRow key={p.id} person={p} sub={p.clubId ? s.clubs[p.clubId].short : p.squad === 'retired' ? 'Retired' : 'Unattached'} cols={[playerAge(s, p)]} />)}
         {!alumni.length && <p className="empty">Graduates who move on will be followed here.</p>}

@@ -3,7 +3,7 @@ import type { GameState } from './types';
 import { FIXTURE_SCHEMA, SCHEMA } from './generate';
 import { isPrice } from './money';
 import { COACHING, SPONSOR_RANGE, PROJECTS } from './rules';
-import { APPROACH, FORMATIONS, ROLES, ROUND_DAYS, RULES_VERSION, YEAR } from './rules';
+import { APPROACH, FAMILIES, FORMATIONS, ROLES, ROUND_DAYS, RULES_VERSION, YEAR, type Role } from './rules';
 
 export class SaveError extends Error {}
 /** Written by a newer version of the game: it must be left exactly as it is. */
@@ -72,6 +72,10 @@ function repair(s: Obj): void {
   if ((s.schema as number) < 5 && Array.isArray(s.coaching)) {
     for (const x of s.coaching as Obj[]) if (isObject(x)) x.from = x.started ? (x.season as number) * YEAR : s.day;
   }
+  // Before schema 9 staff never chose a focus, so any focus on your own player was your choice: keep it.
+  if ((s.schema as number) < 9 && isObject(s.people)) {
+    for (const p of Object.values(s.people as Obj)) if (isObject(p) && p.clubId === s.userClub && p.focus) p.planOwn = true;
+  }
   if (!Array.isArray(s.milestones) || !Array.isArray(s.awards)) return;
   for (const m of s.milestones as Obj[]) {
     if (m?.clubId !== null || !String(m.type).startsWith('award')) continue;
@@ -129,6 +133,14 @@ function check(s: Obj): void {
       prices(contract, `${what} contract`, ['wage']);
     }
     if (p.cost !== undefined) prices(p, what, ['cost']);
+    need(p.focus === null || (FAMILIES as readonly unknown[]).includes(p.focus), `${what} focus`);
+    if (p.planOwn !== undefined) need(p.planOwn === true, `${what} plan`);
+    if (p.retrain !== undefined) {
+      const r = obj(p.retrain, `${what} position training`);
+      fields(r, `${what} position training`, ['done', 'from']);
+      need(ROLES.includes(r.role as Role) && r.role !== 'GK' && p.role !== 'GK' && (r.done as number) >= 0 && (r.done as number) <= 1, `${what} position training`);
+    }
+    if (p.growthLog !== undefined) for (const row of list(p.growthLog, `${what} progress`)) need(Array.isArray(row) && row.length === 3 && row.every((x) => num(x)), `${what} progress`);
     if (p.temporary !== undefined) need(p.temporary === true && p.squad === 'senior', `${what} temporary cover`);
     for (const k of ['reach', 'approval']) fields(obj(p[k], what), what, ['home', 'neutral', 'foreign']);
     fields(obj(p.traits, what), what, ['professionalism', 'impulsiveness', 'outspokenness', 'media', 'empathy', 'resilience']);

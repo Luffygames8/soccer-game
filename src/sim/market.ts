@@ -99,6 +99,9 @@ export function move(s: GameState, p: Person, to: string | null, squad: Person['
     p.recent = { form: [], minutes: [] };
     p.trust = 50;
     p.focus = null;
+    // A plan belongs to one spell at one club.
+    delete p.planOwn;
+    delete p.retrain;
   }
   p.clubId = to;
   p.squad = squad;

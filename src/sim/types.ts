@@ -26,6 +26,12 @@ export interface Person {
   ceiling: number; curve: 'early' | 'standard' | 'late';
   traits: Traits;
   clubId: string | null; squad: Squad;
+  /** The manager chose this plan, so the staff leave it alone. */
+  planOwn?: true;
+  /** Learning a second position. `done` runs from 0 to 1. */
+  retrain?: { role: Role; done: number; from: number };
+  /** Ability x10 at the first and latest training of each season spent at the manager's club. */
+  growthLog?: [season: number, start: number, latest: number][];
   contract: { wage: number; until: number } | null;
   fitness: number; injuredUntil: number; confidence: number; frustration: number; trust: number;
   focus: keyof typeof import('./rules').FAMILY_NAMES | null;

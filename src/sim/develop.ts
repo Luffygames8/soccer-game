@@ -1,6 +1,7 @@
 import { project, youthCoaching } from './projects';
 import { coached, counts, fillPlaces, hasPlaces, placesOf } from './coaching';
-import { COACHING, FAMILIES, FAMILY_SKILLS, ROLE_WEIGHTS, YEAR, type Role } from './rules';
+import { COACHING, FAMILIES, FAMILY_SKILLS, RETRAIN, ROLE_WEIGHTS, YEAR, type Role } from './rules';
+import { learn, planned, seasonPlans } from './plans';
 import type { GameState, Person } from './types';
 import { Rng, clamp } from './rng';
 import { age, ovr, roleScore } from './ratings';
@@ -77,6 +78,11 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
     boosts[id] = legacyBoost(id);
     fillPlaces(s, id);
   }
+  const plans = planned(s);
+  if (plans && start <= s.season * YEAR) seasonPlans(s);
+  // Minutes in each position at this round's matches, for position training.
+  const played = new Map<string, { role: Role; minutes: number }>();
+  if (plans) for (const f of s.fixtures) if (f.day === s.day && f.result) for (const m of f.result.players) played.set(m.personId, { role: m.role, minutes: m.minutes });
   // Academy sessions only count from the day a player joined the club.
   const joined = new Map<string, number>();
   for (const t of s.transfers) if (t.to && t.day > start) joined.set(`${t.personId}:${t.to}`, t.day);
@@ -104,13 +110,24 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
     // The first interval a player is fit to train fixes the place, whether or not there is room to grow.
     if (place && readiness > 0) place.started = true;
     const before = ovr(p);
-    applyGrowth(p, gain, club && p.squad === 'academy' ? boosts[club.id] : {});
+    const second = plans && club ? p.retrain?.role : undefined;
+    // Time spent learning a position is time not spent improving: that share of the round's growth is forgone.
+    applyGrowth(p, second ? gain * (1 - RETRAIN.share) : gain, club && p.squad === 'academy' ? boosts[club.id] : {});
+    if (second) {
+      const there = played.get(p.id);
+      learn(s, p, readiness, there?.role === second ? there.minutes : 0);
+    }
     if (place) {
       const extra = Math.min((ovr(p) - before) * COACHING.bonus, COACHING.cap - coached(s, p.id));
       const trained = ovr(p);
       // No legacy boosts here: they would carry the extra past its cap.
       if (extra > 0) applyGrowth(p, extra);
       place.bonus = Math.min(COACHING.cap, place.bonus + Math.max(0, ovr(p) - trained));
+    }
+    if (plans && club?.id === s.userClub) {
+      const log = (p.growthLog ??= []);
+      if (log.at(-1)?.[0] !== s.season) log.push([s.season, Math.round(before * 10), Math.round(before * 10)]);
+      log.at(-1)![2] = Math.round(ovr(p) * 10);
     }
   }
 }
