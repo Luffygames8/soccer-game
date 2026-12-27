@@ -254,7 +254,8 @@ const emergencyFor = (s: GameState, clubId: string, line: Line) =>
 /** Goals this season at this league's clubs, most first. */
 function scorersOf(s: GameState, league: string): { p: Person; goals: number }[] {
   const clubs = new Set(clubsIn(s, league));
-  return Object.values(s.people).filter((p) => marketOf(p) === league)
+  // Goals count where they were scored, wherever the scorer plays now.
+  return Object.values(s.people)
     .map((p) => ({ p, goals: p.seasons.filter((l) => l.season === s.season && clubs.has(l.clubId)).reduce((t, l) => t + l.goals, 0) }))
     .sort((a, b) => b.goals - a.goals || a.p.id.localeCompare(b.p.id));
 }
@@ -313,7 +314,7 @@ export function rollover(s: GameState): void {
   clubRecords(s);
 
   const userRank = rows.findIndex((r) => r.clubId === s.userClub) + 1;
-  const newcomer = members(s, s.userClub).filter((p) => !p.temporary && age(p, s.day) <= 21 && (p.seasons.find((l) => l.season === s.season)?.apps ?? 0) > 0)
+  const newcomer = members(s, s.userClub).filter((p) => !p.temporary && age(p, s.day) <= 21 && (p.seasons.find((l) => l.season === s.season && s.fixtureClubs.includes(l.clubId))?.apps ?? 0) > 0)
     .sort((a, b) => (b.seasons.at(-1)!.ratingSum / b.seasons.at(-1)!.apps) - (a.seasons.at(-1)!.ratingSum / a.seasons.at(-1)!.apps))[0];
   const promise = [...s.promises].reverse().find((x) => x.made >= s.season * YEAR && x.status !== 'open');
   const sale = [...s.transfers].reverse().find((t) => t.day >= s.season * YEAR && t.from === s.userClub && t.to);

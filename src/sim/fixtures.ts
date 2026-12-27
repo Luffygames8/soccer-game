@@ -49,6 +49,6 @@ export function twoLeagueCareer(seed = 1): GameState {
   }
   s.fixtureMode = 'two-league';
   s.schema = FIXTURE_SCHEMA;
-  s.inbox.unshift({ id: 'fx-leagues', day: 0, rank: 1, title: 'TEST FIXTURE: two leagues', body: `${s.leagues![0].name} plays beside your league. Nobody can move between the two.` });
+  s.inbox.unshift({ id: 'fx-leagues', day: 0, rank: 1, title: 'TEST FIXTURE: two leagues', body: `${s.leagues![0].name} plays beside your league. Only you can move players across: contracted seniors there can be bought.` });
   return s;
 }

@@ -21,7 +21,7 @@ export function TablePage() {
       {s.leagues && <Tabs value={league?.name ?? 'Your league'} onChange={setShown} items={['Your league', ...s.leagues.map((l) => l.name)]} />}
       {league && (
         <>
-          <p className="meta pad">Tap a club for its results and squad. Signing abroad is not available.</p>
+          <p className="meta pad">Tap a club for its results and squad. Contracted seniors there can be bought.</p>
           {[...league.history].reverse().map((h) => (
             <Section key={h.season} title={seasonLabel(h.season)}>
               <p className="pad">Champions: {s.clubs[h.champion].name}</p>

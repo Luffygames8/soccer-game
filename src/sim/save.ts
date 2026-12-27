@@ -332,14 +332,30 @@ function checkLeagues(s: Obj, domestic: string[], clubs: Obj, people: Obj, club:
     need(p.league === undefined || ids.includes(p.league as string), 'player league');
     if (p.clubId !== null) need(p.league === home.get(p.clubId), 'registration across leagues');
   }
-  // Anything still waiting to complete must stay inside one league, or completing it would spoil the save.
+  checkCrossings(s, persons, home);
+  // The one deal that may wait across leagues is the manager buying from the player's present club.
+  const bids = rows(s.bids, 'bids');
   const pending = [
-    ...rows(s.signings ?? [], 'signings').filter((x) => x.status === 'queued').map((x) => [x.personId, x.clubId]),
-    ...rows(s.bids, 'bids').filter((x) => x.status === 'open' || x.status === 'agreed').map((x) => [x.personId, x.buyer]),
+    ...rows(s.signings ?? [], 'signings').filter((x) => x.status === 'queued').map((x) => ({ x, buyer: x.clubId, open: false })),
+    ...bids.filter((x) => x.status === 'open' || x.status === 'agreed').map((x) => ({ x, buyer: x.buyer, open: x.status === 'agreed' })),
   ];
-  for (const [who, buyer] of pending) {
-    person(who, 'deal'); club(buyer, 'deal');
-    need((people[who as string] as Obj).league === home.get(buyer), 'deal across leagues');
+  for (const { x, buyer, open } of pending) {
+    person(x.personId, 'deal'); club(buyer, 'deal');
+    const p = people[x.personId as string] as Obj;
+    if (p.league !== home.get(buyer)) need(open && buyer === s.userClub && x.seller === p.clubId, 'deal across leagues');
+  }
+  for (const a of awards) for (const c of rows(a.candidates, 'award')) {
+    // A nominee may have left since: their season must have been played in this award's league.
+    need(home.get(c.clubId) === a.competition, 'award candidate from another league');
+  }
+  const appeared = new Set<string>();
+  for (const f of all) {
+    if (f.result === null) continue;
+    for (const m of rows(obj(f.result, 'result').players, 'result')) {
+      const key = `${m.personId as string}:${f.season as number}:${f.round as number}`;
+      need(!appeared.has(key), 'two appearances in one round');
+      appeared.add(key);
+    }
   }
   need(all.every((f) => f.competition === undefined || ids.includes(f.competition as string)), 'fixture league');
   need(awards.every((a) => a.competition === undefined || ids.includes(a.competition as string)), 'award league');
@@ -368,6 +384,38 @@ function checkLeagues(s: Obj, domestic: string[], clubs: Obj, people: Obj, club:
       need(table.length > 0 && h.champion === table[0].clubId, 'league champion');
       if (h.topScorer !== null) person(obj(h.topScorer, 'league history').personId, 'league history');
     });
+  }
+}
+
+/**
+ * Every move between leagues must be a purchase by the manager, backed by its completed bid, and nothing may be
+ * recorded for a player at a club in a league they never moved to or from.
+ */
+function checkCrossings(s: Obj, persons: Obj[], home: Map<unknown, string | undefined>): void {
+  const moves = new Map<unknown, Obj[]>();
+  for (const t of rows(s.transfers, 'transfers')) {
+    const list = moves.get(t.personId);
+    if (list) list.push(t); else moves.set(t.personId, [t]);
+  }
+  const bought = rows(s.bids, 'bids').filter((b) => b.status === 'completed');
+  const done = obj(s.done, 'done');
+  for (const p of persons) {
+    const been = new Set<unknown>();
+    let last: unknown = null;
+    for (const t of moves.get(p.id) ?? []) {
+      if (t.from !== null && last !== null) need(home.get(t.from) === home.get(last), 'move between leagues without a transfer');
+      const from = t.from ?? last;
+      if (from !== null && t.to !== null && home.get(from) !== home.get(t.to)) {
+        const bid = bought.find((b) => b.personId === p.id && b.seller === t.from && b.buyer === t.to && b.fee === t.fee);
+        need(t.to === s.userClub && !!bid, 'move between leagues without a transfer');
+        if ((t.day as number) >= (s.season as number) * YEAR) need(done[`txn:fee:${bid!.id as string}`] === true && done[`txn:sale:${bid!.id as string}`] === true, 'unpaid transfer');
+      }
+      for (const c of [t.from, t.to]) if (c !== null) { been.add(c); last = c; }
+    }
+    if (p.clubId === null && last !== null) need(p.league === home.get(last), 'market of an unattached player');
+    const known = (c: unknown) => need(home.get(c) === p.league || been.has(c), 'history from a league never played in');
+    for (const l of rows(p.seasons, 'seasons')) known(l.clubId);
+    for (const k of ['debut', 'trainingDays', 'attachment']) for (const c of Object.keys(obj(p[k], k))) known(c);
   }
 }
 

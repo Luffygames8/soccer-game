@@ -11,6 +11,27 @@ mkdirSync(out, { recursive: true });
 // The simulation's own team selection, so the script can follow a player who will be on the pitch.
 const sim = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
 const { autoLineup } = await sim.ssrLoadModule('/src/sim/squad.ts');
+// Used only to choose who the script buys and what it types. The screens are never told.
+const { dispatch } = await sim.ssrLoadModule('/src/sim/commands.ts');
+const market = await sim.ssrLoadModule('/src/sim/market.ts');
+const { ovr } = await sim.ssrLoadModule('/src/sim/ratings.ts');
+const exact = (pence) => `£${(pence / 100).toLocaleString('en-GB')}`;
+// A queued signing who has already played for his club leaves a record there to look for afterwards.
+const played = (s, p) => Number(p.seasons.some((l) => l.season === s.season && l.apps > 0));
+/** The best foreign senior for whom a fee and wage end the way asked: bought, agreed for later, or wage refused. */
+function choose(s, end, skip = []) {
+  const found = Object.values(s.people).filter((p) => p.league && p.squad === 'senior' && p.role !== 'GK' && p.injuredUntil <= s.day && !skip.includes(p.id))
+    .sort((a, b) => (end === 'later' ? played(s, b) - played(s, a) : 0) || ovr(b) - ovr(a) || a.id.localeCompare(b.id));
+  for (const p of found) {
+    const fee = Math.ceil(market.sellerFloor(s, p) / 1e7) * 1e7;
+    const wage = end === 'refused' ? 10_000 : market.bidWage(s, p);
+    const out = dispatch(s, { type: 'bid', personId: p.id, fee, wage }, s.rev);
+    const bid = out.state.bids.at(-1);
+    if (out.error || bid?.personId !== p.id) continue;
+    if (end === 'refused' ? out.state.cooldowns[`wage:${p.id}`] !== undefined : bid.status === (end === 'now' ? 'completed' : 'agreed')) return { p, fee, wage, club: s.clubs[p.clubId] };
+  }
+  throw new Error(`no foreign senior can be ${end}`);
+}
 const browser = await chromium.launch();
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
@@ -27,7 +48,8 @@ async function run(width, height, wholeSeason) {
     };
   }, width);
   const page = await context.newPage();
-  page.on('dialog', (d) => d.accept());
+  let asked = '';
+  page.on('dialog', (d) => { asked = d.message(); void d.accept(); });
   page.on('pageerror', (e) => failures.push(`${width}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width}: console ${m.text()}`); });
   const tag = `${width}`;
@@ -73,6 +95,13 @@ async function run(width, height, wholeSeason) {
       else await button('Decline all offers').click();
     }
     await page.waitForTimeout(520);
+    // A team picked by hand can stop being fieldable: do what Home asks.
+    const fix = page.getByRole('button', { name: 'Fix lineup' });
+    if (await fix.count()) {
+      await fix.click();
+      await button('Auto-select best XI').click();
+      await tab('Home');
+    }
     const wait = page.getByRole('button', { name: 'Wait for scout report first' });
     if (waiting && await wait.count()) await wait.click();
     else await button(/^(Play match|Finish season|Let \d+ leave)/i).click();
@@ -149,16 +178,18 @@ async function run(width, height, wholeSeason) {
   check(await screen.evaluate((e) => e.scrollTop) === scrolled && await page.getByLabel('Sort players by').inputValue() === 'minutes', `${tag}: Back lost the sort or scroll position`);
   await playerRow(target).click();
 
-  const noBuying = async (when, overview = true) => {
-    const text = await screen.textContent();
-    if (overview) check(text.includes('Signing abroad is not available'), `${tag} ${when}: no plain statement about signing abroad`);
-    check(!/Likely price|Trial fee|\/wk|wage|Offer|Sign to|Agree |Contract to/i.test(text), `${tag} ${when}: price, wage or signing shown abroad`);
-    if (!overview) check(!text.includes('£'), `${tag} ${when}: an amount of money shown against a player abroad`);
-    check((await screen.locator('.verdict', { hasText: /^Sign$/ }).count()) === 0, `${tag} ${when}: Sign verdict abroad`);
+  const feeBox = page.getByLabel('Fee (£m)'), wageBox = page.getByLabel('Weekly wage (£ per week)');
+  /** A foreign senior has the ordinary offer form, with nothing filled in. */
+  const canOffer = async (when) => {
+    check(!/Cannot be signed|not available/.test(await screen.textContent()), `${tag} ${when}: senior shown as unavailable`);
+    check(await feeBox.inputValue() === '' && await wageBox.inputValue() === '', `${tag} ${when}: offer is not blank`);
+    check(await button('Make offer').isDisabled(), `${tag} ${when}: blank offer can be sent`);
   };
-  await noBuying('before scouting');
+  await canOffer('before scouting');
   check(!(await saved()).dossiers[target.id], `${tag}: opening a player created a file`);
-  check((await screen.locator('.stats dd').allTextContents()).every((t) => t === '—'), `${tag}: unscouted player shows figures`);
+  check((await screen.locator('.stats').first().locator('dd').allTextContents()).every((t) => t === '—'), `${tag}: unscouted player shows figures`);
+  check((await screen.locator('.stats').nth(1).locator('dd').first().textContent()) === 'Scout for an estimate', `${tag}: unscouted player has a price`);
+  check(await screen.locator('.verdict').count() === 0, `${tag}: verdict before scouting`);
   check(await screen.locator('.attr').count() === 0, `${tag}: unscouted player shows attributes`);
   await layout('player-unscouted');
   await button(/^Scout ·/).click();
@@ -173,7 +204,8 @@ async function run(width, height, wholeSeason) {
     await playerRow(target).click();
   };
   await openTarget();
-  await noBuying('after the report');
+  await canOffer('after the report');
+  check(await screen.locator('.verdict').count() === 1, `${tag}: no verdict after the report`);
   const first = (await saved()).dossiers[target.id];
   check(first.observations.length >= 2, `${tag}: report not filed`);
   check((await screen.locator('.stats dd').first().textContent()) === `~${first.estimate.current}`, `${tag}: shown estimate is not the scout's`);
@@ -219,7 +251,8 @@ async function run(width, height, wholeSeason) {
   await openTarget();
   await page.getByRole('tab', { name: 'Career' }).click();
   check((await screen.textContent()).includes(`${line.minutes} minutes seen`), `${tag}: match evidence lost on reload`);
-  await noBuying('career tab', false);
+  const career = await screen.textContent();
+  check(!career.includes('£') && career.includes('Liga Ibérica'), `${tag}: career tab shows money, or no league against the season`);
   await five.scrollIntoViewIfNeeded();
   await layout('evidence');
   await tab('Scout');
@@ -264,20 +297,145 @@ async function run(width, height, wholeSeason) {
   await reload();
   check((await saved()).seed === fresh.seed, `${tag}: new test world lost on reload`);
 
+  const openPlayer = async (club, p) => {
+    await openIberia();
+    await page.locator('.screen .club-link', { hasText: club.short }).click();
+    await playerRow(p).click();
+    await page.getByRole('heading', { name: 'Scout report' }).waitFor();
+  };
+  const offerFor = async ({ fee, wage }) => {
+    await feeBox.fill(String(fee / 1e8));
+    await wageBox.fill(String(wage / 100));
+    asked = '';
+    await page.getByRole('button', { name: /^Offer £/ }).click();
+    check(asked.includes(`${exact(fee)} fee`) && asked.includes(`${exact(wage)} a week`), `${tag}: confirm dialog does not repeat the terms (${asked})`);
+  };
+  const shownName = (p) => `${p.first[0]}. ${p.last}`;
+  /** He is ours: say so if he must be picked, pick him on Squad, play, and find the debut on the match page. */
+  const debut = async (p, label) => {
+    await tab('Home');
+    check((await screen.textContent()).includes(`Signed: ${p.first} ${p.last}`), `${tag} ${label}: Home does not say he signed`);
+    check((await saved()).inbox.some((m) => m.title === `${p.first} ${p.last}: deal completed`), `${tag} ${label}: no inbox note`);
+    await layout(`${label}-home-signed`);
+    await tab('Squad');
+    check(await playerRow(p).count() === 1, `${tag} ${label}: not in the squad`);
+    const manual = !(await saved()).delegation.lineup;
+    if (manual && !(await saved()).lineup.includes(p.id)) {
+      await playerRow(p).click();
+      check((await screen.textContent()).includes('Not in your lineup'), `${tag} ${label}: not told to pick him`);
+      await layout(`${label}-must-pick`);
+      await button('Open Squad').click();
+      const slots = page.locator('.screen > div:has(> .row)');
+      for (let i = 0; i < 11 && !(await saved()).lineup.includes(p.id); i++) {
+        await slots.nth(i).locator('> .row').click();
+        const option = page.locator('.sheet .row', { hasText: shownName(p) });
+        if (await option.count()) await option.click();
+        else await slots.nth(i).locator('> .row').click();
+      }
+      check((await saved()).lineup.includes(p.id), `${tag} ${label}: could not be picked on Squad`);
+    }
+    await layout(`${label}-squad`);
+    const played = () => saved().then((s) => s.fixtures.find((f) => f.result?.players.some((m) => m.personId === p.id && m.minutes > 0 && m.clubId === s.userClub)));
+    for (let i = 0; i < 8 && !await played(); i++) await step(false);
+    const first = await played();
+    check(!!first, `${tag} ${label}: never appeared for us`);
+    if (!first) return;
+    await tab('Home');
+    await button(/^Last match:/).click();
+    await page.getByRole('heading', { name: 'Full time' }).waitFor();
+    check(await screen.locator('.card.honour', { hasText: `${p.first} ${p.last}: First-team debut` }).count() === 1, `${tag} ${label}: no debut on the match page`);
+    await layout(`${label}-debut`);
+  };
+
+  // Take team selection over, so a signing has to be picked.
+  await tab('Squad');
+  await button('Confirm lineup').click();
+  const world = await saved();
+  const now = choose(world, 'now');
+  const refusedOne = choose(world, 'refused', [now.p.id]);
+
+  // A foreign academy player stays out of reach.
+  await openIberia();
+  await page.locator('.screen .club-link', { hasText: now.club.short }).click();
+  const youth = Object.values(world.people).find((p) => p.clubId === now.club.id && p.squad === 'academy');
+  await playerRow(youth).click();
+  const youthText = await screen.textContent();
+  check(youthText.includes('Cannot be signed from abroad') && !/Likely price|Trial fee|\/wk|Offer|£\d[^·]*(fee|wage)/.test(youthText), `${tag}: foreign academy player offers a signing`);
+  check(await feeBox.count() + await wageBox.count() === 0 && await screen.locator('.verdict', { hasText: /^Sign$/ }).count() === 0, `${tag}: foreign academy player has inputs or a Sign verdict`);
+  await layout('academy-abroad');
+
+  await openPlayer(refusedOne.club, refusedOne.p);
+  await offerFor(refusedOne);
+  const pause = screen.locator('.refusal');
+  await pause.waitFor();
+  check(await pause.evaluate((e) => e === document.activeElement), `${tag}: refusal did not take focus`);
+  check(await button(/^(Make offer|Offer £)/).isDisabled(), `${tag}: offer open during the pause`);
+  check((await saved()).people[refusedOne.p.id].clubId === refusedOne.club.id, `${tag}: refused player moved`);
+  await pause.scrollIntoViewIfNeeded();
+  await layout('offer-refused');
+
+  await openPlayer(now.club, now.p);
+  await canOffer('before buying');
+  await feeBox.scrollIntoViewIfNeeded();
+  await layout('offer-form');
+  await offerFor(now);
+  await page.getByRole('heading', { name: 'Player', exact: true }).waitFor();
+  let s = await saved();
+  check(s.people[now.p.id].clubId === s.userClub && s.bids.filter((b) => b.personId === now.p.id).length === 1, `${tag}: immediate purchase not registered once`);
+  await layout('bought');
+  await debut(now.p, 'immediate');
+
+  for (let i = 0; i < 12 && market.windowOpen(await saved()); i++) await step(false);
+  const later = choose(await saved(), 'later', [now.p.id, refusedOne.p.id]);
+  await openPlayer(later.club, later.p);
+  await offerFor(later);
+  const waiting = async (when) => {
+    const card = screen.locator('.card[role="status"]', { hasText: 'when the window opens' });
+    const text = await card.textContent();
+    check(text.includes(exact(later.fee)) && text.includes(`${exact(later.wage)} a week`), `${tag} ${when}: agreed terms not shown (${text})`);
+    check(await feeBox.count() + await wageBox.count() === 0, `${tag} ${when}: form still shown for an agreed deal`);
+    await card.scrollIntoViewIfNeeded();
+  };
+  await waiting('after agreeing');
+  await layout('agreed');
+  await reload();
+  await openPlayer(later.club, later.p);
+  await waiting('after reload');
+  await tab('Home');
+  check((await screen.textContent()).includes(`Agreed, joining when the window opens: ${later.p.last}`), `${tag}: Home does not list the agreed deal`);
+  await layout('agreed-home');
+  const status = async () => (await saved()).bids.find((b) => b.personId === later.p.id).status;
+  for (let i = 0; i < 20 && await status() === 'agreed'; i++) await step(false);
+  s = await saved();
+  check(await status() === 'completed' && s.people[later.p.id].clubId === s.userClub, `${tag}: queued deal did not complete (${s.bids.find((b) => b.personId === later.p.id).reason})`);
+  await debut(later.p, 'queued');
+  s = await saved();
+  if (s.people[later.p.id].seasons.some((l) => l.season === s.season && l.clubId === later.club.id)) {
+    await openIberia();
+    await page.locator('.screen .club-link', { hasText: later.club.short }).click();
+    const left = page.locator('.screen section', { has: page.getByRole('heading', { name: 'Left this season' }) });
+    check(await left.locator('.row', { hasText: shownName(later.p) }).count() === 1, `${tag}: old club record not findable`);
+    await left.scrollIntoViewIfNeeded();
+    await layout('left-this-season');
+    await left.locator('.row', { hasText: shownName(later.p) }).click();
+    await page.getByRole('tab', { name: 'Career' }).click();
+    await layout('bought-career');
+  } else note('queued signing completed in a season without a line at the old club');
+
   await openSettings();
   await layout('settings-test');
   await button('Return to my career').click();
   await page.waitForURL((u) => !u.search);
   await loaded();
-  let now = await real();
-  check(now.current === before.current && now.backup === before.backup, `${tag}: the real career changed`);
+  let after = await real();
+  check(after.current === before.current && after.backup === before.backup, `${tag}: the real career changed`);
   check(!(await page.locator('.clubbar').textContent()).includes('TEST FIXTURE'), `${tag}: fixture label on the real career`);
   const refused = await importFile(testSave);
   check(refused.includes('opens only inside the test world'), `${tag}: test file not refused: ${refused}`);
   await layout('import-refused-real');
   await reload();
-  now = await real();
-  check(now.current === before.current && now.backup === before.backup, `${tag}: the real career changed after refusing an import`);
+  after = await real();
+  check(after.current === before.current && after.backup === before.backup, `${tag}: the real career changed after refusing an import`);
   await context.close();
 }
 

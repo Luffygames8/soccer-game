@@ -1,7 +1,7 @@
 import { FORMATIONS, LAST_DAY, YEAR } from '../sim/rules';
 import { blocking, expiringContracts } from '../sim/decisions';
 import { table } from '../sim/table';
-import { DOMESTIC } from '../sim/leagues';
+import { DOMESTIC, leagueOf } from '../sim/leagues';
 import { nextFixture } from '../sim/season';
 import { lineupProblems } from '../sim/squad';
 import { gbp, spendable } from '../sim/money';
@@ -48,6 +48,9 @@ export function Home() {
     ...s.bids.filter((b) => b.status === 'agreed' && b.buyer === s.userClub),
     ...(s.signings ?? []).filter((x) => x.status === 'queued' && x.clubId === s.userClub),
   ];
+  // The inbox shows three items, so a recent arrival from abroad is named here until their debut.
+  const arrivals = s.leagues ? s.transfers.filter((t) => t.to === s.userClub && t.from && leagueOf(s, t.from) !== DOMESTIC && s.day - t.day <= 28
+    && s.people[t.personId].clubId === s.userClub && s.people[t.personId].debut[s.userClub] === undefined) : [];
   const inbox = [...s.inbox].sort((a, b) => a.rank - b.rank || b.day - a.day).slice(0, 3);
   const last = [...s.fixtures].reverse().find((f) => f.result && (f.home === s.userClub || f.away === s.userClub) && f.season === s.season);
   const summary = s.history.at(-1);
@@ -93,6 +96,12 @@ export function Home() {
       ))}
 
       {queued.length > 0 && <p className="meta pad">Agreed, joining when the window opens: {queued.map((x) => `${s.people[x.personId].last} (${gbp(x.fee)})`).join(', ')}. Their fees and wages are set aside.</p>}
+
+      {arrivals.map((t) => (
+        <button key={t.personId} className="row" onClick={() => go({ name: 'player', id: t.personId })}>
+          <span className="who"><b>Signed: {s.people[t.personId].first} {s.people[t.personId].last}</b><small>Joined from {s.clubs[t.from!].name} · {dateLabel(t.day)}</small></span><span aria-hidden="true">›</span>
+        </button>
+      ))}
 
       {pausing.length > 0 && (
         <div className="card urgent" role="status">

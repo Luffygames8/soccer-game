@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 199 pass (was 37) |
+| Unit and scenario tests | `npm test` | 218 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -214,8 +214,8 @@ Match-day cover above the maximum is now temporary (next section).
 ## Phase 2A: two-league test world (awaiting independent review)
 Open from Club settings or `?fixture=two-league`. It has its own database (`football-annual-two-league`), so the real career is never opened or written; deleting that database removes it. **Ordinary careers are not expanded**, and nothing can add a league to an existing career. Do not enable that before review.
 
-- Eight fictional Iberian clubs with squads, academies, a 12-place local pool, 56 fixtures on the same 14 dates, their own table, awards, prizes, titles and history. No transfers, bids or trials across leagues; no price or wage shown abroad.
-- Saves use schema 1000 + `SCHEMA` and open only at that exact number: no migration, start a new one instead.
+- Eight fictional Iberian clubs with squads, academies, a 12-place local pool, 56 fixtures on the same 14 dates, their own table, awards, prizes, titles and history. Apart from the purchase below, nothing crosses the border.
+- Saves use schema 2000 + `SCHEMA` (2B) and open only at that exact number: no migration, start a new one instead.
 - `tests/parity.test.ts` holds ordinary careers byte for byte to what they were before the second league (seeds 1-3; hashes in `tests/fixtures/`). Record new ones only for a deliberate rules change.
 - Measured, seed 1, one league -> two: save after round 14, year 1 1.4 -> 2.8 MB, year 25 4.4 -> 8.6 MB; rollover year 25 0.4 -> 1.2 s before the speed work below, on the build machine, not a phone (`tests/two-league.longrun.ts`).
 - Known limits: "last five appearances" is empty at the start of a season (match detail is cleared at rollover); the domestic league's later ids and names can differ from an ordinary career of the same seed; not tried on a real phone.
@@ -260,6 +260,18 @@ No tax or cap added. Typical clubs lose money on operations in about half of sea
 6. Two tabs on an old save can still overwrite each other (not the newer-format case).
 7. Balance and enjoyment have had no human play.
 
+## Phase 2B: first international transfer (test world only; awaiting independent review)
+The manager, and only the manager, may bid for a contracted senior in Liga Ibérica. It is the ordinary bid: same scouting, offered wage, funding, squad, seller-cover, floor and window rules, settling now or when the window opens. No cross-border trials, free or academy signings, loans, AI bids or further leagues.
+
+- `Person.league` is current registration, changed only by `move()`; a free agent stays in the last club's market. Id, nationality, discovery, academy credit, history and old season lines are untouched. Goals count in the table where scored; votes follow current registration.
+- A save is refused if any move between leagues lacks its completed manager bid and (this season) both ledger sides, if a player has history in a league they never reached, or if they appear twice in a round.
+- Old test worlds (schema 1008) are not migrated: start a new one. Ordinary careers and `SCHEMA` are unchanged; `parity-late` two-league hashes still match apart from the schema number and one inbox sentence.
+- 25 seasons, seeds 1-3, buying each season with money topped up: 117 agreed, 110 completed, every save reloads.
+- Known limits: "Left this season" lists only players who appeared that season; a manual lineup does not pick the arrival; a foreign player's current contract wage is visible before scouting, as domestic ones are, and it follows ability.
+
+## Wage offers and report errors (2A.1 follow-up)
+See "What a manager learns". Reports saved before the fix keep independent skill errors until the player is watched again. A player of 18 or under who refuses a senior wage can still join the academy at once.
+
 ## Deviations and defaults
 - Academy trial signings are allowed all year.
 - "Unexpected benching" frustration applies only to captains.
@@ -274,9 +286,8 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Stop here: wait for independent review of the three 2A.1 checkpoints on issue #1.
-2. Do not enable a second league in regular careers or open international transfers until a handoff says so.
-3. Open scouting decisions for the designer are listed under "What a manager learns about other players' money".
-4. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
+1. Stop here: wait for independent review of the 2B transfer checkpoint on issue #1.
+2. Do not open a second league in regular careers, AI cross-border bids or more leagues until a handoff says so.
+3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
 
-**2A.1 specialists** (observed models unverified): football-architect performance review; simulation-developer speed work; mobile-ui-developer scouting screens and browser pairs; code-auditor twice. testing-specialist was not needed: the lead wrote the small regression tests.
+**2B specialists** (observed models unverified): football-architect (design), testing-specialist (transfer tests), mobile-ui-developer (wage and transfer screens), code-auditor (audits). The lead wrote the sim and save changes.

@@ -16,6 +16,10 @@ export function ClubView({ id }: { id: string }) {
   const byName = (a: Person, b: Person) => a.last.localeCompare(b.last) || a.first.localeCompare(b.first) || a.id.localeCompare(b.id);
   const list = (squad: 'senior' | 'academy') => members(s, id, squad)
     .sort((a, b) => (sort === 'minutes' ? (line(b)?.minutes ?? 0) - (line(a)?.minutes ?? 0) : 0) || byName(a, b));
+  // Season lines outlast a move, so a sold player's record here stays findable.
+  const left = Object.values(s.people).filter((p) => p.clubId !== id && line(p)).sort(byName);
+  const head = <div className="row head"><span className="who">Player</span><span className="col">Apps</span><span className="col">Mins</span><span className="col">Goals</span></div>;
+  const row = (p: Person, sub: string) => <PlayerRow key={p.id} person={p} sub={sub} cols={[line(p)?.apps ?? 0, line(p)?.minutes ?? 0, line(p)?.goals ?? 0]} />;
   return (
     <>
       <Header title={club.name} sub={`${league ? `${league.name} · ` : ''}${seasonLabel(s.season)} · league`}>back</Header>
@@ -31,11 +35,17 @@ export function ClubView({ id }: { id: string }) {
       <div className="controls"><label>Sort players by<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="name">Name</option><option value="minutes">Minutes played</option></select></label></div>
       {(['senior', 'academy'] as const).map((squad) => (
         <Section key={squad} title={squad === 'senior' ? 'Senior squad' : 'Academy'}>
-          <div className="row head"><span className="who">Player</span><span className="col">Apps</span><span className="col">Mins</span><span className="col">Goals</span></div>
-          {list(squad).map((p) => <PlayerRow key={p.id} person={p} sub={`Age ${playerAge(s, p)} · ${p.role}`} cols={[line(p)?.apps ?? 0, line(p)?.minutes ?? 0, line(p)?.goals ?? 0]} />)}
+          {head}
+          {list(squad).map((p) => row(p, `Age ${playerAge(s, p)} · ${p.role}`))}
           {!list(squad).length && <p className="empty">No players.</p>}
         </Section>
       ))}
+      {left.length > 0 && (
+        <Section title="Left this season">
+          {head}
+          {left.map((p) => row(p, p.clubId ? `Now at ${s.clubs[p.clubId].short}` : 'No longer at a club'))}
+        </Section>
+      )}
     </>
   );
 }

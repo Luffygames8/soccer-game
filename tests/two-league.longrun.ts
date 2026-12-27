@@ -9,6 +9,8 @@ import { members } from '../src/sim/squad';
 import { coverageGaps } from '../src/sim/generate';
 import { SENIOR_MAX, SENIOR_MIN, YEAR } from '../src/sim/rules';
 import { gbp } from '../src/sim/money';
+import { dispatch } from './helpers';
+import { bidWage, sellerFloor } from '../src/sim/market';
 import type { GameState } from '../src/sim/types';
 
 const SEEDS = [1, 2, 3];
@@ -147,4 +149,41 @@ test('two leagues over 25 seasons: foreign squads, cash, debt, emergencies and s
   expect(problems).toEqual([]);
   for (const league of [DOMESTIC, 'iberia']) expect(Number.isFinite(byLeague[league].minCash)).toBe(true);
   expect(YEARS.length * 2).toBe(timings.length);
+});
+
+// The save rules for moves between leagues must never refuse a career the game itself produced.
+// CONTROLLED: the club is given money each season so that a purchase can be made.
+test('25 seasons of buying from abroad, releasing and ageing: every save still loads', () => {
+  for (const seed of SEEDS) {
+    let s = twoLeagueCareer(seed);
+    let bought = 0;
+    for (let season = 0; season < HORIZON; season++) {
+      for (let r = 0; r < 14; r++) {
+        // Once early (the open window or a queued deal) and once late in the season.
+        if (r === season % 3 || r === 9) {
+          const club = s.clubs[s.userClub];
+          club.cash = Math.max(club.cash, 20_000_000_000);
+          club.board = 3_000_000_000;
+          const squad = members(s, s.userClub, 'senior').filter((p) => !p.temporary);
+          if (squad.length >= SENIOR_MAX - 2) {
+            for (const p of squad.sort((a, b) => a.born - b.born).slice(0, 3)) s = dispatch(s, { type: 'release', personId: p.id }).state;
+          }
+          const foreign = Object.values(s.people).filter((p) => p.league === 'iberia' && p.squad === 'senior' && p.clubId)
+            .sort((a, b) => a.id.localeCompare(b.id));
+          for (let i = 0; i < foreign.length; i++) {
+            const p = foreign[(i + season * 7 + r) % foreign.length];
+            const out = dispatch(s, { type: 'bid', personId: p.id, fee: sellerFloor(s, p) * 2, wage: bidWage(s, p) });
+            const bid = out.state.bids.at(-1);
+            if (!out.error && bid?.personId === p.id && (bid.status === 'agreed' || bid.status === 'completed')) { s = out.state; bought++; break; }
+          }
+        }
+        s = playMatch(s);
+        parseSave(serialize(s));
+      }
+      s = fullSeasonEnd(s);
+      parseSave(serialize(s));
+    }
+    out(`seed ${seed}: ${bought} purchases agreed over ${HORIZON} seasons, ${s.transfers.filter((t) => t.from && t.to && leagueOf(s, t.from) !== leagueOf(s, t.to)).length} moves across`);
+    expect(bought).toBeGreaterThan(20);
+  }
 });

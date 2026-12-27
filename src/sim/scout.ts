@@ -188,7 +188,9 @@ export function completeAssignments(s: GameState): void {
       if (p.squad !== 'retired' && p.squad !== 'departed') {
         let opponent = 'a regional youth side', minutes = 0, quality = 0.4, source = 'Training session';
         if (p.squad === 'senior') {
-          const last = [...s.fixtures].reverse().find((f) => f.result && f.day >= s.day - 30 && f.result.players.some((m) => m.personId === p.id));
+          const games = [...s.fixtures].reverse().filter((f) => f.result && f.day >= s.day - 30 && f.result.players.some((m) => m.personId === p.id));
+          // Someone who has just moved between leagues has games in both, listed league by league: take the latest.
+          const last = games.every((f) => f.competition === games[0].competition) ? games[0] : [...games].sort((a, b) => b.day - a.day)[0];
           if (last) {
             const m = last.result!.players.find((x) => x.personId === p.id)!;
             opponent = s.clubs[last.home === m.clubId ? last.away : last.home].short;

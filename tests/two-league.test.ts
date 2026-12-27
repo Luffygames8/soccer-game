@@ -199,7 +199,7 @@ test('reload: a twin through parseSave(serialize()) mid-season and after rollove
   expect(twin.season).toBe(3);
 }, 60_000);
 
-test('closed market: over ten seasons nothing crosses the border, and foreign players cannot be bid for, signed or queued', () => {
+test('closed market: over ten seasons nothing crosses the border, and foreign players cannot be signed or queued (a senior bid is not refused as abroad)', () => {
   let s = twoLeagueCareer(2);
   const [league] = s.leagues!;
   for (let year = 0; year < 10; year++) {
@@ -226,7 +226,8 @@ test('closed market: over ten seasons nothing crosses the border, and foreign pl
     expect(out.state).toBe(state);
     expect(serialize(state) === before).toBe(true);
   };
-  refuse(s, { type: 'bid', personId: foreignSenior.id, fee: 1 }, ABROAD);
+  // A contracted senior may now be bid for by the manager (see international-transfer.test.ts): not refused for being abroad.
+  expect(dispatch(s, { type: 'bid', personId: foreignSenior.id, fee: 1 }).error ?? '').not.toMatch(ABROAD);
   refuse(s, { type: 'signTrial', personId: foreignPool.id, to: 'senior' }, ABROAD);
   refuse(s, { type: 'signTrial', personId: foreignPool.id, to: 'academy' }, ABROAD);
 
@@ -235,7 +236,7 @@ test('closed market: over ten seasons nothing crosses the border, and foreign pl
   expect(later.day).toBeGreaterThan(36);
   const laterPool = Object.values(later.people).find((p) => p.squad === 'pool' && marketOf(p) === league.id)!;
   const laterSenior = Object.values(later.people).find((p) => p.squad === 'senior' && marketOf(p) === league.id)!;
-  refuse(later, { type: 'bid', personId: laterSenior.id, fee: 1 }, ABROAD);
+  expect(dispatch(later, { type: 'bid', personId: laterSenior.id, fee: 1 }).error ?? '').not.toMatch(ABROAD);
   refuse(later, { type: 'signTrial', personId: laterPool.id, to: 'senior' }, ABROAD);
   expect(leaks(later)).toEqual([]);
 }, 60_000);

@@ -5,7 +5,7 @@ import { age, fullName } from './ratings';
 import { avg, REGIONS_AUD } from './media';
 import { table } from './table';
 import { emptyLine } from './generate';
-import { DOMESTIC, clubsIn, keyTail, leagueIds } from './leagues';
+import { DOMESTIC, clubsIn, keyTail, leagueIds, leagueOf } from './leagues';
 
 export type Group = 'keeper' | 'defender' | 'midfielder' | 'forward';
 const GROUPS: Record<string, Group> = { GK: 'keeper', DEF: 'defender', MID: 'midfielder', FWD: 'forward' };
@@ -224,7 +224,8 @@ export function holdVote(s: GameState, awardId: string, list: Performance[], all
     captains: clubsIn(s, league).map((c) => s.clubs[c].captainId).filter((id): id is string => !!id && s.people[id].squad === 'senior')
       .map((id) => ({ id, self: id, score: (x) => 0.65 * x.merit + 0.25 * x.p + 0.1 * person(x).standing })),
     coaches: clubsIn(s, league).map((c) => ({ id: c, score: (x) => 0.6 * x.merit + 0.25 * x.c + 0.15 * x.d })),
-    players: active.filter((p) => all.some((x) => x.personId === p.id))
+    // A player who has moved between leagues votes only where they are registered.
+    players: active.filter((p) => leagueOf(s, p.clubId!) === league && all.some((x) => x.personId === p.id))
       .map((p) => ({ id: p.id, self: p.id, score: (x) => 0.6 * x.merit + 0.3 * x.p + 0.1 * headToHead(x, p.clubId!) })),
   };
   const points = Object.fromEntries((Object.keys(voters) as Electorate[]).map((g) => [g, ballot(s, awardId, g, voters[g], list)])) as Record<Electorate, Record<string, number>>;

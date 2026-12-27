@@ -7,7 +7,7 @@ import { commitments, dealOrder, fundedOutlay, fundingError, gbp, isPrice, post,
 import { wageFor, lineCounts } from './generate';
 import { marketFactor, pleaKey, transferPlea } from './media';
 import { addMilestone } from './milestones';
-import { clubsIn, keyTail, leagueIds, sameMarket } from './leagues';
+import { DOMESTIC, canBuy, clubsIn, keyTail, leagueIds, leagueOf, sameMarket } from './leagues';
 
 export const windowOpen = (s: GameState): boolean => WINDOWS.some(([a, b]) => dayOfSeason(s) >= a && dayOfSeason(s) <= b);
 
@@ -102,6 +102,11 @@ export function move(s: GameState, p: Person, to: string | null, squad: Person['
   }
   p.clubId = to;
   p.squad = squad;
+  if (to) {
+    // Registration follows the club. An unattached player stays in the market they left.
+    const league = leagueOf(s, to);
+    if (league === DOMESTIC) delete p.league; else p.league = league;
+  }
   if (!to) p.contract = null;
   p.unattachedSeasons = 0;
   delete p.poolDeadline;
@@ -279,7 +284,7 @@ export const sellError = (s: GameState, p: Person): string | null => (p?.tempora
 export function dealError(s: GameState, b: Bid): string | null {
   const p = s.people[b.personId];
   if (!isPrice(b.fee) || !isPrice(b.wage)) return 'The terms are not valid';
-  if (!sameMarket(s, b.buyer, p)) return ABROAD;
+  if (!canBuy(s, b.buyer, p)) return ABROAD;
   if (p.clubId !== b.seller || p.squad !== 'senior') return 'The player is no longer available';
   const blocked = p.temporary ? 'Temporary cover cannot be sold' : releaseError(s, p, b.id);
   if (blocked) return blocked;
@@ -393,8 +398,8 @@ export function offerTrial(s: GameState, personId: string, wage: number): string
 /** The user bids for another club's senior player. An offered wage binds; without one, the player's own figure is used. */
 export function userBid(s: GameState, personId: string, fee: number, offered?: number): string | null {
   const p = s.people[personId];
-  // Before anything is recorded: a player abroad can neither be refused nor unsettled by an approach.
-  if (p && !sameMarket(s, s.userClub, p)) return ABROAD;
+  // Before anything is recorded: a player who cannot be bought can neither refuse nor be unsettled.
+  if (p && !canBuy(s, s.userClub, p)) return ABROAD;
   if (!p?.clubId || p.clubId === s.userClub || p.squad !== 'senior') return 'Not available to bid for';
   if (!isPrice(fee)) return 'An offer must be a whole, positive amount';
   if (offered !== undefined && !isPrice(offered)) return 'A wage must be a whole, positive amount';

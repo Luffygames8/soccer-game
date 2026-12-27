@@ -8,7 +8,7 @@ import { offerLimit, promoteError, publicSignError, registerError, releaseError,
 import { members } from '../sim/squad';
 import { nextFixture } from '../sim/season';
 import { inducted } from '../sim/legacy';
-import { sameMarket } from '../sim/leagues';
+import { canBuy, leagueOf, sameMarket } from '../sim/leagues';
 import { ovr } from '../sim/ratings';
 import type { Person } from '../sim/types';
 import { Portrait } from './art';
@@ -100,7 +100,7 @@ function Career({ person }: { person: Person }) {
       <Section title="Season by season (league)">
         <table className="data">
           <thead><tr><th className="left">Season</th><th className="left">Club</th><th>Apps</th><th>Mins</th><th>{person.role === 'GK' ? 'Sv' : 'G'}</th><th>{person.role === 'GK' ? 'CS' : 'A'}</th></tr></thead>
-          <tbody>{lines.map((l) => <tr key={`${l.season}${l.clubId}`}><td className="left">{seasonLabel(l.season)}</td><td className="left">{s.clubs[l.clubId].short}</td><td>{l.apps}</td><td>{l.minutes}</td><td>{person.role === 'GK' ? l.saves : l.goals}</td><td>{person.role === 'GK' ? l.cleanSheets : l.assists}</td></tr>)}</tbody>
+          <tbody>{lines.map((l) => <tr key={`${l.season}${l.clubId}`}><td className="left">{seasonLabel(l.season)}</td><td className="left">{s.clubs[l.clubId].short}{s.leagues && <small className="under">{s.leagues.find((x) => x.id === leagueOf(s, l.clubId))?.name ?? 'Domestic league'}</small>}</td><td>{l.apps}</td><td>{l.minutes}</td><td>{person.role === 'GK' ? l.saves : l.goals}</td><td>{person.role === 'GK' ? l.cleanSheets : l.assists}</td></tr>)}</tbody>
         </table>
         {!lines.length && <p className="empty">No senior appearances yet.</p>}
       </Section>
@@ -159,13 +159,19 @@ export function Player({ id }: { id: string }) {
 
   const incumbents = members(s, s.userClub, 'senior').filter((x) => x.role === p.role && x.id !== id).sort((x, y) => ovr(y) - ovr(x));
   const best = incumbents[0];
-  // A player in another league can be watched, never signed, so no price or buying advice.
+  // Playing abroad sets the scout's trip. Whether we can buy is separate: contracted seniors there can be bid for.
   const abroad = !sameMarket(s, s.userClub, p);
+  // Temporary cover is never for sale, so abroad it gets no form either.
+  const closed = !canBuy(s, s.userClub, p) || (abroad && !!p.temporary);
+  // A purchase waiting for the window. Ordinary careers keep their own presentation.
+  const waiting = s.leagues ? s.bids.find((b) => b.personId === id && b.buyer === s.userClub && b.status === 'agreed') : undefined;
+  const unpicked = !!s.leagues && mine && p.squad === 'senior' && !s.delegation.lineup && !s.lineup.includes(id) && debut === undefined
+    && s.transfers.some((t) => t.personId === id && t.to === s.userClub);
   const where = abroad ? s.leagues!.find((l) => l.id === p.league)!.region : NAMES[p.nat].region;
 
   const call = !a.own && d?.estimate
     ? d.knowledge < 0.5 ? ['Watch again', 'Too little has been seen to judge.']
-      : abroad ? null
+      : closed ? null
       : (d.estimate.potLow + d.estimate.potHigh) / 2 >= (best ? ovr(best) + 3 : 60) ? ['Sign', `Upside looks above your current ${p.role}.`]
         : ['Pass', `Unlikely to better your current ${p.role}.`]
     : null;
@@ -220,11 +226,12 @@ export function Player({ id }: { id: string }) {
       {view === 'Career' && <Career person={p} />}
       {view === 'Overview' && (
         <>
-          {abroad && !retired && <div className="card"><p><b>Signing abroad is not available.</b> You can scout and compare, not buy.</p></div>}
+          {closed && !retired && <div className="card"><p><b>Cannot be signed from abroad.</b> You can scout and compare.</p></div>}
+          {unpicked && <div className="card urgent"><p><b>Not in your lineup.</b> You pick the team, so they will not start unless you choose them.</p><button className="secondary wide" onClick={() => go({ name: 'squad' })}>Open Squad</button></div>}
           {call && !retired && <div className="card"><p><b className="verdict">{call[0]}</b> {call[1]}</p></div>}
           {!retired && <Stats items={[[a.currentLabel, a.own ? 'Ability' : 'Current est.'], [a.potentialLabel, 'Potential range'],
             mine ? [`${Math.round(p.fitness)}%`, p.injuredUntil > s.day ? `Injured ${p.injuredUntil - s.day}d` : 'Fitness'] : [a.knowledge === null ? '—' : `${Math.round(a.knowledge * 100)}%`, 'Knowledge']]} />}
-          {!retired && !abroad && <Stats items={[
+          {!retired && !closed && <Stats items={[
             ...(trial ? [[gbp(p.cost ?? 0), 'Trial fee'] as [ReactNode, string]] : mine ? [] : [[p.contract ? estimate(money?.price) : '—', 'Likely price'] as [ReactNode, string]]),
             [wageShown, p.contract ? 'Wage' : 'Senior wage est.'],
             [p.contract ? `S${p.contract.until + 1}` : '—', 'Contract to'],
@@ -243,7 +250,7 @@ export function Player({ id }: { id: string }) {
               <button className="secondary" onClick={() => act({ type: 'shortlist', personId: id })}>{d?.shortlisted ? 'Remove from shortlist' : 'Shortlist'}</button>
               <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · {tripDays(s, s.userClub, where)} days · {gbp(MONEY.assignment)}</button>
               <p className="meta">{scoutError ?? `Report due ${dateLabel(s.day + tripDays(s, s.userClub, where))}.`}</p>
-              {!abroad && <>
+              {!closed && <>
               {trial && agreed && <p className="meta">Agreed with {s.clubs[agreed.clubId].short}: joins when the window opens. {exact(agreed.fee)} and {exact(agreed.wage)} a week are set aside.</p>}
               {trial && !agreed && <>
                 {to === 'senior' && <>{wageInput}{wageHint}</>}
@@ -255,7 +262,11 @@ export function Player({ id }: { id: string }) {
                 {to === 'academy' && seniorError && seniorError !== trialError && <p className="warn">{seniorError}</p>}
                 {refusal}
               </>}
-              {p.squad === 'senior' && <>
+              {p.squad === 'senior' && waiting && <div className="card" role="status">
+                <p><b>Agreed. Joins {s.clubs[s.userClub].name} when the window opens.</b></p>
+                <p>{exact(waiting.fee)} fee and {exact(waiting.wage)} a week are set aside.</p>
+              </div>}
+              {p.squad === 'senior' && !waiting && <>
                 <div className="terms">
                   <label className="field">Fee (£m)<input type="number" inputMode="decimal" min="0" step="0.1" value={fee} onChange={(e) => setFee(e.target.value)} /></label>
                   {wageInput}
