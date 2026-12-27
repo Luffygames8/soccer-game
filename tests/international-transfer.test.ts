@@ -357,7 +357,7 @@ test('development is credited at most one day per day; the title follows 25% of 
   expect(!!oldLine!.title).toBe(oldLine!.minutes >= 0.25 * 14 * 90 && foreignLeague(live).history.at(-1)!.champion === oldClub);
 });
 
-test('awards count him in one league only; the Iberian top scorer is the scorer with the most goals at Iberian clubs', { timeout: 60_000 }, () => {
+test('awards in this career name him in one league (not a guarantee: each league judges its own matches); the Iberian top scorer is the scorer with the most goals at Iberian clubs', { timeout: 60_000 }, () => {
   const { s, pid } = midSeason();
   const live = finishSeason(s);
   const season = live.season - 1;

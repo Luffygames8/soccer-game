@@ -267,6 +267,7 @@ The manager, and only the manager, may bid for a contracted senior in Liga Ibér
 - A save is refused if any move between leagues lacks its completed manager bid and (this season) both ledger sides, if a player has history in a league they never reached, or if they appear twice in a round.
 - Old test worlds (schema 1008) are not migrated: start a new one. Ordinary careers and `SCHEMA` are unchanged; `parity-late` two-league hashes still match apart from the schema number and one inbox sentence.
 - 25 seasons, seeds 1-3, buying each season with money topped up: 117 agreed, 110 completed, every save reloads.
+- Open for the designer: awards are judged league by league, so a midseason arrival with 504 minutes and the merit in both could be nominated, or win, in both.
 - Known limits: "Left this season" lists only players who appeared that season; a manual lineup does not pick the arrival; a foreign player's current contract wage is visible before scouting, as domestic ones are, and it follows ability.
 
 ## Wage offers and report errors (2A.1 follow-up)
