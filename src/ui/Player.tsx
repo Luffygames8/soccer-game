@@ -294,8 +294,9 @@ export function Player({ id }: { id: string }) {
               <div className="actions">
                 {p.squad === 'academy' && <>
                   <p className="meta">Promotion costs {gbp(roundWage(wageDemand(s, p)))} a week. First-team competition: {incumbents.slice(0, 3).map((x) => `${x.last} (${Math.round(ovr(x))})`).join(', ') || 'none'}. A promotion does not guarantee a start.</p>
-                  <button className="primary" disabled={!!promoteError(s, p)} onClick={() => act({ type: 'promote', personId: id })}>Promote to senior squad</button>
-                  {promoteError(s, p) && <p className="warn">{promoteError(s, p)}</p>}
+                  <button className="primary" disabled={!!promoteError(s, p) || retry !== null} onClick={() => act({ type: 'promote', personId: id })}>Promote to senior squad</button>
+                  {retry !== null ? <p className="warn">Turned down your terms. Promotion can be offered from {dateLabel(retry)} ({retry - s.day} {retry - s.day === 1 ? 'day' : 'days'}).</p>
+                    : promoteError(s, p) && <p className="warn">{promoteError(s, p)}</p>}
                 </>}
                 {p.squad === 'senior' && !p.temporary && nextFixture(s) && <>
                   <button className="secondary" disabled={promise?.status === 'open'} onClick={() => act({ type: 'promise', personId: id })}>{promise?.status === 'open' ? 'Start promised for next match' : 'Promise a start next match'}</button>
@@ -303,8 +304,8 @@ export function Player({ id }: { id: string }) {
                 </>}
                 {p.temporary && <>
                   <p className="meta"><b>Temporary cover.</b> Holds no squad place and leaves once your own players can field a side.</p>
-                  <button className="secondary" disabled={!!registerError(s, p)} onClick={() => act({ type: 'register', personId: id })}>Register permanently · {gbp(roundWage(wageDemand(s, p)))}/wk</button>
-                  {registerError(s, p) && <p className="meta">{registerError(s, p)}</p>}
+                  <button className="secondary" disabled={!!registerError(s, p) || retry !== null} onClick={() => act({ type: 'register', personId: id })}>Register permanently · {gbp(roundWage(wageDemand(s, p)))}/wk</button>
+                  {retry !== null ? <p className="meta">Turned down your terms. Talks reopen {dateLabel(retry)}.</p> : registerError(s, p) && <p className="meta">{registerError(s, p)}</p>}
                 </>}
                 {!p.temporary && p.squad === 'senior' && p.contract && p.contract.until <= s.season && <>
                   <button className="secondary" disabled={!!renewError(s, p)} onClick={() => act({ type: 'renew', personId: id })}>Renew two years · {gbp(roundWage(wageDemand(s, p)))}/wk</button>

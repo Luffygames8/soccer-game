@@ -365,6 +365,11 @@ export function retryDay(s: GameState, personId: string): number | null {
   return refused !== undefined && s.day < refused + WAGE_PAUSE ? refused + WAGE_PAUSE : null;
 }
 const PAUSED = 'They are not ready to talk terms again yet';
+/**
+ * Why the manager cannot put a senior contract to this player yet. It covers every voluntary route, including
+ * promotion after joining the academy; cover needed for a legal squad does not ask.
+ */
+export const pauseError = (s: GameState, personId: string): string | null => (retryDay(s, personId) !== null ? PAUSED : null);
 const REFUSED = 'Turned down the terms: they want a better wage';
 
 /** A wage too low is answered without saying what would do, and costs a short wait. */

@@ -6,7 +6,7 @@ import type { Delegation, GameState } from './types';
 import { newGame } from './generate';
 import { nextFixture, playRound, rollover, seasonComplete, startSeason, tick } from './season';
 import { assign, assignmentError, discover, dossier, followUpError, openingTrialists } from './scout';
-import { answerBid, move, promote, promoteError, endCover, register, registerError, releaseError, renew, renewError, signTrial, signTrialError, userBid, offerTrial, queueTrial, queueTrialError, windowOpen } from './market';
+import { answerBid, move, promote, promoteError, endCover, register, registerError, releaseError, renew, renewError, signTrial, signTrialError, userBid, offerTrial, pauseError, queueTrial, queueTrialError, windowOpen } from './market';
 import { decide } from './media';
 import { assess, clubsOf, inducted } from './legacy';
 import { autoLineup } from './squad';
@@ -123,6 +123,7 @@ function run(s: GameState, c: Command): string | null {
     case 'shortlist': { const d = dossier(s, c.personId); d.shortlisted = !d.shortlisted; return null; }
     case 'signTrial': {
       const p = s.people[c.personId];
+      if (c.to === 'senior' && pauseError(s, c.personId)) return pauseError(s, c.personId);
       // A senior contract on an offered wage is a negotiation; academy places and fees are fixed.
       if (c.to === 'senior' && c.wage !== undefined) {
         const why = offerTrial(s, c.personId, c.wage);
@@ -150,7 +151,7 @@ function run(s: GameState, c: Command): string | null {
     case 'promote': {
       const p = s.people[c.personId];
       if (p?.clubId !== s.userClub) return 'Not your player';
-      const err = promoteError(s, p);
+      const err = pauseError(s, p.id) ?? promoteError(s, p);
       if (err) return err;
       promote(s, c.personId);
       return null;
@@ -176,7 +177,7 @@ function run(s: GameState, c: Command): string | null {
     case 'register': {
       const p = s.people[c.personId];
       if (p?.clubId !== s.userClub) return 'Not your player';
-      const err = registerError(s, p);
+      const err = pauseError(s, p.id) ?? registerError(s, p);
       if (err) return err;
       register(s, p.id);
       return null;

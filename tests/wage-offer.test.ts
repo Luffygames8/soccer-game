@@ -8,6 +8,7 @@ import { MONEY, WAGE_PAUSE } from '../src/sim/rules';
 import { moneyEstimate } from '../src/ui/view';
 import { discover } from '../src/sim/scout';
 import { ovr } from '../src/sim/ratings';
+import type { Command } from '../src/sim/commands';
 import type { GameState, Person } from '../src/sim/types';
 
 const target = (s: GameState): Person => s.people.p37;
@@ -117,4 +118,41 @@ test('the wait survives the season changeover', () => {
   expect(retryDay(after, 'p37')).toBe(360 + WAGE_PAUSE);
   advanceTo(after, 360 + WAGE_PAUSE);
   expect(retryDay(after, 'p37')).toBeNull();
+});
+
+test('the wait cannot be walked round through the academy or a signing without a wage', () => {
+  const fresh = () => {
+    const s = rich(createCareer(1));
+    const out = dispatch(s, { type: 'signTrial', personId: 'p265', to: 'senior', wage: 100_00 });
+    expect(out.error).toBeNull();
+    expect(retryDay(out.state, 'p265')).toBe(WAGE_PAUSE);
+    return out.state;
+  };
+  const refused = (s: GameState, command: Command) => {
+    const before = serialize(s);
+    const out = dispatch(s, command);
+    expect(out.error).toMatch(/not ready to talk terms/);
+    expect(serialize(out.state)).toBe(before);
+  };
+  const promote: Command = { type: 'promote', personId: 'p265' };
+  const unpriced: Command = { type: 'signTrial', personId: 'p265', to: 'senior' };
+
+  refused(fresh(), unpriced);
+  // Academy entry stays open and does not reset or extend the wait.
+  const joined = dispatch(fresh(), { type: 'signTrial', personId: 'p265', to: 'academy' });
+  expect(joined.error).toBeNull();
+  let s = joined.state;
+  expect(retryDay(s, 'p265')).toBe(WAGE_PAUSE);
+  refused(s, promote);
+  s = parseSave(serialize(s));
+  advanceTo(s, 6);
+  refused(s, promote);
+  advanceTo(s, WAGE_PAUSE);
+  expect(dispatch(s, promote).error).toBeNull();
+
+  // Outside the window the command without a wage queues instead: that waits too.
+  const closed = rich(createCareer(1));
+  advanceTo(closed, 40);
+  closed.cooldowns['wage:p265'] = 40;
+  refused(closed, unpriced);
 });
