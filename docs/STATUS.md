@@ -1,6 +1,6 @@
 # Status
 
-**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 7 · **Rules version** 4 · `main` untouched.
+**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 8 · **Rules version** 4 · `main` untouched.
 
 ## State
 Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. The independent re-review of `5c7d066` found two more medium issues, fixed below; that patch has not yet been re-reviewed.

@@ -3,6 +3,7 @@ import type { GameState, Induction, LegacyScore, Person } from './types';
 import { age, fullName } from './ratings';
 import { mean } from './rng';
 import { performances } from './awards';
+import { leagueIds } from './leagues';
 
 export const clubsOf = (p: Person): string[] => [...new Set([...p.seasons.map((x) => x.clubId), ...Object.keys(p.trainingDays)])];
 
@@ -118,7 +119,7 @@ export function assessRetired(s: GameState): void {
 
 /** Freeze each player-season performance score so it survives ledger compaction. */
 export function stampScores(s: GameState): void {
-  for (const x of performances(s)) {
+  for (const x of leagueIds(s).flatMap((league) => performances(s, league))) {
     const line = s.people[x.personId].seasons.find((l) => l.season === s.season && l.clubId === x.clubId);
     if (line && x.minutes >= 180) line.score = Math.round(x.composite * 10) / 10;
   }

@@ -3,15 +3,17 @@ import { MONEY, PROJECTS, ROUND_DAYS, YEAR, ASSIGNMENT_DAYS, type ProjectKind } 
 import { REGIONS } from './data';
 import type { GameState } from './types';
 import { makeFixtures } from './table';
+import { clubsIn, leagueOf } from './leagues';
 import { certainGate, certainWeekly, commitments, dayOfSeason, homeGamesBefore, payroll, post, settlementDay, shortfallBefore } from './money';
 
 export const project = (s: GameState, clubId: string, kind: ProjectKind) =>
   s.projects?.find((x) => x.clubId === clubId && x.kind === kind);
 
 /** The fewest home games any club has in the first `rounds` rounds of a schedule: its shape does not vary. */
-function fewestHomeGames(s: GameState, rounds: number): number {
-  const opening = makeFixtures(s.seed, s.season + 1, s.fixtureClubs).filter((f) => f.round < rounds);
-  return Math.min(...s.fixtureClubs.map((c) => opening.filter((f) => f.home === c).length));
+function fewestHomeGames(s: GameState, clubId: string, rounds: number): number {
+  const league = leagueOf(s, clubId), clubs = clubsIn(s, league);
+  const opening = makeFixtures(s.seed, s.season + 1, clubs, league).filter((f) => f.round < rounds);
+  return Math.min(...clubs.map((c) => opening.filter((f) => f.home === c).length));
 }
 
 /**
@@ -20,7 +22,7 @@ function fewestHomeGames(s: GameState, rounds: number): number {
  */
 function gatesInAYear(s: GameState, clubId: string): number {
   const next = ROUND_DAYS.filter((d) => d < dayOfSeason(s)).length;
-  return (homeGamesBefore(s, clubId, YEAR) + fewestHomeGames(s, next)) * certainGate(s, clubId);
+  return (homeGamesBefore(s, clubId, YEAR) + fewestHomeGames(s, clubId, next)) * certainGate(s, clubId);
 }
 
 /**

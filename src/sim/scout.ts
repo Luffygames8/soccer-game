@@ -6,6 +6,7 @@ import type { Assignment, Dossier, GameState, Observation, Person } from './type
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
 import { fundingError, gbp, post, spend, spendable } from './money';
+import { DOMESTIC, leagueOf, marketOf, sameMarket } from './leagues';
 
 export function widths(k: number): { current: number; potential: number } {
   // The epsilon stops floating point noise pushing an exact half-width up a step.
@@ -98,7 +99,8 @@ export function discover(s: GameState, personId: string, scoutId = s.scouts[0].i
     knowledge: d.knowledge, current: [e.low, e.high], potential: [e.potLow, e.potHigh], currentMid: e.current,
   });
   const p = s.people[personId];
-  if (p.squad === 'pool') {
+  // Only someone the manager's club could sign starts a race for their signature.
+  if (p.squad === 'pool' && sameMarket(s, s.userClub, p)) {
     p.poolDeadline = s.day + new Rng(s.seed, 'deadline', p.id, s.day).int(20, 45);
     p.discoveredBy ??= s.userClub;
   }
@@ -106,7 +108,7 @@ export function discover(s: GameState, personId: string, scoutId = s.scouts[0].i
 
 /** Unseen players a search of this region could still turn up. Booking and return use the same test. */
 export const regionLeads = (s: GameState, region: string): Person[] =>
-  Object.values(s.people).filter((p) => p.squad === 'pool' && !s.dossiers[p.id] && NAMES[p.nat].region === region);
+  Object.values(s.people).filter((p) => p.squad === 'pool' && marketOf(p) === DOMESTIC && !s.dossiers[p.id] && NAMES[p.nat].region === region);
 const PER_SEARCH = 2;
 
 export const LOCAL_CONTACT = 'Local contact';
@@ -126,6 +128,12 @@ export function localTip(s: GameState, intake: 0 | 1): void {
   const p = new Rng(s.seed, 'tip', s.season, intake, desk.region!).pick(leads);
   discover(s, p.id, s.scouts[0].id, LOCAL_CONTACT);
   s.inbox.push({ id: `in-tip-${s.season}-${intake}`, day: s.day, rank: 2, link: `player:${p.id}`, title: `Local tip: ${fullName(p)}`, body: `A contact in ${desk.region} passed on the name. Basic details only, and other clubs can sign them.` });
+}
+
+/** Where a scout travels to watch this player: a player abroad is watched where their league is. */
+function watchedIn(s: GameState, p: Person): string {
+  const league = marketOf(p);
+  return league === leagueOf(s, s.userClub) ? NAMES[p.nat].region : s.leagues!.find((l) => l.id === league)!.region;
 }
 
 export function assignmentError(s: GameState, scoutId: string, personId: string | null, region: string | null): string | null {
@@ -148,7 +156,7 @@ export function assignmentError(s: GameState, scoutId: string, personId: string 
 }
 
 export function assign(s: GameState, scoutId: string, personId: string | null, region: string | null): void {
-  const a: Assignment = { id: `a${++s.serial}`, scoutId, personId, region, start: s.day, due: s.day + tripDays(s, s.userClub, personId ? NAMES[s.people[personId].nat].region : region) };
+  const a: Assignment = { id: `a${++s.serial}`, scoutId, personId, region, start: s.day, due: s.day + tripDays(s, s.userClub, personId ? watchedIn(s, s.people[personId]) : region) };
   spend(s, s.userClub, MONEY.assignment, `scout:${a.id}`, 'scouting', 'Scouting assignment');
   s.assignments.push(a);
   // Once a scout is out again, their last search can no longer be followed up.

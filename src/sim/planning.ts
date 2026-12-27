@@ -11,6 +11,7 @@ import { certainGate, certainWeekly, fundingError, payroll } from './money';
 import { projectReserve } from './projects';
 import { makeFixtures } from './table';
 import { lineCounts } from './generate';
+import { clubsIn, leagueOf, sameMarket } from './leagues';
 import { move, promote, promoteError, roundWage, seniorPlaces, signTrial, signTrialError, wageDemand } from './market';
 import { members } from './squad';
 
@@ -34,7 +35,8 @@ export const weeklyWage = (s: GameState, p: Person): number => roundWage(wageDem
 /** The wage bill certain income can carry through the season being built, week in, week out. */
 function sustainableWages(s: GameState, clubId: string): number {
   // At rollover the new fixtures are not stored yet; they are fixed by the seed.
-  const home = makeFixtures(s.seed, s.season, s.fixtureClubs).filter((f) => f.home === clubId).length;
+  const league = leagueOf(s, clubId);
+  const home = makeFixtures(s.seed, s.season, clubsIn(s, league), league).filter((f) => f.home === clubId).length;
   return certainWeekly(s, clubId) + Math.round(home * certainGate(s, clubId) / 52) - MONEY.weeklyOverhead;
 }
 
@@ -62,7 +64,7 @@ export function rebuildSquad(s: GameState, clubId: string, expiring: Person[], b
 
   const cheapest = (line: Line | null, floor: number): Person | undefined => [
     ...Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && age(p, s.day) >= 18
-      && !s.dossiers[p.id]?.shortlisted && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')),
+      && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')),
     ...members(s, clubId, 'academy').filter((p) => age(p, s.day) >= 18 && !promoteError(s, p)),
   ].filter((p) => (!line || ROLE_LINE[p.role] === line) && ovr(p) >= floor)
     .sort((a, b) => yearCost(a) - yearCost(b) || ovr(b) - ovr(a) || a.id.localeCompare(b.id))[0];

@@ -1,11 +1,11 @@
 import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
 import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION } from './rules';
-import type { Fixture, GameState, Person, SeasonLine } from './types';
+import type { Fixture, GameState, Person, SeasonLine, Story } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
 import { autoLineup, lineupProblems, members, available, slotScore } from './squad';
 import { simulate } from './match';
-import { makeFixtures, table } from './table';
+import { makeFixtures, table, type Row } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge, localTip } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
@@ -15,13 +15,23 @@ import { decideAwards } from './awards';
 import { assessRetired, boostsFor, stampScores } from './legacy';
 import { addMilestone } from './milestones';
 import { gapPlaces, rebuildSquad, stretched } from './planning';
-import { emptyLine, fillPool, INTAKE_ROLES, lineCounts, makePerson, makeProspect, takenNames } from './generate';
+import { DOMESTIC, allClubs, clubsIn, keyTail, leagueIds, leagueOf, marketOf, sameMarket } from './leagues';
+import { emptyLine, fillLocalPool, fillPool, fromClub, INTAKE_ROLES, lineCounts, makePerson, makeProspect, takenNames } from './generate';
 
 export function startSeason(s: GameState): void {
   s.fixtures.push(...makeFixtures(s.seed, s.season, s.fixtureClubs));
   const order = new Rng(s.seed, 'lots', s.season).shuffle(s.fixtureClubs);
   s.lots = Object.fromEntries(order.map((id, i) => [id, i]));
+  for (const l of s.leagues ?? []) scheduleLeague(s, l.id);
   if (!s.lineup.length || s.delegation.lineup) s.lineup = autoLineup(s, s.userClub);
+}
+
+/** This season's matches and tie-break lots for a league other than the player's own. */
+export function scheduleLeague(s: GameState, league: string): void {
+  const clubs = clubsIn(s, league);
+  s.fixtures.push(...makeFixtures(s.seed, s.season, clubs, league));
+  const order = new Rng(s.seed, 'lots', s.season, ...keyTail(league)).shuffle(clubs);
+  Object.assign(s.lots, Object.fromEntries(order.map((id, i) => [id, i])));
 }
 
 export const nextFixture = (s: GameState): Fixture | undefined =>
@@ -47,6 +57,7 @@ export function tick(s: GameState): void {
   if (d === POOL.midSeasonDay && s.rules >= 4) {
     fillPool(s, 1, takenNames(s));
     localTip(s, 1);
+    for (const l of s.leagues ?? []) fillLocalPool(s, l.id, 1, takenNames(s));
   }
   if (d === 168 && !s.delegation.contracts) {
     const expiring = registered(s, s.userClub).filter((p) => p.contract!.until <= s.season);
@@ -68,7 +79,8 @@ const EMERGENCY_STANDARD = 50;
 function emergencyCover(s: GameState, clubId: string, role: Role): Person {
   const id = `p${++s.serial}`;
   const rng = new Rng(s.seed, 'emergency', id);
-  const p = makePerson(s.seed, { id, role, age: rng.int(21, 28), target: EMERGENCY_STANDARD, ceiling: 52, day: s.day }, takenNames(s));
+  const p = makePerson(s.seed, { id, role, age: rng.int(21, 28), target: EMERGENCY_STANDARD, ceiling: 52, day: s.day, ...fromClub(s, clubId, id) }, takenNames(s));
+  if (leagueOf(s, clubId) !== DOMESTIC) p.league = leagueOf(s, clubId);
   p.clubId = clubId;
   p.squad = 'senior';
   p.contract = { wage: 500 * 100, until: s.season };
@@ -162,7 +174,7 @@ export function playRound(s: GameState): void {
     for (const c of [f.home, f.away]) xis[c] = (c === s.userClub ? s.lineup : fieldable(s, c)) as string[];
   }
   // Players passed over while fit gather a little frustration.
-  for (const c of s.fixtureClubs) {
+  for (const c of allClubs(s)) {
     for (const p of members(s, c, 'senior')) {
       if (!xis[c].includes(p.id) && p.injuredUntil <= s.day && s.clubs[c].captainId === p.id) p.frustration = clamp(p.frustration + 10, 0, 100);
     }
@@ -197,9 +209,13 @@ function retireChance(p: Person, day: number): number {
   return years < 32 ? 0 : years <= 33 ? 0.05 : years <= 35 ? 0.18 : years <= 37 ? 0.4 : years <= 39 ? 0.75 : 1;
 }
 
+const lastClub = (s: GameState, p: Person): string =>
+  [...s.transfers].reverse().find((t) => t.personId === p.id && t.from)?.from ?? p.seasons.at(-1)?.clubId ?? clubsIn(s, marketOf(p))[0];
+
 function retire(s: GameState, p: Person): void {
   const last = p.clubId;
-  addMilestone(s, p.id, last ?? s.userClub, 'retired', `Retired at ${age(p, s.day)}`);
+  // A free agent abroad is filed under their last real club, never one of the manager's league.
+  addMilestone(s, p.id, last ?? (marketOf(p) === DOMESTIC ? s.userClub : lastClub(s, p)), 'retired', `Retired at ${age(p, s.day)}`);
   move(s, p, null, 'retired', 0);
   if (last === s.userClub) s.inbox.push({ id: `in-ret-${p.id}`, day: s.day, title: `${fullName(p)} retires`, body: 'Their career is archived. See Club for honours.', rank: 2, link: `player:${p.id}` });
 }
@@ -222,7 +238,7 @@ function coverSquad(s: GameState, clubId: string): void {
     const best = (a: Person, b: Person) => ovr(b) - ovr(a) || a.id.localeCompare(b.id);
     const graduate = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18 && !promoteError(s, p)).sort(best)[0];
     const free = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
-      && !s.dossiers[p.id]?.shortlisted && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')).sort(best)[0];
+      && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')).sort(best)[0];
     if (graduate && (!free || ovr(graduate) >= ovr(free) - 3)) promote(s, graduate.id);
     else if (free) signTrial(s, clubId, free.id, 'senior');
     else if (short) emergencyFor(s, clubId, line);
@@ -232,6 +248,30 @@ function coverSquad(s: GameState, clubId: string): void {
 
 const emergencyFor = (s: GameState, clubId: string, line: Line) =>
   emergencyCover(s, clubId, ({ GK: 'GK', DEF: 'CB', MID: 'CM', FWD: 'ST' } as const)[line]);
+
+/** Goals this season at this league's clubs, most first. */
+function scorersOf(s: GameState, league: string): { p: Person; goals: number }[] {
+  const clubs = new Set(clubsIn(s, league));
+  return Object.values(s.people).filter((p) => marketOf(p) === league)
+    .map((p) => ({ p, goals: p.seasons.filter((l) => l.season === s.season && clubs.has(l.clubId)).reduce((t, l) => t + l.goals, 0) }))
+    .sort((a, b) => b.goals - a.goals || a.p.id.localeCompare(b.p.id));
+}
+
+const standings = (rows: Row[]) => rows.map((r, i) => ({ clubId: r.clubId, points: r.points, gd: r.gd, rank: i + 1 }));
+
+/** Prize money, titles and champion milestones for one league. Returns its scorers. */
+function closeLeague(s: GameState, league: string, rows: Row[]): { p: Person; goals: number }[] {
+  const champion = rows[0].clubId;
+  rows.forEach((r, i) => post(s, r.clubId, MONEY.prizePerPlace * (rows.length - 1 - i), `prize:${s.season}:${r.clubId}`, 'prize', `Finished ${i + 1}`));
+  const minutesAt = (p: Person) => p.seasons.filter((l) => l.season === s.season && l.clubId === champion).reduce((t, l) => t + l.minutes, 0);
+  const winners = Object.values(s.people).filter((p) => minutesAt(p) >= 0.25 * 14 * 90);
+  for (const p of winners) for (const l of p.seasons) if (l.season === s.season && l.clubId === champion) l.title = true;
+  const scorers = scorersOf(s, league);
+  const hero = scorers.find((x) => winners.includes(x.p));
+  if (hero) addMilestone(s, hero.p.id, champion, 'decisive', `Top scorer as ${s.clubs[champion].short} won the title`);
+  for (const p of winners) addMilestone(s, p.id, champion, 'title', `League champion, season ${s.season + 1}`);
+  return scorers;
+}
 
 export function rollover(s: GameState): void {
   const key = `rollover:${s.season}`;
@@ -244,17 +284,16 @@ export function rollover(s: GameState): void {
   // 1. Freeze table, awards and prizes once.
   const rows = table(s);
   const champion = rows[0].clubId;
+  // Ranks in every league, read before anything changes.
+  const tables = leagueIds(s).map((league) => (league === DOMESTIC ? rows : table(s, Infinity, league)));
   stampScores(s);
   decideAwards(s);
-  rows.forEach((r, i) => post(s, r.clubId, MONEY.prizePerPlace * (rows.length - 1 - i), `prize:${s.season}:${r.clubId}`, 'prize', `Finished ${i + 1}`));
-  const minutesAt = (p: Person) => p.seasons.filter((l) => l.season === s.season && l.clubId === champion).reduce((t, l) => t + l.minutes, 0);
-  const winners = Object.values(s.people).filter((p) => minutesAt(p) >= 0.25 * 14 * 90);
-  for (const p of winners) for (const l of p.seasons) if (l.season === s.season && l.clubId === champion) l.title = true;
-  const scorers = Object.values(s.people).map((p) => ({ p, goals: p.seasons.filter((l) => l.season === s.season).reduce((t, l) => t + l.goals, 0) }))
-    .sort((a, b) => b.goals - a.goals || a.p.id.localeCompare(b.p.id));
-  const hero = scorers.find((x) => winners.includes(x.p));
-  if (hero) addMilestone(s, hero.p.id, champion, 'decisive', `Top scorer as ${s.clubs[champion].short} won the title`);
-  for (const p of winners) addMilestone(s, p.id, champion, 'title', `League champion, season ${s.season + 1}`);
+  const [scorers] = leagueIds(s).map((league, i) => closeLeague(s, league, tables[i]));
+  for (const [i, l] of (s.leagues ?? []).entries()) {
+    const own = tables[i + 1];
+    const top = scorersOf(s, l.id)[0];
+    l.history.push({ season: s.season, champion: own[0].clubId, table: standings(own), topScorer: top ? { personId: top.p.id, goals: top.goals } : null });
+  }
 
   // 2. Season lines: captaincy, attachment and club records.
   for (const p of Object.values(s.people)) {
@@ -276,7 +315,7 @@ export function rollover(s: GameState): void {
   const sale = [...s.transfers].reverse().find((t) => t.day >= s.season * YEAR && t.from === s.userClub && t.to);
   s.history.push({
     season: s.season,
-    table: rows.map((r, i) => ({ clubId: r.clubId, points: r.points, gd: r.gd, rank: i + 1 })),
+    table: standings(rows),
     champion, userRank,
     topScorer: scorers[0] ? { personId: scorers[0].p.id, goals: scorers[0].goals } : null,
     surprise: newcomer ? `${fullName(newcomer)}, ${age(newcomer, s.day)}, broke into the side.` : 'No youngster broke through this year.',
@@ -302,7 +341,7 @@ export function rollover(s: GameState): void {
     if (p.clubId === s.userClub) s.inbox.push({ id: `in-cover-${p.id}-${s.day}`, day: s.day, rank: 2, link: `player:${p.id}`, title: `${fullName(p)}'s cover ends`, body: 'The season is over. Their appearances stay on record.' });
     endCover(s, p);
   }
-  for (const c of s.fixtureClubs) {
+  for (const c of allClubs(s)) {
     const squad = members(s, c, 'senior').sort((a, b) => ovr(b) - ovr(a));
     const bar = squad.length > 17 ? ovr(squad[17]) - 4 : 0;
     // Judged once, before anyone leaves. The manager's own renewals are never decided this way.
@@ -364,8 +403,9 @@ export function rollover(s: GameState): void {
     c.board = Math.max(0, Math.min(MONEY.boardCeiling + Math.max(0, Math.round(recurring * 0.25)),
       Math.round(0.7 * Math.max(0, free - held.fees)))) + Math.max(0, Math.min(held.fees, free));
     c.establishedReach = { home: c.establishedReach.home + (c.reach.home - c.establishedReach.home) * 0.25, neutral: c.establishedReach.neutral + (c.reach.neutral - c.establishedReach.neutral) * 0.25, foreign: c.establishedReach.foreign + (c.reach.foreign - c.establishedReach.foreign) * 0.25 };
-    const rank = rows.findIndex((r) => r.clubId === c.id);
-    c.strength = Math.round(60 + (rows.length - 1 - rank) * 1.4);
+    const own = tables.find((t) => t.some((r) => r.clubId === c.id))!;
+    const rank = own.findIndex((r) => r.clubId === c.id);
+    c.strength = Math.round(60 + (own.length - 1 - rank) * 1.4);
     if (c.id !== s.userClub) c.formation = new Rng(s.seed, 'shape', c.id, s.season).pick(Object.keys(FORMATIONS));
   }
   compact(s);
@@ -381,24 +421,27 @@ export function rollover(s: GameState): void {
 
   const taken = takenNames(s);
   let intake = 0;
-  for (const c of s.fixtureClubs) {
+  for (const league of leagueIds(s)) for (const c of clubsIn(s, league)) {
     const free = ACADEMY_PLACES - members(s, c, 'academy').length;
     const have = members(s, c, 'academy');
-    const club = s.fixtureClubs.indexOf(c);
+    const club = clubsIn(s, league).indexOf(c);
     for (let i = 0; i < Math.min(4, free); i++) {
       // Keyed by season, club and place, so trips and trials elsewhere cannot reroll an intake.
-      const id = `i${s.season}.${club}.${i}`;
+      const id = [`i${s.season}`, ...keyTail(league), club, i].join('.');
       const rng = new Rng(s.seed, 'intake', id);
       // Goalkeeper pathway first, then rotate through positions.
       const role = i === 0 && !have.some((p) => p.role === 'GK') ? 'GK' : INTAKE_ROLES[(s.season + club + i) % INTAKE_ROLES.length];
-      const p = makeProspect(s.seed, id, role, rng.int(16, 17), s.day, taken, id);
+      const from = fromClub(s, c, id);
+      const p = makeProspect(s.seed, id, role, rng.int(16, 17), s.day, taken, id, from?.nat, from?.names);
+      if (from) p.league = league;
       p.clubId = c; p.squad = 'academy'; p.discoveredBy = c;
       s.people[id] = p;
       if (c === s.userClub) intake++;
     }
   }
   fillPool(s, 0, taken);
-  for (const c of s.fixtureClubs) {
+  for (const l of s.leagues ?? []) fillLocalPool(s, l.id, 0, taken);
+  for (const c of allClubs(s)) {
     const plan = pending.get(c);
     if (plan) rebuildSquad(s, c, plan.expiring, plan.bar, (line) => emergencyFor(s, c, line));
     else if (c !== s.userClub || s.delegation.squad) coverSquad(s, c);
@@ -414,7 +457,7 @@ export function rollover(s: GameState): void {
   if (s.finds) s.finds = s.finds.filter((f) => f.personIds.some((id) => s.people[id].squad === 'pool'));
   // Computer-run clubs build under the same money rules, when their youth policy makes it worth it. They
   // send no scouts, so a scouting desk would do nothing for them. Places are filled after the intake.
-  for (const c of s.fixtureClubs) {
+  for (const c of allClubs(s)) {
     if (c !== s.userClub) aiCoaching(s, c);
     fillPlaces(s, c);
   }
@@ -427,7 +470,7 @@ export function rollover(s: GameState): void {
 }
 
 function clubRecords(s: GameState): void {
-  for (const c of s.fixtureClubs) {
+  for (const c of allClubs(s)) {
     for (const stat of ['apps', 'goals'] as const) {
       const totals = Object.values(s.people).map((p) => ({ p, v: p.seasons.filter((l) => l.clubId === c).reduce((t, l) => t + l[stat], 0) }))
         .sort((a, b) => b.v - a.v || a.p.id.localeCompare(b.p.id));
@@ -441,6 +484,16 @@ function clubRecords(s: GameState): void {
   }
 }
 
+const STORY_CAP = 200;
+const ABROAD_STORY_CAP = 40;
+/** The newest stories. Those from abroad have their own small allowance, so they never push out the manager's league. */
+function capStories(s: GameState, stories: Story[]): Story[] {
+  if (!s.leagues) return stories.slice(-STORY_CAP);
+  const abroad = (x: Story) => !!x.clubId && leagueOf(s, x.clubId) !== DOMESTIC;
+  const dropped = new Set([...stories.filter((x) => !abroad(x)).slice(0, -STORY_CAP), ...stories.filter(abroad).slice(0, -ABROAD_STORY_CAP)]);
+  return stories.filter((x) => !dropped.has(x));
+}
+
 /** Keep archives small: old match ledgers lose shot-level detail; totals live on in season lines. */
 function compact(s: GameState): void {
   for (const f of s.fixtures) if (f.result) f.result = { ...f.result, players: [], stints: [], shots: [], duels: [], notes: [] };
@@ -452,7 +505,7 @@ function compact(s: GameState): void {
   // Transaction keys carry the season, day or bid id, so old ones can never be replayed.
   for (const k of Object.keys(s.done)) if (k.startsWith('txn:') || k.startsWith('story:s')) delete s.done[k];
   for (const k of Object.keys(s.cooldowns)) delete s.cooldowns[k];
-  s.stories = s.stories.filter((x) => x.day >= cut - YEAR || x.type === 'award' || x.clubId === s.userClub).slice(-200);
+  s.stories = capStories(s, s.stories.filter((x) => x.day >= cut - YEAR || x.type === 'award' || x.clubId === s.userClub));
   s.bids = s.bids.filter((b) => b.day >= cut || b.status === 'completed' || b.status === 'agreed');
   if (s.signings) s.signings = s.signings.filter((x) => x.day >= cut || x.status === 'queued');
   s.promises = s.promises.filter((x) => x.made >= cut - YEAR || x.status === 'open');

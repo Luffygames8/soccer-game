@@ -5,6 +5,7 @@ import { age, fullName } from './ratings';
 import { avg, REGIONS_AUD } from './media';
 import { table } from './table';
 import { emptyLine } from './generate';
+import { DOMESTIC, clubsIn, keyTail, leagueIds } from './leagues';
 
 export type Group = 'keeper' | 'defender' | 'midfielder' | 'forward';
 const GROUPS: Record<string, Group> = { GK: 'keeper', DEF: 'defender', MID: 'midfielder', FWD: 'forward' };
@@ -96,13 +97,14 @@ export const merit = (p: number, d: number, c: number, t: number): number => 0.6
 export interface Performance { personId: string; clubId: string; group: Group; minutes: number; p: number; d: number; c: number; t: number; merit: number; totals: Totals; composite: number }
 
 /** Merit for everyone who played this season. Popularity never enters. */
-export function performances(s: GameState): Performance[] {
-  const played = s.fixtures.filter((f) => f.season === s.season && f.result);
+export function performances(s: GameState, league = DOMESTIC): Performance[] {
+  const clubs = clubsIn(s, league);
+  const played = s.fixtures.filter((f) => f.season === s.season && f.result && (f.competition ?? DOMESTIC) === league);
   const rows = new Map<string, { total: Totals; vsTop: Totals; byClub: Record<string, number>; starts: PlayerMatch[] }>();
   const topFor = new Map<number, Set<string>>();
   for (const f of played) {
     if (!topFor.has(f.round)) {
-      topFor.set(f.round, f.round >= 3 ? new Set(table(s, f.round).slice(0, Math.ceil(s.fixtureClubs.length / 4)).map((r) => r.clubId)) : new Set());
+      topFor.set(f.round, f.round >= 3 ? new Set(table(s, f.round, league).slice(0, Math.ceil(clubs.length / 4)).map((r) => r.clubId)) : new Set());
     }
     for (const m of f.result!.players) {
       let row = rows.get(m.personId);
@@ -116,7 +118,7 @@ export function performances(s: GameState): Performance[] {
   const ids = [...rows.keys()].sort();
   const full = 90 * 14;
   const out: Performance[] = [];
-  const ranks = table(s).map((r) => r.clubId);
+  const ranks = table(s, Infinity, league).map((r) => r.clubId);
   for (const group of Object.values(GROUPS)) {
     const mine = ids.filter((id) => groupOf(s.people[id]) === group);
     let ref = mine.filter((id) => rows.get(id)!.total.minutes >= 0.4 * full);
@@ -181,7 +183,7 @@ function ballot(s: GameState, awardId: string, group: Electorate, voters: Voter[
   return points;
 }
 
-export function holdVote(s: GameState, awardId: string, list: Performance[], all: Performance[]) {
+export function holdVote(s: GameState, awardId: string, list: Performance[], all: Performance[], league = DOMESTIC) {
   const person = (x: Performance) => s.people[x.personId];
   const headToHead = (x: Performance, club: string) => {
     const ratings = s.fixtures.filter((f) => f.season === s.season && f.result && (f.home === club || f.away === club))
@@ -197,9 +199,9 @@ export function holdVote(s: GameState, awardId: string, list: Performance[], all
       score: (x: Performance) => 0.55 * x.merit + 0.2 * person(x).reach[r] + 0.15 * person(x).approval[r] + 0.1 * s.clubs[x.clubId].reach[r],
     }))),
     press: [...Array<number>(12)].map((_, i) => ({ id: `j${i}`, score: (x) => 0.7 * x.merit + 0.2 * x.d + 0.1 * attention(person(x)) })),
-    captains: s.fixtureClubs.map((c) => s.clubs[c].captainId).filter((id): id is string => !!id && s.people[id].squad === 'senior')
+    captains: clubsIn(s, league).map((c) => s.clubs[c].captainId).filter((id): id is string => !!id && s.people[id].squad === 'senior')
       .map((id) => ({ id, self: id, score: (x) => 0.65 * x.merit + 0.25 * x.p + 0.1 * person(x).standing })),
-    coaches: s.fixtureClubs.map((c) => ({ id: c, score: (x) => 0.6 * x.merit + 0.25 * x.c + 0.15 * x.d })),
+    coaches: clubsIn(s, league).map((c) => ({ id: c, score: (x) => 0.6 * x.merit + 0.25 * x.c + 0.15 * x.d })),
     players: active.filter((p) => all.some((x) => x.personId === p.id))
       .map((p) => ({ id: p.id, self: p.id, score: (x) => 0.6 * x.merit + 0.3 * x.p + 0.1 * headToHead(x, p.clubId!) })),
   };
@@ -219,15 +221,19 @@ export function rank(list: Candidate[]): { order: Candidate[]; winners: string[]
 }
 
 export function decideAwards(s: GameState): void {
-  const all = performances(s);
+  for (const league of leagueIds(s)) leagueAwards(s, league);
+}
+
+function leagueAwards(s: GameState, league: string): void {
+  const all = performances(s, league);
   const opening = s.season * 364;
   for (const kind of ['player', 'youth'] as const) {
-    const id = `${kind}:${s.season}`;
+    const id = [kind, s.season, ...keyTail(league)].join(':');
     if (s.done[`award:${id}`]) continue;
     s.done[`award:${id}`] = true;
     const eligible = kind === 'youth' ? all.filter((x) => age(s.people[x.personId], opening) <= 21) : all;
     const list = shortlist(eligible);
-    const vote = list.length ? holdVote(s, id, list, all) : null;
+    const vote = list.length ? holdVote(s, id, list, all, league) : null;
     const candidates: Candidate[] = vote && vote.valid ? list.map((x) => ({
       personId: x.personId, clubId: x.clubId, merit: x.merit, p: x.p, d: x.d, c: x.c, t: x.t, group: x.group,
       minutes: x.minutes, goals: x.totals.goals, assists: x.totals.assists, cleanSheets: x.totals.cleanSheets,
@@ -237,6 +243,7 @@ export function decideAwards(s: GameState): void {
     const note = !list.length ? 'No player reached the merit threshold. No award.' : list.length === 1 ? 'Only one player qualified: unopposed.'
       : order.length > 1 && order[0].total - order[1].total < 1e-9 ? 'Level on votes; separated by merit, performance, then big matches.' : '';
     const award: Award = { id, season: s.season, day: s.day, kind, winners, candidates: order, note };
+    if (league !== DOMESTIC) award.competition = league;
     s.awards.push(award);
     for (const w of winners) {
       const p = s.people[w];

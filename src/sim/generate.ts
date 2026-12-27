@@ -6,6 +6,8 @@ import {
 } from './rules';
 import type { Club, GameState, Person, SeasonLine } from './types';
 import { ovr, roleScore } from './ratings';
+import { DOMESTIC, keyTail, leagueOf, marketOf } from './leagues';
+import { IBERIA, IBERIA_CLUBS, IBERIAN_NAMES, type IberianNat } from './iberia';
 
 export const SCHEMA = 8;
 /** The two-league test world is disposable: it opens only in the exact build family that made it. */
@@ -49,13 +51,15 @@ export interface PersonSpec {
   curve?: Person['curve']; nat?: string;
   /** What the random draws are keyed by, when that is not the id. */
   key?: string;
+  /** Name lists to use instead of the shared ones for this nationality. */
+  names?: { first: string[]; last: string[] };
 }
 
 export function makePerson(seed: number, spec: PersonSpec, taken: Set<string>): Person {
   const key = spec.key ?? spec.id;
   const rng = new Rng(seed, 'person', key);
   const nat = spec.nat ?? rng.weighted(Object.keys(NAMES), (n) => NAT_WEIGHT[n]);
-  const pool = NAMES[nat];
+  const pool = spec.names ?? NAMES[nat];
   // Keyed players draw names apart, so a clash with someone else's name changes nothing but the name.
   const naming = spec.key === undefined ? rng : new Rng(seed, 'name', spec.key);
   let first = naming.pick(pool.first), last = naming.pick(pool.last);
@@ -95,13 +99,13 @@ export function drawPeak(rng: Rng): number {
 }
 
 /** Youth intake: ceiling first, then a gap determined by maturation timing. */
-export function makeProspect(seed: number, id: string, role: Role, years: number, day: number, taken: Set<string>, key?: string, nat?: string): Person {
+export function makeProspect(seed: number, id: string, role: Role, years: number, day: number, taken: Set<string>, key?: string, nat?: string, names?: PersonSpec['names']): Person {
   const rng = new Rng(seed, 'prospect', key ?? id);
   const ceiling = drawPeak(rng);
   const curve = rng.weighted(['early', 'standard', 'late'] as const, (c) => (c === 'standard' ? 60 : 20));
   const [lo, hi] = curve === 'early' ? [5, 13] : curve === 'standard' ? [10, 22] : [16, 28];
   const gap = rng.uniform(lo, hi) + 3 * Math.max(0, 18 - years);
-  return makePerson(seed, { id, role, age: years, target: Math.max(20, ceiling - gap), ceiling, day, curve, key, nat }, taken);
+  return makePerson(seed, { id, role, age: years, target: Math.max(20, ceiling - gap), ceiling, day, curve, key, nat, names }, taken);
 }
 
 export const wageFor = (rating: number): number =>
@@ -112,55 +116,65 @@ const SENIOR_ROLES: Role[] = ['GK', 'GK', 'CB', 'CB', 'CB', 'CB', 'FB', 'FB', 'F
 const ACADEMY_ROLES: Role[] = ['GK', 'CB', 'CB', 'FB', 'DM', 'CM', 'CM', 'AM', 'W', 'ST', 'ST'];
 export const INTAKE_ROLES: Role[] = ['GK', 'CB', 'FB', 'DM', 'CM', 'AM', 'W', 'ST'];
 
+/** Where a player made for a club abroad comes from, and the league they belong to. */
+interface Abroad { league: string; spec: (id: string) => { nat: string; names: PersonSpec['names'] } }
+
+/** A club with its opening senior squad and academy. */
+function openClub(seed: number, c: (typeof CLUB_SEEDS)[number], clubs: Record<string, Club>, people: Record<string, Person>, taken: Set<string>, nextId: () => string, abroad?: Abroad): void {
+  const rng = new Rng(seed, 'club', c.id);
+  const local = 20 + (c.capacity - 10000) / 400;
+  const reach = { home: Math.round(local + 20), neutral: Math.round(local), foreign: Math.round(local / 2) };
+  clubs[c.id] = {
+    ...c,
+    riskWeight: c.policy === 'veteran' || c.policy === 'academy' ? 0.003 : 0.001,
+    minStanding: c.policy === 'veteran' ? 45 : 0,
+    coaching: rng.int(60, 80),
+    cash: MONEY.openingCash, board: MONEY.boardCeiling, sponsor: 1, priorSurplus: 0, seasonNet: 0,
+    reach: { ...reach }, establishedReach: { ...reach }, reachGain: { home: 0, neutral: 0, foreign: 0 },
+    formation: '4-3-3', approach: 'balanced', captainId: null,
+  };
+  // 30/45/25 age mix across 22 players, shuffled so it does not follow positions.
+  const ages = rng.shuffle([...Array<number>(22)].map((_, i) => (i < 7 ? rng.int(19, 23) : i < 17 ? rng.int(24, 29) : rng.int(30, 35))));
+  const offsets = SENIOR_ROLES.map(() => rng.uniform(-6, 6));
+  const shift = offsets.reduce((a, b) => a + b, 0) / offsets.length;
+  SENIOR_ROLES.forEach((role, i) => {
+    const target = c.strength + offsets[i] - shift;
+    const years = ages[i];
+    const headroom = years <= 23 ? rng.uniform(2, 12) : years <= 29 ? rng.uniform(0, 5) : rng.uniform(0, 2);
+    const id = nextId();
+    const p = makePerson(seed, { id, role, age: years, target, ceiling: Math.min(99, Math.ceil(target + headroom)), day: 0, ...abroad?.spec(id) }, taken);
+    p.clubId = c.id;
+    p.squad = 'senior';
+    if (abroad) p.league = abroad.league;
+    p.contract = { wage: wageFor(ovr(p)), until: rng.int(0, 3) };
+    p.reach = { home: 25, neutral: 12, foreign: 6 };
+    p.debut[c.id] = -1; // already had a career here: never invent a debut later
+    people[p.id] = p;
+  });
+  ACADEMY_ROLES.forEach((role) => {
+    const id = nextId(), years = rng.int(16, 18), from = abroad?.spec(id);
+    const p = makeProspect(seed, id, role, years, 0, taken, undefined, from?.nat, from?.names);
+    p.clubId = c.id;
+    p.squad = 'academy';
+    if (abroad) p.league = abroad.league;
+    p.discoveredBy = c.id;
+    people[p.id] = p;
+  });
+  // Affordable initialisation: scale opening wages under the cap rather than cut them later.
+  const squad = Object.values(people).filter((p) => p.clubId === c.id && p.squad === 'senior');
+  const bill = squad.reduce((s, p) => s + p.contract!.wage, 0);
+  const limit = Math.min(MONEY.wageCap * 0.9, 68_000 * POUND);
+  if (bill > limit) for (const p of squad) p.contract!.wage = Math.floor((p.contract!.wage * limit) / bill / 5000) * 5000;
+  clubs[c.id].captainId = [...squad].sort((a, b) => a.born - b.born || a.id.localeCompare(b.id))[0].id;
+}
+
 export function newGame(seed: number, userClub = 'westbridge'): GameState {
   const taken = new Set<string>();
   const clubs: Record<string, Club> = {};
   const people: Record<string, Person> = {};
   let serial = 0;
   const nextId = () => `p${++serial}`;
-  for (const c of CLUB_SEEDS) {
-    const rng = new Rng(seed, 'club', c.id);
-    const local = 20 + (c.capacity - 10000) / 400;
-    const reach = { home: Math.round(local + 20), neutral: Math.round(local), foreign: Math.round(local / 2) };
-    clubs[c.id] = {
-      ...c,
-      riskWeight: c.policy === 'veteran' || c.policy === 'academy' ? 0.003 : 0.001,
-      minStanding: c.policy === 'veteran' ? 45 : 0,
-      coaching: rng.int(60, 80),
-      cash: MONEY.openingCash, board: MONEY.boardCeiling, sponsor: 1, priorSurplus: 0, seasonNet: 0,
-      reach: { ...reach }, establishedReach: { ...reach }, reachGain: { home: 0, neutral: 0, foreign: 0 },
-      formation: '4-3-3', approach: 'balanced', captainId: null,
-    };
-    // 30/45/25 age mix across 22 players, shuffled so it does not follow positions.
-    const ages = rng.shuffle([...Array<number>(22)].map((_, i) => (i < 7 ? rng.int(19, 23) : i < 17 ? rng.int(24, 29) : rng.int(30, 35))));
-    const offsets = SENIOR_ROLES.map(() => rng.uniform(-6, 6));
-    const shift = offsets.reduce((a, b) => a + b, 0) / offsets.length;
-    SENIOR_ROLES.forEach((role, i) => {
-      const target = c.strength + offsets[i] - shift;
-      const years = ages[i];
-      const headroom = years <= 23 ? rng.uniform(2, 12) : years <= 29 ? rng.uniform(0, 5) : rng.uniform(0, 2);
-      const p = makePerson(seed, { id: nextId(), role, age: years, target, ceiling: Math.min(99, Math.ceil(target + headroom)), day: 0 }, taken);
-      p.clubId = c.id;
-      p.squad = 'senior';
-      p.contract = { wage: wageFor(ovr(p)), until: rng.int(0, 3) };
-      p.reach = { home: 25, neutral: 12, foreign: 6 };
-      p.debut[c.id] = -1; // already had a career here: never invent a debut later
-      people[p.id] = p;
-    });
-    ACADEMY_ROLES.forEach((role) => {
-      const p = makeProspect(seed, nextId(), role, rng.int(16, 18), 0, taken);
-      p.clubId = c.id;
-      p.squad = 'academy';
-      p.discoveredBy = c.id;
-      people[p.id] = p;
-    });
-    // Affordable initialisation: scale opening wages under the cap rather than cut them later.
-    const squad = Object.values(people).filter((p) => p.clubId === c.id && p.squad === 'senior');
-    const bill = squad.reduce((s, p) => s + p.contract!.wage, 0);
-    const limit = Math.min(MONEY.wageCap * 0.9, 68_000 * POUND);
-    if (bill > limit) for (const p of squad) p.contract!.wage = Math.floor((p.contract!.wage * limit) / bill / 5000) * 5000;
-    clubs[c.id].captainId = [...squad].sort((a, b) => a.born - b.born || a.id.localeCompare(b.id))[0].id;
-  }
+  for (const c of CLUB_SEEDS) openClub(seed, c, clubs, people, taken, nextId);
   const state: GameState = {
     schema: SCHEMA, rules: RULES_VERSION, seed, rev: 0, season: 0, day: 0, userClub,
     fixtureClubs: CLUB_SEEDS.map((c) => c.id), clubs, people, scouts: SCOUTS,
@@ -186,7 +200,7 @@ export function takenNames(s: GameState): Set<string> {
 export function fillPool(s: GameState, intake: 0 | 1, taken: Set<string>, nextId?: () => string): void {
   REGIONS.forEach((region, r) => {
     const want = r === 0 ? POOL.home : POOL.away;
-    const have = Object.values(s.people).filter((p) => p.squad === 'pool' && NAMES[p.nat].region === region).length;
+    const have = Object.values(s.people).filter((p) => p.squad === 'pool' && marketOf(p) === DOMESTIC && NAMES[p.nat].region === region).length;
     for (let slot = 0; slot < want - have; slot++) {
       const key = `${s.season}.${intake}.${r}.${slot}`;
       const rng = new Rng(s.seed, 'pool', key);
@@ -210,3 +224,41 @@ export const coverageGaps = (people: Person[]): Line[] => {
   const c = lineCounts(people);
   return (Object.keys(COVERAGE) as Line[]).filter((l) => c[l] < COVERAGE[l]);
 };
+
+const IBERIAN_NATS: IberianNat[] = ['Spain', 'Portugal'];
+/** A nationality and its name list for someone made abroad: mostly the club's own country. */
+export function iberian(seed: number, key: string, home?: IberianNat): { nat: IberianNat; names: PersonSpec['names'] } {
+  const nat = new Rng(seed, 'iberia-nat', key).weighted(IBERIAN_NATS, (n) => (!home ? 1 : n === home ? 85 : 15));
+  return { nat, names: IBERIAN_NAMES[nat] };
+}
+
+/** The extra spec for anyone made for this club: nothing in the manager's own league. */
+export function fromClub(s: GameState, clubId: string, key: string): { nat: IberianNat; names: PersonSpec['names'] } | undefined {
+  if (leagueOf(s, clubId) === DOMESTIC) return undefined;
+  return iberian(s.seed, key, IBERIA_CLUBS.find((c) => c.id === clubId)!.nat);
+}
+
+/** Append the second league's clubs, squads and academies to a new world. */
+export function openIberia(s: GameState, taken: Set<string>): void {
+  const nextId = () => `p${++s.serial}`;
+  s.leagues = [{ ...IBERIA, clubIds: IBERIA_CLUBS.map((c) => c.id), history: [] }];
+  for (const { nat, ...c } of IBERIA_CLUBS) {
+    openClub(s.seed, c, s.clubs, s.people, taken, nextId, { league: IBERIA.id, spec: (id) => iberian(s.seed, id, nat) });
+  }
+}
+
+const LOCAL_POOL = 12;
+/** A league abroad has its own young trialists, out of sight of the manager's searches. */
+export function fillLocalPool(s: GameState, league: string, intake: 0 | 1, taken: Set<string>): void {
+  const have = Object.values(s.people).filter((p) => p.squad === 'pool' && marketOf(p) === league).length;
+  for (let slot = 0; slot < LOCAL_POOL - have; slot++) {
+    const key = [s.season, intake, ...keyTail(league), slot].join('.');
+    const rng = new Rng(s.seed, 'pool', key);
+    const role = INTAKE_ROLES[(s.season + intake + slot) % INTAKE_ROLES.length];
+    const { nat, names } = iberian(s.seed, `pool.${key}`);
+    const p = makeProspect(s.seed, `y${key}`, role, rng.int(16, 19), s.day, taken, `pool.${key}`, nat, names);
+    p.cost = rng.pick(MONEY.trialFees);
+    p.league = league;
+    s.people[p.id] = p;
+  }
+}

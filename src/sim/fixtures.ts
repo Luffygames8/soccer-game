@@ -1,8 +1,9 @@
-// TEST FIXTURE ONLY: a labelled career with a veteran about to retire, for reviewing induction quickly.
-// It is never written over a real save.
+// TEST FIXTURES ONLY: labelled careers for reviewing things that would otherwise take a long time to reach.
+// Neither is ever written over a real save.
 import type { GameState, SeasonLine } from './types';
 import { createCareer } from './commands';
-import { emptyLine } from './generate';
+import { FIXTURE_SCHEMA, emptyLine, fillLocalPool, openIberia, takenNames } from './generate';
+import { scheduleLeague } from './season';
 import { members } from './squad';
 import { ovr } from './ratings';
 import { YEAR } from './rules';
@@ -30,5 +31,24 @@ export function veteranCareer(seed = 4): GameState {
     { id: 'fx3', day: -3 * YEAR, personId: p.id, clubId: club, type: 'record', text: 'Club appearance record (fixture history)' },
   );
   s.inbox.unshift({ id: 'fx-note', day: 0, rank: 1, title: 'TEST FIXTURE: veteran career', body: `${p.first} ${p.last} has invented history and will retire after this season.`, link: `player:${p.id}` });
+  return s;
+}
+
+/**
+ * A second, invented eight-club league beside the ordinary one, playing on the same dates. The manager's
+ * league opens exactly as an ordinary career with this seed does; everything abroad is appended after it.
+ * Only a new world can have it: nothing adds a league to a career already under way.
+ */
+export function twoLeagueCareer(seed = 1): GameState {
+  const s = createCareer(seed);
+  const taken = takenNames(s);
+  openIberia(s, taken);
+  for (const l of s.leagues!) {
+    fillLocalPool(s, l.id, 0, taken);
+    scheduleLeague(s, l.id);
+  }
+  s.fixtureMode = 'two-league';
+  s.schema = FIXTURE_SCHEMA;
+  s.inbox.unshift({ id: 'fx-leagues', day: 0, rank: 1, title: 'TEST FIXTURE: two leagues', body: `${s.leagues![0].name} plays beside your league. Nobody can move between the two.` });
   return s;
 }

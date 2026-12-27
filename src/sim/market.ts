@@ -7,6 +7,7 @@ import { commitments, dealOrder, fundedOutlay, fundingError, gbp, isPrice, post,
 import { wageFor, lineCounts } from './generate';
 import { marketFactor, pleaKey, transferPlea } from './media';
 import { addMilestone } from './milestones';
+import { clubsIn, keyTail, leagueIds, sameMarket } from './leagues';
 
 export const windowOpen = (s: GameState): boolean => WINDOWS.some(([a, b]) => dayOfSeason(s) >= a && dayOfSeason(s) <= b);
 
@@ -100,9 +101,12 @@ export function move(s: GameState, p: Person, to: string | null, squad: Person['
   delete p.cost;
 }
 
+const ABROAD = 'They play in another league';
+
 /** Checks shared by signing now and agreeing to sign later. */
 function trialChecks(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy', except?: string): string | null {
   if (!p || (p.squad !== 'pool' && p.squad !== 'free')) return 'No longer available';
+  if (!sameMarket(s, clubId, p)) return ABROAD;
   if (agreedDeal(s, p.id, except)) return 'Already agreed to join a club';
   if (!isPrice(p.cost ?? 0)) return 'The terms are not valid';
   const fee = p.cost ?? 0;
@@ -256,6 +260,7 @@ export const sellError = (s: GameState, p: Person): string | null => (p?.tempora
 export function dealError(s: GameState, b: Bid): string | null {
   const p = s.people[b.personId];
   if (!isPrice(b.fee) || !isPrice(b.wage)) return 'The terms are not valid';
+  if (!sameMarket(s, b.buyer, p)) return ABROAD;
   if (p.clubId !== b.seller || p.squad !== 'senior') return 'The player is no longer available';
   const blocked = p.temporary ? 'Temporary cover cannot be sold' : releaseError(s, p, b.id);
   if (blocked) return blocked;
@@ -327,6 +332,8 @@ export function offerLimit(s: GameState, clubId: string, wage: number): number {
 /** The user bids for another club's senior player. */
 export function userBid(s: GameState, personId: string, fee: number): string | null {
   const p = s.people[personId];
+  // Before anything is recorded: a player abroad can neither be refused nor unsettled by an approach.
+  if (p && !sameMarket(s, s.userClub, p)) return ABROAD;
   if (!p?.clubId || p.clubId === s.userClub || p.squad !== 'senior') return 'Not available to bid for';
   if (!isPrice(fee)) return 'An offer must be a whole, positive amount';
   const wage = roundWage(wageDemand(s, p) * 1.1);
@@ -421,7 +428,11 @@ export function approachUser(s: GameState): void {
 
 /** AI-to-AI business: fill the weakest role from unattached players or another AI club. */
 export function aiWindow(s: GameState): void {
-  for (const buyer of new Rng(s.seed, 'aiwindow', s.day).shuffle(s.fixtureClubs.filter((c) => c !== s.userClub))) {
+  for (const league of leagueIds(s)) leagueWindow(s, league);
+}
+
+function leagueWindow(s: GameState, league: string): void {
+  for (const buyer of new Rng(s.seed, 'aiwindow', s.day, ...keyTail(league)).shuffle(clubsIn(s, league).filter((c) => c !== s.userClub))) {
     const club = s.clubs[buyer];
     if (seniorPlaces(s, buyer) >= SENIOR_MAX) continue;
     const need = weakestRole(s, buyer);
@@ -430,7 +441,7 @@ export function aiWindow(s: GameState): void {
     const released = new Set(dayOfSeason(s) <= WINDOWS[0][1]
       ? s.transfers.filter((t) => t.from === buyer && !t.to && t.day === s.season * YEAR).map((t) => t.personId) : []);
     const candidates = Object.values(s.people)
-      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !p.temporary && !agreedDeal(s, p.id) && !released.has(p.id))
+      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !p.temporary && !agreedDeal(s, p.id) && !released.has(p.id) && sameMarket(s, buyer, p))
       .map((p) => ({ p, v: valuation(s, buyer, p) }))
       .filter((x) => x.v.estimate >= need.level + 3 && x.v.standing >= club.minStanding)
       .sort((a, b) => b.v.estimate - a.v.estimate || a.p.id.localeCompare(b.p.id))
