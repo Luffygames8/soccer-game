@@ -1,5 +1,5 @@
 import { FAMILY_SKILLS, ROLE_WEIGHTS, FAMILIES, SKILLS, ROLE_LINE, YEAR } from './rules';
-import type { GameState, Induction, LegacyScore, Person } from './types';
+import type { GameState, Induction, LegacyScore, Milestone, Person } from './types';
 import { age, fullName } from './ratings';
 import { mean } from './rng';
 import { performances } from './awards';
@@ -7,8 +7,13 @@ import { leagueIds } from './leagues';
 
 export const clubsOf = (p: Person): string[] => [...new Set([...p.seasons.map((x) => x.clubId), ...Object.keys(p.trainingDays)])];
 
+/** Each player's milestones, in the order they happened. */
+export type MilestoneIndex = Map<string, Milestone[]>;
+const milestonesOf = (s: GameState, personId: string, index?: MilestoneIndex): Milestone[] =>
+  index ? index.get(personId) ?? [] : s.milestones.filter((m) => m.personId === personId);
+
 /** `scores` are the player's best club-season performance scores, computed at each season close. */
-export function legacyScore(s: GameState, p: Person, clubId: string): LegacyScore {
+export function legacyScore(s: GameState, p: Person, clubId: string, index?: MilestoneIndex): LegacyScore {
   const lines = p.seasons.filter((x) => x.clubId === clubId);
   const bySeason = new Map<number, number>();
   for (const l of lines) bySeason.set(l.season, (bySeason.get(l.season) ?? 0) + l.apps);
@@ -16,7 +21,7 @@ export function legacyScore(s: GameState, p: Person, clubId: string): LegacyScor
   const scores = lines.map((l) => l.score ?? 0).filter((v) => v > 0).sort((a, b) => b - a).slice(0, 5);
   while (scores.length < 5) scores.push(0);
   const titles = lines.filter((l) => l.title).length;
-  const mine = s.milestones.filter((m) => m.personId === p.id && m.clubId === clubId);
+  const mine = milestonesOf(s, p.id, index).filter((m) => m.clubId === clubId);
   const moments = new Set(mine.filter((m) => ['record', 'first', 'decisive'].includes(m.type)).map((m) => m.day)).size;
   const awards = mine.reduce((t, m) => t + (m.type === 'award' ? 40 : m.type === 'award-youth' ? 20 : 0), 0);
   const weight = lines.reduce((t, l) => t + l.minutes, 0);
@@ -71,10 +76,10 @@ export function boostsFor(s: GameState, clubId: string): Record<number, number> 
 export const inducted = (s: GameState, personId: string, clubId: string): boolean =>
   s.inductions.some((i) => i.personId === personId && i.clubId === clubId);
 
-export function eligible(score: LegacyScore, p: Person, s: GameState, clubId: string): string | null {
+export function eligible(score: LegacyScore, p: Person, s: GameState, clubId: string, index?: MilestoneIndex): string | null {
   if (score.total >= 65) return `Legacy score ${Math.round(score.total)}`;
   const seasons = p.seasons.filter((l) => l.clubId === clubId && l.apps >= 7).length;
-  const moments = s.milestones.filter((m) => m.personId === p.id && m.clubId === clubId && (m.type === 'first' || m.type === 'record')).length;
+  const moments = milestonesOf(s, p.id, index).filter((m) => m.clubId === clubId && (m.type === 'first' || m.type === 'record')).length;
   return seasons >= 8 && moments >= 2 ? `${seasons} seasons and ${moments} club firsts` : null;
 }
 
@@ -106,20 +111,26 @@ export function assess(s: GameState, personId: string, clubId: string, reason: s
 
 /** Annual pass over retired players. */
 export function assessRetired(s: GameState): void {
+  // Indexed once per pass. The pass only adds induction milestones, which neither test counts.
+  const index: MilestoneIndex = new Map();
+  for (const m of s.milestones) {
+    const list = index.get(m.personId);
+    if (list) list.push(m); else index.set(m.personId, [m]);
+  }
   for (const p of Object.values(s.people)) {
     if (p.squad !== 'retired') continue;
     for (const clubId of clubsOf(p)) {
       if (inducted(s, p.id, clubId)) continue;
       const nom = s.nominations.find((n) => n.personId === p.id && n.clubId === clubId);
-      const reason = nom?.reason ?? eligible(legacyScore(s, p, clubId), p, s, clubId);
+      const reason = nom?.reason ?? eligible(legacyScore(s, p, clubId, index), p, s, clubId, index);
       if (reason) assess(s, p.id, clubId, reason);
     }
   }
 }
 
 /** Freeze each player-season performance score so it survives ledger compaction. */
-export function stampScores(s: GameState): void {
-  for (const x of leagueIds(s).flatMap((league) => performances(s, league))) {
+export function stampScores(s: GameState, measured = leagueIds(s).map((league) => performances(s, league))): void {
+  for (const x of measured.flat()) {
     const line = s.people[x.personId].seasons.find((l) => l.season === s.season && l.clubId === x.clubId);
     if (line && x.minutes >= 180) line.score = Math.round(x.composite * 10) / 10;
   }

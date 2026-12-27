@@ -11,7 +11,7 @@ import { completeAssignments, decayKnowledge, localTip } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
 import { agreedDeal, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
-import { decideAwards } from './awards';
+import { decideAwards, performances } from './awards';
 import { assessRetired, boostsFor, stampScores } from './legacy';
 import { addMilestone } from './milestones';
 import { gapPlaces, rebuildSquad, stretched } from './planning';
@@ -236,9 +236,11 @@ function coverSquad(s: GameState, clubId: string): void {
     const line = short ?? thin;
     const fits = (p: Person) => ROLE_LINE[p.role] === line;
     const best = (a: Person, b: Person) => ovr(b) - ovr(a) || a.id.localeCompare(b.id);
-    const graduate = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18 && !promoteError(s, p)).sort(best)[0];
+    // Cheap filters, then the total order, then the first that passes: `promoteError` and `signTrialError`
+    // must stay pure (no writes, no dice), or skipping the rest would change results.
+    const graduate = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18).sort(best).find((p) => !promoteError(s, p));
     const free = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
-      && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')).sort(best)[0];
+      && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id)).sort(best).find((p) => !signTrialError(s, clubId, p, 'senior'));
     if (graduate && (!free || ovr(graduate) >= ovr(free) - 3)) promote(s, graduate.id);
     else if (free) signTrial(s, clubId, free.id, 'senior');
     else if (short) emergencyFor(s, clubId, line);
@@ -286,12 +288,14 @@ export function rollover(s: GameState): void {
   const champion = rows[0].clubId;
   // Ranks in every league, read before anything changes.
   const tables = leagueIds(s).map((league) => (league === DOMESTIC ? rows : table(s, Infinity, league)));
-  stampScores(s);
-  decideAwards(s);
-  const [scorers] = leagueIds(s).map((league, i) => closeLeague(s, league, tables[i]));
+  // Measured once: neither the stamped scores nor another league's awards change what is measured.
+  const measured = leagueIds(s).map((league) => performances(s, league));
+  stampScores(s, measured);
+  decideAwards(s, measured);
+  const [scorers, ...abroadScorers] = leagueIds(s).map((league, i) => closeLeague(s, league, tables[i]));
   for (const [i, l] of (s.leagues ?? []).entries()) {
     const own = tables[i + 1];
-    const top = scorersOf(s, l.id)[0];
+    const top = abroadScorers[i][0];
     l.history.push({ season: s.season, champion: own[0].clubId, table: standings(own), topScorer: top ? { personId: top.p.id, goals: top.goals } : null });
   }
 
@@ -470,11 +474,24 @@ export function rollover(s: GameState): void {
 }
 
 function clubRecords(s: GameState): void {
+  type Best = { p: Person; v: number };
+  const best: Record<'apps' | 'goals', Map<string, Best>> = { apps: new Map(), goals: new Map() };
+  for (const p of Object.values(s.people)) {
+    const totals = new Map<string, { apps: number; goals: number }>();
+    for (const l of p.seasons) {
+      const t = totals.get(l.clubId) ?? { apps: 0, goals: 0 };
+      t.apps += l.apps; t.goals += l.goals;
+      totals.set(l.clubId, t);
+    }
+    for (const [c, t] of totals) for (const stat of ['apps', 'goals'] as const) {
+      const top = best[stat].get(c);
+      // Most first, then lowest id.
+      if (!top || (top.v - t[stat] || p.id.localeCompare(top.p.id)) < 0) best[stat].set(c, { p, v: t[stat] });
+    }
+  }
   for (const c of allClubs(s)) {
     for (const stat of ['apps', 'goals'] as const) {
-      const totals = Object.values(s.people).map((p) => ({ p, v: p.seasons.filter((l) => l.clubId === c).reduce((t, l) => t + l[stat], 0) }))
-        .sort((a, b) => b.v - a.v || a.p.id.localeCompare(b.p.id));
-      const top = totals[0];
+      const top = best[stat].get(c);
       // A record means something only after a few seasons of history.
       if (top && s.season >= 3 && top.v > 0 && !s.done[`rec:${c}:${stat}:${top.p.id}`]) {
         s.done[`rec:${c}:${stat}:${top.p.id}`] = true;

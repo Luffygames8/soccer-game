@@ -57,8 +57,10 @@ test('where the time goes: median (slowest) ms over repeated runs', () => {
       }
       const after = dispatch(before, { type: 'endSeason', letContractsLapse: true }).state;
       const text = serialize(after);
+      const eve = settle(after);
       out(`${config} year ${year} (ms): ${[
         time('changeover command', () => dispatch(before, { type: 'endSeason', letContractsLapse: true })),
+        time('match command', () => dispatch(eve, { type: 'play' })),
         time('copy', () => structuredClone(before)),
         time('serialize', () => serialize(after)),
         time('parse+validate', () => parseSave(text)),

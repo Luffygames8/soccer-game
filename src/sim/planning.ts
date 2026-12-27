@@ -62,12 +62,17 @@ export function rebuildSquad(s: GameState, clubId: string, expiring: Person[], b
   const gone = new Set(s.transfers.filter((t) => t.day >= s.day - 1 && t.from === clubId && !t.to).map((t) => t.personId));
   const yearCost = (p: Person) => (p.squad === 'academy' ? 0 : p.cost ?? 0) + 52 * weeklyWage(s, p);
 
-  const cheapest = (line: Line | null, floor: number): Person | undefined => [
-    ...Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && age(p, s.day) >= 18
-      && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id) && !signTrialError(s, clubId, p, 'senior')),
-    ...members(s, clubId, 'academy').filter((p) => age(p, s.day) >= 18 && !promoteError(s, p)),
-  ].filter((p) => (!line || ROLE_LINE[p.role] === line) && ovr(p) >= floor)
-    .sort((a, b) => yearCost(a) - yearCost(b) || ovr(b) - ovr(a) || a.id.localeCompare(b.id))[0];
+  // Cheap filters, then the total order, then the first that passes: `signTrialError` and `promoteError`
+  // must stay pure (no writes, no dice), or skipping the rest would change results.
+  const cheapest = (line: Line | null, floor: number): Person | undefined => {
+    const fits = (p: Person) => age(p, s.day) >= 18 && (!line || ROLE_LINE[p.role] === line) && ovr(p) >= floor;
+    return [
+      ...Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p)
+        && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id)),
+      ...members(s, clubId, 'academy').filter(fits),
+    ].sort((a, b) => yearCost(a) - yearCost(b) || ovr(b) - ovr(a) || a.id.localeCompare(b.id))
+      .find((p) => !(p.squad === 'academy' ? promoteError(s, p) : signTrialError(s, clubId, p, 'senior')));
+  };
   const sign = (p: Person) => (p.squad === 'academy' ? promote(s, p.id) : signTrial(s, clubId, p.id, 'senior'));
 
   const restore = (p: Person) => { held.delete(p.id); p.clubId = clubId; p.squad = wasSquad.get(p.id)!; };

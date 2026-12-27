@@ -53,6 +53,25 @@ export function percentile(value: number, group: number[], reverse = false): num
   return (100 * (below + 0.5 * equal)) / group.length;
 }
 
+/** How many leading values of an ascending list pass a test that, once false, stays false. */
+function leading(sorted: number[], test: (v: number) => boolean): number {
+  let lo = 0, hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (test(sorted[mid])) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
+
+/** `percentile` for a group already in ascending order: the same tests, counted by bisection. */
+function sortedPercentile(value: number, sorted: number[], reverse = false): number {
+  if (!sorted.length) return 50;
+  const lower = leading(sorted, (v) => v - value < -1e-12);
+  const equal = leading(sorted, (v) => v - value <= 1e-12) - lower;
+  const below = reverse ? sorted.length - leading(sorted, (v) => !(v > value + 1e-12)) : leading(sorted, (v) => v < value - 1e-12);
+  return (100 * (below + 0.5 * equal)) / sorted.length;
+}
+
 /** Share of a standard normal below z (Abramowitz and Stegun 26.2.17). */
 export function normalCdf(z: number): number {
   const k = 1 / (1 + 0.2316419 * Math.abs(z));
@@ -78,10 +97,10 @@ function scorer(group: Group, reference: Totals[]): { composite: (t: Totals) => 
     const num = reference.reduce((s, t) => s + m.num(t), 0), den = reference.reduce((s, t) => s + m.den(t), 0);
     const centre = den > 0 ? num / den : 0;
     const shrunk = (t: Totals) => (m.num(t) + centre * m.prior) / (m.den(t) + m.prior);
-    return { m, shrunk, values: reference.map(shrunk) };
+    return { m, shrunk, values: reference.map(shrunk).sort((a, b) => a - b) };
   });
   if (!reference.length) return { composite: () => 50, calibrated: () => 50 };
-  const composite = (t: Totals) => metrics.reduce((s, { m, shrunk, values }) => s + m.weight * percentile(shrunk(t), values, m.reverse), 0) / 100;
+  const composite = (t: Totals) => metrics.reduce((s, { m, shrunk, values }) => s + m.weight * sortedPercentile(shrunk(t), values, m.reverse), 0) / 100;
   // Roles blend different numbers of measures, so their composites spread very differently: a
   // two-measure keeper reaches extremes that a four-measure midfielder almost never does.
   // Scoring each composite by its distance from the role average, in role standard deviations,
@@ -124,14 +143,17 @@ export function performances(s: GameState, league = DOMESTIC): Performance[] {
     let ref = mine.filter((id) => rows.get(id)!.total.minutes >= 0.4 * full);
     if (ref.length < 5) ref = mine.filter((id) => rows.get(id)!.total.minutes >= 180);
     const score = scorer(group, ref.map((id) => rows.get(id)!.total));
-    const singles = mine.flatMap((id) => rows.get(id)!.starts.map((m) => add(zero(), fromMatch(m))));
+    const starts = mine.map((id) => rows.get(id)!.starts.map((m) => add(zero(), fromMatch(m))));
+    const singles = starts.flat();
     const matchScore = scorer(group, singles).calibrated;
-    const median = singles.map(matchScore).sort((a, b) => a - b)[Math.floor(singles.length / 2)] ?? 50;
-    for (const id of mine) {
+    // Each start is scored once: for the median here, and against it below.
+    const scores = starts.map((list) => list.map(matchScore));
+    const median = scores.flat().sort((a, b) => a - b)[Math.floor(singles.length / 2)] ?? 50;
+    for (const [i, id] of mine.entries()) {
       const row = rows.get(id)!;
       const p = performance(score, row.total);
       const d = row.vsTop.minutes ? (performance(score, row.vsTop) * row.vsTop.minutes + p * 270) / (row.vsTop.minutes + 270) : p;
-      const good = row.starts.filter((m) => matchScore(add(zero(), fromMatch(m))) >= median).length;
+      const good = scores[i].filter((v) => v >= median).length;
       const c = (100 * (good + 1.5)) / (row.starts.length + 3);
       const t = Object.entries(row.byClub).reduce((sum, [club, min]) =>
         sum + min * (100 * (ranks.length - 1 - ranks.indexOf(club))) / (ranks.length - 1), 0) / row.total.minutes;
@@ -220,12 +242,12 @@ export function rank(list: Candidate[]): { order: Candidate[]; winners: string[]
   return { order, winners: order.filter((c) => cmp(c, order[0]) === 0).map((c) => c.personId) };
 }
 
-export function decideAwards(s: GameState): void {
-  for (const league of leagueIds(s)) leagueAwards(s, league);
+/** `measured`, when given, holds `performances` for each of `leagueIds(s)`, already worked out. */
+export function decideAwards(s: GameState, measured?: Performance[][]): void {
+  leagueIds(s).forEach((league, i) => leagueAwards(s, league, measured?.[i] ?? performances(s, league)));
 }
 
-function leagueAwards(s: GameState, league: string): void {
-  const all = performances(s, league);
+function leagueAwards(s: GameState, league: string, all: Performance[]): void {
   const opening = s.season * 364;
   for (const kind of ['player', 'youth'] as const) {
     const id = [kind, s.season, ...keyTail(league)].join(':');
