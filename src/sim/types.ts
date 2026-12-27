@@ -43,6 +43,8 @@ export interface Person {
   apology?: { clubId: string; cleanApps: number };
   cost?: number;
   poolDeadline?: number;
+  /** Match-day cover above the squad maximum: no permanent place, and gone once the squad can cope. */
+  temporary?: boolean;
 }
 
 export interface Observation {

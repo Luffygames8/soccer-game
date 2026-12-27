@@ -277,5 +277,6 @@ test('an emergency extra is not renewed into a squad above the maximum', () => {
   // Good enough to be kept on merit, and cheap enough for the wage cap to allow it.
   for (const p of squad) Object.assign(p, { skills: p.skills.map(() => 60), born: s.day - 24 * 364 });
   extra.contract!.until = s.season;
+  s.emergencies.push({ day: 0, clubId: club, personId: extra.id });
   legal(fullSeasonEnd(s), club);
 });

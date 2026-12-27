@@ -15,6 +15,9 @@ export const isPrice = (v: unknown): v is number => Number.isSafeInteger(v) && (
 /** Money a club can expect every season. Transfers, prizes and one-off projects are not, so no allowance is built on them. */
 export const isRecurring = (kind: string): boolean => kind !== 'transfer' && kind !== 'prize' && kind !== 'project';
 
+/** Wages the club has taken on itself. Match-day cover is left out, so it cannot cancel a signed agreement. */
+const standing = (s: GameState, clubId: string): number =>
+  members(s, clubId, 'senior').reduce((t, p) => t + (p.temporary ? 0 : p.contract?.wage ?? 0), 0);
 export const payroll = (s: GameState, clubId: string): number =>
   members(s, clubId, 'senior').reduce((t, p) => t + (p.contract?.wage ?? 0), 0);
 
@@ -52,7 +55,7 @@ export function commitments(s: GameState, clubId: string, except?: string): { fe
 export function spendable(s: GameState, clubId: string, extraWage = 0, except?: string): { cash: number; fee: number; wageRoom: number } {
   const c = s.clubs[clubId];
   const held = commitments(s, clubId, except);
-  const wages = payroll(s, clubId) + held.wages + extraWage;
+  const wages = standing(s, clubId) + held.wages + extraWage;
   const free = Math.max(0, c.cash - 8 * (wages + MONEY.weeklyOverhead) - held.fees);
   return { cash: free, fee: Math.min(free, Math.max(0, c.board - held.fees)), wageRoom: MONEY.wageCap - wages };
 }
@@ -95,7 +98,7 @@ export function fundingError(s: GameState, clubId: string, extraWage: number, ou
 /** The largest fee or cost that certain income still covers when the next window opens. */
 export function fundedOutlay(s: GameState, clubId: string, extraWage: number, except?: string): number {
   const held = commitments(s, clubId, except);
-  const weekly = payroll(s, clubId) + held.wages + extraWage + MONEY.weeklyOverhead;
+  const weekly = standing(s, clubId) + held.wages + extraWage + MONEY.weeklyOverhead;
   return s.clubs[clubId].cash - held.fees - 8 * weekly - shortfallBefore(s, clubId, weekly, settlementDay(dayOfSeason(s)));
 }
 

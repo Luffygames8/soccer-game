@@ -3,13 +3,13 @@ import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE,
 import type { Fixture, GameState, Person, SeasonLine } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
-import { autoLineup, lineupProblems, members } from './squad';
+import { autoLineup, lineupProblems, members, available, slotScore } from './squad';
 import { simulate } from './match';
 import { makeFixtures, table } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge, localTip } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
-import { agreedDeal, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand } from './market';
+import { agreedDeal, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
 import { decideAwards } from './awards';
 import { assessRetired, boostsFor, stampScores } from './legacy';
@@ -49,12 +49,14 @@ export function tick(s: GameState): void {
     localTip(s, 1);
   }
   if (d === 168 && !s.delegation.contracts) {
-    const expiring = members(s, s.userClub, 'senior').filter((p) => p.contract!.until <= s.season);
+    const expiring = registered(s, s.userClub).filter((p) => p.contract!.until <= s.season);
     if (expiring.length) s.inbox.push({ id: `in-contracts-${s.season}`, day: s.day, rank: 1, link: 'squad', title: `${expiring.length} contracts expire this season`, body: `Renew or lose them: ${expiring.map((p) => p.last).join(', ')}.` });
   }
   if (d % 7 === 6) { weeklySettlement(s, Math.floor(d / 7)); weeklyMedia(s); }
   if (d % 28 === 27) monthlyMedia(s);
   if (d % 91 === 90) quarterlyMedia(s);
+  // Cover ends the day the squad can cope again, so no further wages are paid for it.
+  releaseCover(s);
 }
 
 export function advanceTo(s: GameState, day: number): void {
@@ -70,9 +72,29 @@ function emergencyCover(s: GameState, clubId: string, role: Role): Person {
   p.clubId = clubId;
   p.squad = 'senior';
   p.contract = { wage: 500 * 100, until: s.season };
+  // Above the maximum they are cover for now, not a member of the squad.
+  if (seniorPlaces(s, clubId) >= SENIOR_MAX) p.temporary = true;
   s.people[id] = p;
   s.emergencies.push({ day: s.day, clubId, personId: id });
   return p;
+}
+
+/** Temporary cover goes as soon as the club can field eleven without them. */
+function releaseCover(s: GameState): void {
+  const temps = Object.values(s.people).filter((p) => p.temporary && p.clubId).sort((a, b) => a.id.localeCompare(b.id));
+  for (const p of temps) {
+    const clubId = p.clubId!;
+    if (autoLineup(s, clubId, available(s, clubId).filter((x) => x !== p)).includes(null)) continue;
+    const at = clubId === s.userClub ? s.lineup.indexOf(p.id) : -1;
+    endCover(s, p);
+    // Their place in a hand-picked side goes to the best player of the same kind not already in it.
+    if (at >= 0) {
+      const slot = FORMATIONS[s.clubs[clubId].formation][at];
+      s.lineup[at] = available(s, clubId).filter((x) => !s.lineup.includes(x.id) && (x.role === 'GK') === (slot.role === 'GK'))
+        .sort((a, b) => slotScore(b, slot) - slotScore(a, slot) || a.id.localeCompare(b.id))[0]?.id ?? null;
+    }
+    if (clubId === s.userClub) s.inbox.push({ id: `in-cover-${p.id}-${s.day}`, day: s.day, rank: 2, link: `player:${p.id}`, title: `${fullName(p)}'s cover ends`, body: 'Your own squad can field a side again. Their appearances stay on record.' });
+  }
 }
 
 /** Guarantee eleven fit players with a keeper, using a logged short contract if nothing else works. */
@@ -133,6 +155,7 @@ function settlePromises(s: GameState, f: Fixture, injuredBefore: Record<string, 
 export function playRound(s: GameState): void {
   const next = nextFixture(s)!;
   const round = s.fixtures.filter((f) => f.season === s.season && f.round === next.round && !f.result);
+  releaseCover(s);
   if (s.delegation.lineup || lineupProblems(s, s.userClub, s.lineup).length) s.lineup = fieldable(s, s.userClub);
   const xis: Record<string, string[]> = {};
   for (const f of round) {
@@ -247,7 +270,7 @@ export function rollover(s: GameState): void {
   clubRecords(s);
 
   const userRank = rows.findIndex((r) => r.clubId === s.userClub) + 1;
-  const newcomer = members(s, s.userClub).filter((p) => age(p, s.day) <= 21 && (p.seasons.find((l) => l.season === s.season)?.apps ?? 0) > 0)
+  const newcomer = members(s, s.userClub).filter((p) => !p.temporary && age(p, s.day) <= 21 && (p.seasons.find((l) => l.season === s.season)?.apps ?? 0) > 0)
     .sort((a, b) => (b.seasons.at(-1)!.ratingSum / b.seasons.at(-1)!.apps) - (a.seasons.at(-1)!.ratingSum / a.seasons.at(-1)!.apps))[0];
   const promise = [...s.promises].reverse().find((x) => x.made >= s.season * YEAR && x.status !== 'open');
   const sale = [...s.transfers].reverse().find((t) => t.day >= s.season * YEAR && t.from === s.userClub && t.to);
@@ -273,6 +296,12 @@ export function rollover(s: GameState): void {
   // Computer clubs below their reserve hold their expiring players until they rebuild, below.
   const pending = new Map<string, { expiring: Person[]; bar: number }>();
   for (const p of Object.values(s.people)) if (p.squad !== 'retired' && p.squad !== 'departed') agePlayer(p, s.day);
+  // Temporary cover never outlasts its season.
+  for (const p of Object.values(s.people)) {
+    if (!p.temporary || !p.clubId) continue;
+    if (p.clubId === s.userClub) s.inbox.push({ id: `in-cover-${p.id}-${s.day}`, day: s.day, rank: 2, link: `player:${p.id}`, title: `${fullName(p)}'s cover ends`, body: 'The season is over. Their appearances stay on record.' });
+    endCover(s, p);
+  }
   for (const c of s.fixtureClubs) {
     const squad = members(s, c, 'senior').sort((a, b) => ovr(b) - ovr(a));
     const bar = squad.length > 17 ? ovr(squad[17]) - 4 : 0;
@@ -290,7 +319,7 @@ export function rollover(s: GameState): void {
       const rise = wage - p.contract!.wage;
       const room = spendable(s, c, rise).wageRoom >= 0;
       // An extra body brought in to field a side is not renewed into a squad above the maximum.
-      if (!user && (needed || (ovr(p) >= bar && room && seniorPlaces(s, c) <= SENIOR_MAX))) {
+      if (!user && (needed || (ovr(p) >= bar && room && (seniorPlaces(s, c) <= SENIOR_MAX || !s.emergencies.some((e) => e.personId === p.id))))) {
         // A rise waits if an agreed deal needs the money; staying on current terms costs it nothing.
         p.contract = { wage: room && !fundingError(s, c, rise) ? wage : p.contract!.wage, until: s.season + 1 + new Rng(s.seed, 'renew', p.id, s.season).int(0, 2) };
       } else {

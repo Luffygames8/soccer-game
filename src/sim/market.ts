@@ -10,9 +10,11 @@ import { addMilestone } from './milestones';
 
 export const windowOpen = (s: GameState): boolean => WINDOWS.some(([a, b]) => dayOfSeason(s) >= a && dayOfSeason(s) <= b);
 
+/** Senior players holding a permanent place: temporary cover does not. */
+export const registered = (s: GameState, clubId: string): Person[] => members(s, clubId, 'senior').filter((p) => !p.temporary);
 /** Senior places taken, counting players who have agreed to arrive. */
 export const seniorPlaces = (s: GameState, clubId: string, except?: string): number =>
-  members(s, clubId, 'senior').length + commitments(s, clubId, except).places;
+  registered(s, clubId).length + commitments(s, clubId, except).places;
 /** Has this player already agreed to a move that has not happened yet? */
 export const agreedDeal = (s: GameState, personId: string, except?: string): boolean =>
   s.bids.some((b) => b.status === 'agreed' && b.personId === personId && b.id !== except)
@@ -25,7 +27,7 @@ function staying(s: GameState, clubId: string, except?: string): Person[] {
   const leaving = s.bids.filter((b) => b.status === 'agreed' && b.seller === clubId);
   const own = leaving.find((b) => b.id === except);
   const gone = new Set(leaving.filter((b) => !own || dealOrder(b) < dealOrder(own)).map((b) => b.personId));
-  return members(s, clubId, 'senior').filter((p) => !gone.has(p.id));
+  return registered(s, clubId).filter((p) => !gone.has(p.id));
 }
 
 const ageFactor = (years: number) => (years <= 21 ? 1.1 : years <= 27 ? 1 : years <= 31 ? 0.75 : 0.45);
@@ -82,6 +84,8 @@ export function move(s: GameState, p: Person, to: string | null, squad: Person['
       if (x.clubId === s.userClub) cancelled(s, p, x.id);
       x.status = 'cancelled'; x.reason = 'Player moved';
     }
+    // Temporary status belongs to one spell at one club.
+    delete p.temporary;
     s.lineup = s.lineup.map((id) => (id === p.id ? null : id));
     for (const c of Object.values(s.clubs)) if (c.captainId === p.id) c.captainId = null;
     p.recent = { form: [], minutes: [] };
@@ -181,7 +185,7 @@ function completeSigning(s: GameState, x: Signing): void {
 
 /** Without this player the club could not field a legal squad, so money does not stand in the way. */
 function needsCover(s: GameState, clubId: string, p: Person): boolean {
-  const squad = members(s, clubId, 'senior').filter((x) => x.id !== p.id);
+  const squad = registered(s, clubId).filter((x) => x.id !== p.id);
   const line = ROLE_LINE[p.role];
   return squad.length < SENIOR_MIN || lineCounts(squad)[line] < COVERAGE[line];
 }
@@ -202,11 +206,32 @@ export function promote(s: GameState, personId: string): void {
 
 export function renewError(s: GameState, p: Person): string | null {
   if (!p?.clubId || p.squad !== 'senior' || !p.contract) return 'No senior contract to renew';
+  if (p.temporary) return 'Temporary cover: register them permanently first';
+  // A squad over the maximum comes down by departures, so match-day extras are not kept on.
+  if (seniorPlaces(s, p.clubId) > SENIOR_MAX && s.emergencies.some((e) => e.personId === p.id)) return 'The squad is over its maximum';
   if (p.contract.until > s.season) return 'Their contract is not expiring this season';
   const rise = roundWage(wageDemand(s, p)) - p.contract.wage;
   if (spendable(s, p.clubId, rise).wageRoom < 0) return 'No room under the weekly wage cap';
   return needsCover(s, p.clubId, p) ? null : fundingError(s, p.clubId, rise);
 }
+/** Why temporary cover cannot be given a normal contract, or null. */
+export function registerError(s: GameState, p: Person): string | null {
+  if (!p?.clubId || !p.temporary || !p.contract) return 'Not temporary cover';
+  if (seniorPlaces(s, p.clubId) >= SENIOR_MAX) return 'No permanent place: the squad is full';
+  const rise = roundWage(wageDemand(s, p)) - p.contract.wage;
+  if (spendable(s, p.clubId, rise).wageRoom < 0) return 'No room under the weekly wage cap';
+  return fundingError(s, p.clubId, rise);
+}
+export function register(s: GameState, personId: string): void {
+  const p = s.people[personId];
+  delete p.temporary;
+  p.contract = { wage: roundWage(wageDemand(s, p)), until: s.season + 1 };
+}
+/** End temporary service. What was earned and played stays on record. */
+export function endCover(s: GameState, p: Person): void {
+  move(s, p, null, 'departed', 0);
+}
+
 export function renew(s: GameState, personId: string): void {
   const p = s.people[personId];
   p.contract = { wage: roundWage(wageDemand(s, p)), until: s.season + 2 };
@@ -215,7 +240,8 @@ export function renew(s: GameState, personId: string): void {
 export function releaseError(s: GameState, p: Person, except?: string): string | null {
   if (!p?.clubId) return 'Not registered';
   if (agreedDeal(s, p.id, except)) return 'A deal for them is already agreed';
-  if (p.squad === 'senior') {
+  // Temporary cover holds nobody else's place, so letting one go early leaves nothing short.
+  if (p.squad === 'senior' && !p.temporary) {
     const squad = staying(s, p.clubId, except);
     if (lineCounts(squad)[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]]) return 'That would leave the squad short of cover';
     if (squad.length <= 18) return 'Senior squad cannot drop below 18';
@@ -224,14 +250,14 @@ export function releaseError(s: GameState, p: Person, except?: string): string |
 }
 
 /** Why a club cannot let this player go, or null. */
-export const sellError = (s: GameState, p: Person): string | null => releaseError(s, p);
+export const sellError = (s: GameState, p: Person): string | null => (p?.temporary ? 'Temporary cover cannot be sold' : releaseError(s, p));
 
 /** Why this deal cannot go through, or null. The same test guards agreement and settlement. */
 export function dealError(s: GameState, b: Bid): string | null {
   const p = s.people[b.personId];
   if (!isPrice(b.fee) || !isPrice(b.wage)) return 'The terms are not valid';
   if (p.clubId !== b.seller || p.squad !== 'senior') return 'The player is no longer available';
-  const blocked = releaseError(s, p, b.id);
+  const blocked = p.temporary ? 'Temporary cover cannot be sold' : releaseError(s, p, b.id);
   if (blocked) return blocked;
   if (seniorPlaces(s, b.buyer, b.id) >= SENIOR_MAX) return 'Buyer has no squad place';
   const m = spendable(s, b.buyer, b.wage, b.id);
@@ -404,7 +430,7 @@ export function aiWindow(s: GameState): void {
     const released = new Set(dayOfSeason(s) <= WINDOWS[0][1]
       ? s.transfers.filter((t) => t.from === buyer && !t.to && t.day === s.season * YEAR).map((t) => t.personId) : []);
     const candidates = Object.values(s.people)
-      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !agreedDeal(s, p.id) && !released.has(p.id))
+      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !p.temporary && !agreedDeal(s, p.id) && !released.has(p.id))
       .map((p) => ({ p, v: valuation(s, buyer, p) }))
       .filter((x) => x.v.estimate >= need.level + 3 && x.v.standing >= club.minStanding)
       .sort((a, b) => b.v.estimate - a.v.estimate || a.p.id.localeCompare(b.p.id))

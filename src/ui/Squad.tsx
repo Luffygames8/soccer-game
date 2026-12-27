@@ -43,13 +43,13 @@ export function Squad() {
         const p = s.lineup[i] ? s.people[s.lineup[i]!] : null;
         return (
           <div key={i}>
-            {p ? <PlayerRow person={p} lead={slot.label} sub={injured(p) ? 'Injured' : familiarity(p, slot.role) ? 'Out of position' : p.role} cols={cols(p)} active={picking === i} onClick={() => setPicking(picking === i ? null : i)} />
+            {p ? <PlayerRow person={p} lead={slot.label} sub={`${p.temporary ? 'Temporary cover · ' : ''}${injured(p) ? 'Injured' : familiarity(p, slot.role) ? 'Out of position' : p.role}`} cols={cols(p)} active={picking === i} onClick={() => setPicking(picking === i ? null : i)} />
               : <button className="row" onClick={() => setPicking(i)}><span className="lead">{slot.label}</span><span className="who warn">Empty: tap to choose</span></button>}
             {picking === i && <Replacements slot={i} close={() => setPicking(null)} />}
           </div>
         );
       })}
-      <Section title={`Bench and reserves (${rest.length})`}>{rest.map((p) => <PlayerRow key={p.id} person={p} lead={p.role} sub={injured(p) ? `Injured ${p.injuredUntil - s.day} days` : undefined} cols={cols(p)} />)}</Section>
+      <Section title={`Bench and reserves (${rest.length})`}>{rest.map((p) => <PlayerRow key={p.id} person={p} lead={p.role} sub={p.temporary ? 'Temporary cover' : injured(p) ? `Injured ${p.injuredUntil - s.day} days` : undefined} cols={cols(p)} />)}</Section>
       <div className="sticky">
         {s.delegation.lineup
           ? <button className="primary" onClick={() => act({ type: 'lineup', xi: s.lineup })}>Confirm lineup</button>
@@ -80,7 +80,7 @@ function Replacements({ slot, close }: { slot: number; close: () => void }) {
       {current && <button className="link" onClick={() => go({ name: 'player', id: current })}>Open profile</button>}
       {options.map((p) => {
         const delta = current ? Math.round(ovr(p) - ovr(s.people[current])) : 0;
-        return <PlayerRow key={p.id} person={p} sub={`${s.lineup.includes(p.id) ? 'Swap · ' : ''}${familiarity(p, role) ? 'Out of position' : p.role}`} cols={[Math.round(ovr(p)), delta > 0 ? `+${delta}` : delta, `${Math.round(p.fitness)}%`]} onClick={() => choose(p.id)} />;
+        return <PlayerRow key={p.id} person={p} sub={`${s.lineup.includes(p.id) ? 'Swap · ' : ''}${p.temporary ? 'Temporary cover · ' : ''}${familiarity(p, role) ? 'Out of position' : p.role}`} cols={[Math.round(ovr(p)), delta > 0 ? `+${delta}` : delta, `${Math.round(p.fitness)}%`]} onClick={() => choose(p.id)} />;
       })}
     </div>
   );

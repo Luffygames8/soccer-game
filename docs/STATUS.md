@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 148 pass (was 37) |
+| Unit and scenario tests | `npm test` | 173 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -209,7 +209,12 @@ Future desks cost £25k; desks already bought keep their ledger entry. Same worl
 ## Squad maximum at rollover
 Deferred renewals could leave a stretched club with 28 seniors. Promotions, renewals, replacements and agreed arrivals now share one count of 26, keeping places for any gap in a line or the 18 total; computer and delegated renewals no longer carry an emergency extra over. The long `measure` run now fails if any computer or user squad exceeds 26 after rollover: over 8 × 25 seasons the largest is 26, squads under 18 0, shortages 0, debt 0. The desk harness reports regional and whole-career cost separately, and its no-search control must show zero regional cost.
 
-Still able to exceed 26, unchanged: match-day emergency cover (fielding eleven wins), and the manager's own renewals carrying such a player over.
+Match-day cover above the maximum is now temporary (next section).
+
+## Temporary match-day cover (schema 8)
+A club must always field eleven. A player brought in for a match when 26 permanent places are taken is **temporary**: marked on the player and squad screens, holding no place, not renewable, sellable or promisable, and left out of wage-cap and funding checks so he cannot cancel a signed deal (his wage is still paid). He leaves the day the club can field eleven without him, or at season end; appearances and history stay. Register him permanently only with a free place and the usual wage and funding checks. Cover below the maximum is an ordinary signing, as before. Old saves keep the contracts they have: extras already signed or renewed stay, but while over the maximum an emergency signing cannot be renewed.
+
+Wages settle weekly, so cover who leaves before the next settlement is not paid for that part week, like any departure.
 
 ## Funding rules (third review, of `531f912`)
 While a deal waits for a window, anything that adds wages or spends cash (promotion, renewal, signing, scouting, a second deal) is refused if certain income would no longer pay it. A surplus is never counted in advance; a deficit is. Cuts are always allowed, and so is anything needed for 18 seniors and line cover. A deal that will wait must itself survive the wait, which also lowers the largest offer shown. At season end, staff keep a good player on current terms when a rise would take promised money. The project reserve looks 52 weeks ahead, across the season end. The internal audit found seven further faults in the first fix, all closed. Tests: `funding`. Computer clubs deal only inside open windows, so the eight-seed figures are unchanged, with no agreed deal failing for money.

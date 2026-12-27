@@ -4,7 +4,7 @@ import { gbp } from '../sim/money';
 import { tripDays } from '../sim/projects';
 import { NAMES } from '../sim/data';
 import { assignmentError } from '../sim/scout';
-import { offerLimit, promoteError, queueTrialError, releaseError, renewError, roundWage, sellerFloor, signTrialError, wageDemand, windowOpen } from '../sim/market';
+import { offerLimit, promoteError, queueTrialError, registerError, releaseError, renewError, roundWage, sellerFloor, signTrialError, wageDemand, windowOpen } from '../sim/market';
 import { members } from '../sim/squad';
 import { nextFixture } from '../sim/season';
 import { inducted } from '../sim/legacy';
@@ -128,7 +128,7 @@ export function Player({ id }: { id: string }) {
           <h2>{name(p)}</h2>
           <p className="meta">{years} · {p.nat} · {p.foot}-footed</p>
           <p className="meta">{ROLE_NAMES[p.role]}{p.secondary.length ? ` / ${p.secondary.map((r) => ROLE_NAMES[r]).join(', ')}` : ''}</p>
-          <p className="meta">{retired ? 'Retired' : club ? `${club.name}${p.squad === 'academy' ? ' academy' : ''}` : 'Unattached'}</p>
+          <p className="meta">{p.squad === 'departed' ? 'Left the game' : retired ? 'Retired' : club ? `${club.name}${p.squad === 'academy' ? ' academy' : ''}` : 'Unattached'}</p>
         </div>
       </div>
       <Tabs value={view} onChange={setView} items={['Overview', 'Attributes', 'Career']} />
@@ -147,6 +147,7 @@ export function Player({ id }: { id: string }) {
           ]} />}
           {trial && p.poolDeadline && <p className="warn pad">Another club may move after {dateLabel(p.poolDeadline)} ({p.poolDeadline - s.day} days){s.assignments.some((x) => x.personId === id && x.due > p.poolDeadline!) ? '. Your scout will not report in time.' : '.'}</p>}
           {!retired && a.attrs && <Attributes person={p} only={keySkills(p)} />}
+          {!mine && p.temporary && <p className="meta pad"><b>Temporary cover.</b> Holds no squad place and cannot be bought.</p>}
           {d && !mine && <Section title="Scout notes"><ul className="notes"><li><b>Strength:</b> {d.strength}</li><li><b>Risk:</b> {d.risk}</li></ul></Section>}
           {!mine && !retired && best && a.current !== null && (
             <p className="meta pad">Your best {p.role}: {name(best)}, ability {Math.round(ovr(best))} against an estimated {a.current} here. <button className="link" onClick={() => go({ name: 'compare', id, other: best.id })}>Compare</button></p>
@@ -190,11 +191,16 @@ export function Player({ id }: { id: string }) {
                   <button className="primary" disabled={!!promoteError(s, p)} onClick={() => act({ type: 'promote', personId: id })}>Promote to senior squad</button>
                   {promoteError(s, p) && <p className="warn">{promoteError(s, p)}</p>}
                 </>}
-                {p.squad === 'senior' && nextFixture(s) && <>
+                {p.squad === 'senior' && !p.temporary && nextFixture(s) && <>
                   <button className="secondary" disabled={promise?.status === 'open'} onClick={() => act({ type: 'promise', personId: id })}>{promise?.status === 'open' ? 'Start promised for next match' : 'Promise a start next match'}</button>
                   {promise && promise.status !== 'open' && <p className="meta">Last promise {promise.status}.</p>}
                 </>}
-                {p.squad === 'senior' && p.contract && p.contract.until <= s.season && <>
+                {p.temporary && <>
+                  <p className="meta"><b>Temporary cover.</b> Holds no squad place and leaves once your own players can field a side.</p>
+                  <button className="secondary" disabled={!!registerError(s, p)} onClick={() => act({ type: 'register', personId: id })}>Register permanently · {gbp(roundWage(wageDemand(s, p)))}/wk</button>
+                  {registerError(s, p) && <p className="meta">{registerError(s, p)}</p>}
+                </>}
+                {!p.temporary && p.squad === 'senior' && p.contract && p.contract.until <= s.season && <>
                   <button className="secondary" disabled={!!renewError(s, p)} onClick={() => act({ type: 'renew', personId: id })}>Renew two years · {gbp(roundWage(wageDemand(s, p)))}/wk</button>
                   <p className="meta">{renewError(s, p) ?? (s.delegation.contracts ? 'Staff will decide at season end unless you renew now.' : 'They leave at season end unless you renew.')}</p>
                 </>}

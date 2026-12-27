@@ -7,7 +7,7 @@ import {
 import type { Club, GameState, Person, SeasonLine } from './types';
 import { ovr, roleScore } from './ratings';
 
-export const SCHEMA = 7;
+export const SCHEMA = 8;
 
 export function emptyLine(season: number, clubId: string): SeasonLine {
   return {

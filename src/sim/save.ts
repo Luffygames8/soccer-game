@@ -126,6 +126,7 @@ function check(s: Obj): void {
       prices(contract, `${what} contract`, ['wage']);
     }
     if (p.cost !== undefined) prices(p, what, ['cost']);
+    if (p.temporary !== undefined) need(p.temporary === true && p.squad === 'senior', `${what} temporary cover`);
     for (const k of ['reach', 'approval']) fields(obj(p[k], what), what, ['home', 'neutral', 'foreign']);
     fields(obj(p.traits, what), what, ['professionalism', 'impulsiveness', 'outspokenness', 'media', 'empathy', 'resilience']);
     for (const k of ['attachment', 'trainingDays', 'debut']) numberMap(p[k], `${what} ${k}`);

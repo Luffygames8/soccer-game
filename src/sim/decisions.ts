@@ -24,6 +24,6 @@ export const blocking = (s: GameState, day: number): Pending[] => pendingDecisio
 /** Players who will walk at season end unless the manager, who kept renewals, acts first. */
 export function expiringContracts(s: GameState) {
   if (s.delegation.contracts || dayOfSeason(s) < 168) return [];
-  return members(s, s.userClub, 'senior').filter((p) => p.contract!.until <= s.season
+  return members(s, s.userClub, 'senior').filter((p) => !p.temporary && p.contract!.until <= s.season
     && !s.bids.some((b) => b.status === 'agreed' && b.personId === p.id));
 }
