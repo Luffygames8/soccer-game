@@ -223,9 +223,10 @@ export function renewError(s: GameState, p: Person): string | null {
 export function registerError(s: GameState, p: Person): string | null {
   if (!p?.clubId || !p.temporary || !p.contract) return 'Not temporary cover';
   if (seniorPlaces(s, p.clubId) >= SENIOR_MAX) return 'No permanent place: the squad is full';
-  const rise = roundWage(wageDemand(s, p)) - p.contract.wage;
-  if (spendable(s, p.clubId, rise).wageRoom < 0) return 'No room under the weekly wage cap';
-  return fundingError(s, p.clubId, rise);
+  // Cover is left out of the standing wage bill, so registering adds the whole new wage, not the difference.
+  const wage = roundWage(wageDemand(s, p));
+  if (spendable(s, p.clubId, wage).wageRoom < 0) return 'No room under the weekly wage cap';
+  return fundingError(s, p.clubId, wage);
 }
 export function register(s: GameState, personId: string): void {
   const p = s.people[personId];

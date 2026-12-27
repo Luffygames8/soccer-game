@@ -5,7 +5,8 @@ import { advanceTo, nextFixture } from '../src/sim/season';
 import { aiWindow, dealError, promote, promoteError, queueTrialError, registered, renewError, seniorPlaces, sellError, valuation } from '../src/sim/market';
 import { autoLineup, lineupProblems, members } from '../src/sim/squad';
 import { MONEY, SENIOR_MAX, YEAR } from '../src/sim/rules';
-import { payroll } from '../src/sim/money';
+import { fundedOutlay, payroll, spendable } from '../src/sim/money';
+import { roundWage, wageDemand } from '../src/sim/market';
 import { age } from '../src/sim/ratings';
 import { SCHEMA } from '../src/sim/generate';
 import { parseSave, serialize } from '../src/sim/save';
@@ -434,4 +435,61 @@ test('an old squad over the maximum keeps its best expiring player and loses onl
   const next = fullSeasonEnd(playSeason(s));
   expect(next.people[star.id].clubId).toBe(u);
   expect(next.people[extra.id].clubId).not.toBe(u);
+});
+
+/** The keeper is cover, one permanent place has just been freed, and the other 25 wages are set to the amounts given. */
+function placeFreed(): { s: GameState; temp: Person; full: number } {
+  const s = playMatch(reviewerFixture());
+  const u = s.userClub;
+  const [temp] = temps(s, u);
+  const out = must(s, { type: 'release', personId: members(s, u, 'senior').filter((p) => p.role === 'FB').sort(byNumber)[0].id });
+  expect(registered(out, u)).toHaveLength(25);
+  return { s: out, temp: out.people[temp.id], full: roundWage(wageDemand(out, out.people[temp.id])) };
+}
+
+/** Leave exactly this much room under the weekly cap for the 25 permanent players, with money no object. */
+function leaveRoom(s: GameState, room: number): void {
+  const squad = registered(s, s.userClub);
+  const total = MONEY.wageCap - room;
+  const each = Math.floor(total / squad.length);
+  squad.forEach((p, i) => { p.contract!.wage = each + (i < total - each * squad.length ? 1 : 0); });
+  s.clubs[s.userClub].cash = 10_000_000_000;
+}
+
+test('registering cover needs room for the whole new wage, to the penny', () => {
+  const { s, temp, full } = placeFreed();
+  expect(full).toBeGreaterThan(temp.contract!.wage);
+  for (const room of [full - temp.contract!.wage, 25_000, full - 1]) {
+    leaveRoom(s, room);
+    const refused = dispatch(s, { type: 'register', personId: temp.id });
+    expect(refused.error).toMatch(/wage cap/);
+    expect(refused.state.people[temp.id].temporary).toBe(true);
+    expect(refused.state.people[temp.id].contract).toEqual(temp.contract);
+  }
+  leaveRoom(s, full);
+  const done = must(s, { type: 'register', personId: temp.id });
+  expect(done.people[temp.id].temporary).toBeUndefined();
+  expect(spendable(done, done.userClub).wageRoom).toBe(0);
+});
+
+test('registering cover cannot use the money an agreed arrival is waiting for', () => {
+  const freed = placeFreed();
+  const { temp, full } = freed;
+  const u = freed.s.userClub;
+  // A second place, for the arrival.
+  const s = must(freed.s, { type: 'release', personId: members(freed.s, u, 'senior').filter((p) => p.role === 'CB').sort(byNumber)[0].id });
+  for (const p of registered(s, u)) p.contract!.wage = 100_000;
+  const arrival = Object.values(s.people).filter((p) => p.squad === 'pool').sort(byNumber)[0];
+  s.signings = [{ id: `q${++s.serial}`, seq: s.serial, day: s.day, personId: arrival.id, clubId: u, fee: 1_000_000, wage: 100_000, status: 'queued', reason: 'waiting' }];
+  // Enough cash for the fee (already held back) if only the difference in the keeper's wage were counted.
+  const spare = (wage: number) => fundedOutlay(s, u, wage);
+  s.clubs[u].cash = 1_000_000_000;
+  s.clubs[u].cash -= spare(full - temp.contract!.wage);
+  expect(spare(full)).toBeLessThan(0);
+  const refused = dispatch(s, { type: 'register', personId: temp.id });
+  expect(refused.error).toMatch(/agreed/);
+  expect(refused.state.people[temp.id].temporary).toBe(true);
+  expect(refused.state.signings![0].status).toBe('queued');
+  s.clubs[u].cash += -spare(full);
+  must(s, { type: 'register', personId: temp.id });
 });
