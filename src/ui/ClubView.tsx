@@ -4,7 +4,7 @@ import { members } from '../sim/squad';
 import type { Person } from '../sim/types';
 import { Crest } from './art';
 import { Header, PlayerRow, Section, useGame } from './common';
-import { dateLabel, playerAge, seasonLabel } from './view';
+import { dateLabel, leftThisSeason, playerAge, seasonLabel } from './view';
 
 export function ClubView({ id }: { id: string }) {
   const { s, go, tab } = useGame();
@@ -16,8 +16,7 @@ export function ClubView({ id }: { id: string }) {
   const byName = (a: Person, b: Person) => a.last.localeCompare(b.last) || a.first.localeCompare(b.first) || a.id.localeCompare(b.id);
   const list = (squad: 'senior' | 'academy') => members(s, id, squad)
     .sort((a, b) => (sort === 'minutes' ? (line(b)?.minutes ?? 0) - (line(a)?.minutes ?? 0) : 0) || byName(a, b));
-  // Season lines outlast a move, so a sold player's record here stays findable.
-  const left = Object.values(s.people).filter((p) => p.clubId !== id && line(p)).sort(byName);
+  const left = leftThisSeason(s, id).sort(byName);
   const head = <div className="row head"><span className="who">Player</span><span className="col">Apps</span><span className="col">Mins</span><span className="col">Goals</span></div>;
   const row = (p: Person, sub: string) => <PlayerRow key={p.id} person={p} sub={sub} cols={[line(p)?.apps ?? 0, line(p)?.minutes ?? 0, line(p)?.goals ?? 0]} />;
   return (

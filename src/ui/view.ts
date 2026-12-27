@@ -4,6 +4,7 @@ import { age, fullName, ovr } from '../sim/ratings';
 import { ownPotential, widths } from '../sim/scout';
 import { dayOfSeason } from '../sim/money';
 import { MOVE_PREMIUM, priceAt, wageAt } from '../sim/market';
+import { YEAR } from '../sim/rules';
 
 export interface Ability {
   own: boolean;
@@ -49,3 +50,13 @@ export const dateLabel = (day: number) => {
 };
 export const weekLabel = (s: GameState) => `Season ${s.season + 1} · Week ${Math.floor(dayOfSeason(s) / 7) + 1}`;
 export const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
+
+/**
+ * Everyone who was at a club this season and is not now, once each. Season lines outlast a move; the transfer
+ * record finds those who left before playing.
+ */
+export function leftThisSeason(s: GameState, clubId: string): Person[] {
+  const departed = new Set(s.transfers.filter((t) => t.from === clubId && t.day >= s.season * YEAR).map((t) => t.personId));
+  return Object.values(s.people).filter((p) => p.clubId !== clubId
+    && (departed.has(p.id) || p.seasons.some((l) => l.season === s.season && l.clubId === clubId)));
+}

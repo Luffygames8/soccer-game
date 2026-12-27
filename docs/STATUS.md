@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 218 pass (was 37) |
+| Unit and scenario tests | `npm test` | 224 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -267,11 +267,14 @@ The manager, and only the manager, may bid for a contracted senior in Liga Ibér
 - A save is refused if any move between leagues lacks its completed manager bid and (this season) both ledger sides, if a player has history in a league they never reached, or if they appear twice in a round.
 - Old test worlds (schema 1008) are not migrated: start a new one. Ordinary careers and `SCHEMA` are unchanged; `parity-late` two-league hashes still match apart from the schema number and one inbox sentence.
 - 25 seasons, seeds 1-3, buying each season with money topped up: 117 agreed, 110 completed, every save reloads.
-- Open for the designer: awards are judged league by league, so a midseason arrival with 504 minutes and the merit in both could be nominated, or win, in both.
-- Known limits: "Left this season" lists only players who appeared that season; a manual lineup does not pick the arrival; a foreign player's current contract wage is visible before scouting, as domestic ones are, and it follows ability.
+- Awards are judged league by league (design handoff): 504 minutes and the merit in one league, from that league's matches only, so both can be earned in one season. Player ballots are cast where currently registered.
+- A save needs exactly one payment row on each side of this season's crossings; earlier seasons' rows are folded away.
+- Another club's actual wage is never shown, in either league: nothing before scouting, the report's range after. Your own players and agreed terms show exact figures.
+- "Left this season" comes from the transfer record as well as season lines, so it includes departures before any appearance.
+- Known limits: a manual lineup does not pick the arrival.
 
 ## Wage offers and report errors (2A.1 follow-up)
-See "What a manager learns". Reports saved before the fix keep independent skill errors until the player is watched again. A player of 18 or under who refuses a senior wage can still join the academy at once.
+See "What a manager learns". Reports saved before the fix keep independent skill errors until the player is watched again. A player of 18 or under who refuses a senior wage can still join the academy at once, but voluntary senior terms (signing, promotion, registering cover) wait out the same seven days. A 19-year-old's forced graduation and cover for a short line do not wait.
 
 ## Deviations and defaults
 - Academy trial signings are allowed all year.

@@ -142,7 +142,8 @@ export function Player({ id }: { id: string }) {
   // Someone else's price and unsigned wage come from the scouting report alone, never from true ability.
   const money = mine ? null : moneyEstimate(s, p);
   // wageDemand is only ever read for the manager's own players: it follows hidden ability.
-  const wageShown: ReactNode = p.contract ? `${gbp(p.contract.wage)}/wk` : mine ? `${gbp(roundWage(wageDemand(s, p)))}/wk` : estimate(money?.wage, '/wk');
+  // Payroll follows hidden ability closely, so another club's actual wage is never printed, scouted or not.
+  const wageShown: ReactNode = !mine ? estimate(money?.wage, '/wk') : `${gbp(p.contract ? p.contract.wage : roundWage(wageDemand(s, p)))}/wk`;
   const offer = Math.round(Number(fee) * 1e8);
   const typed = Math.round(Number(wageText) * 100);
   const wageOffer = typed > 0 ? typed : 0;
@@ -233,7 +234,7 @@ export function Player({ id }: { id: string }) {
             mine ? [`${Math.round(p.fitness)}%`, p.injuredUntil > s.day ? `Injured ${p.injuredUntil - s.day}d` : 'Fitness'] : [a.knowledge === null ? '—' : `${Math.round(a.knowledge * 100)}%`, 'Knowledge']]} />}
           {!retired && !closed && <Stats items={[
             ...(trial ? [[gbp(p.cost ?? 0), 'Trial fee'] as [ReactNode, string]] : mine ? [] : [[p.contract ? estimate(money?.price) : '—', 'Likely price'] as [ReactNode, string]]),
-            [wageShown, p.contract ? 'Wage' : 'Senior wage est.'],
+            [wageShown, mine && p.contract ? 'Wage' : p.contract ? 'Wage est.' : 'Senior wage est.'],
             [p.contract ? `S${p.contract.until + 1}` : '—', 'Contract to'],
           ]} />}
           {trial && p.poolDeadline && <p className="warn pad">Another club may move after {dateLabel(p.poolDeadline)} ({p.poolDeadline - s.day} days){s.assignments.some((x) => x.personId === id && x.due > p.poolDeadline!) ? '. Your scout will not report in time.' : '.'}</p>}

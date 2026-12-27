@@ -618,7 +618,8 @@ async function scoutingTrial(width, height) {
 
 /**
  * Scouting must be the only route to a price or wage. Two copies of one ordinary save differ only in the
- * hidden skills of an unscouted senior and an unscouted trialist; their screens must be the same.
+ * hidden skills and salary of an unscouted senior (and the skills of an unscouted trialist); their screens must
+ * be the same. A second pair share one scouting report and differ only in salary.
  */
 async function hiddenFigures(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
@@ -679,6 +680,7 @@ async function hiddenFigures(width, height) {
   const copy = (level) => {
     const s = structuredClone(base);
     for (const id of [senior, trial]) s.people[id].skills = s.people[id].skills.map(() => level);
+    s.people[senior].contract.wage = level * 100_000;
     return s;
   };
   const who = (id) => `${base.people[id].first} ${base.people[id].last}`;
@@ -725,8 +727,37 @@ async function hiddenFigures(width, height) {
       check(JSON.stringify(seen[0][label][view]) === JSON.stringify(seen[1][label][view]), `${tag}: hidden skills change the unscouted ${label} ${view}`);
     }
     check(seen[0][label].Overview.text.includes('Scout for an estimate'), `${tag}: no prompt to scout on the ${label}`);
-    check(!seen[0][label].Overview.text.includes('/wk') || label === 'senior', `${tag}: a wage shown for an unscouted trialist`);
+    check(!seen[0][label].Overview.text.includes('/wk'), `${tag}: a wage shown for an unscouted ${label}`);
   }
+
+  // One report, two salaries: the profile, the comparison and the confirmation must not differ.
+  const scouted = [];
+  for (const wage of [600_000, 7_700_000]) {
+    const state = copy(65);
+    state.people[senior].contract.wage = wage;
+    state.dossiers[senior] = { personId: senior, knowledge: 0.5, lastObserved: state.day, observations: [], attrs: state.people[senior].skills.map(() => 64), estimate: { current: 64, low: 60, high: 68, potLow: 62, potHigh: 74 }, strength: 'Passing', risk: 'Pace', shortlisted: true };
+    await load(state);
+    await tab('Scout');
+    await page.getByRole('tab', { name: 'Shortlist' }).click();
+    await page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[senior].first[0]}. ${base.people[senior].last}` }).first().click();
+    const profile = (await snapshot()).Overview;
+    await button('Compare').click();
+    const compare = await screen.innerText();
+    await shoot(`compare-salary-${wage}`);
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByLabel('Fee (£m)').fill('1');
+    await page.getByLabel('Weekly wage (£ per week)').fill('5000');
+    answer = false;
+    await page.locator('.screen button.primary', { hasText: 'Offer' }).click();
+    answer = true;
+    scouted.push({ profile, compare, confirm: asked.at(-1) });
+    await shoot(`senior-scouted-${wage}`);
+  }
+  for (const part of ['profile', 'compare', 'confirm']) {
+    check(JSON.stringify(scouted[0][part]) === JSON.stringify(scouted[1][part]), `${tag}: salary changes the scouted ${part}`);
+  }
+  const printed = JSON.stringify(scouted).match(/.{0,60}(£6,000|£77,000).{0,30}/i);
+  check(/wage est\./i.test(scouted[0].profile.text) && !printed, `${tag}: another club's salary is printed (${printed?.[0] ?? 'no estimate label'})`);
 
   // Offers made blind, on both profiles: cancelled, over the cap, sent with too low a wage, tapped twice.
   // The club is made rich enough to fund any fee, and its own players in that role weak enough that the
@@ -879,7 +910,7 @@ async function hiddenFigures(width, height) {
     const figures = () => page.locator('.screen .stats dd .est').allTextContents();
     const shown = await figures();
     const range = /^£[\d.]+[km]?(–£[\d.]+[km]?)?(\/wk)?$/;
-    check(shown.length === 1 && range.test(shown[0]), `${tag}: no range for the scouted ${label} (${shown})`);
+    check(shown.length === (label === 'senior' ? 2 : 1) && shown.every((v) => range.test(v)), `${tag}: no range for the scouted ${label} (${shown})`);
     const blanks = await page.locator('.screen input[type=number]').evaluateAll((els) => els.map((e) => e.value));
     check(blanks.length === (label === 'senior' ? 2 : 1) && blanks.every((v) => v === ''), `${tag}: scouting filled in an offer (${blanks})`);
     check(/Your scout's report suggests £\S+ a week\./.test(await screen.innerText()), `${tag}: no wage hint for the scouted ${label}`);
