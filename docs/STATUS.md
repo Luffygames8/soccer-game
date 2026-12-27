@@ -217,13 +217,16 @@ Open from Club settings or `?fixture=two-league`. It has its own database (`foot
 - Eight fictional Iberian clubs with squads, academies, a 12-place local pool, 56 fixtures on the same 14 dates, their own table, awards, prizes, titles and history. No transfers, bids or trials across leagues; no price or wage shown abroad.
 - Saves use schema 1000 + `SCHEMA` and open only at that exact number: no migration, start a new one instead.
 - `tests/parity.test.ts` holds ordinary careers byte for byte to what they were before the second league (seeds 1-3; hashes in `tests/fixtures/`). Record new ones only for a deliberate rules change.
-- Measured, seed 1, one league -> two: save after round 14, year 1 1.4 -> 2.8 MB, year 25 4.4 -> 8.6 MB; rollover year 25 0.5 -> 1.8 s on the build machine, not a phone (`tests/two-league.longrun.ts`).
+- Measured, seed 1, one league -> two: save after round 14, year 1 1.4 -> 2.8 MB, year 25 4.4 -> 8.6 MB; rollover year 25 0.4 -> 1.2 s before the speed work below, on the build machine, not a phone (`tests/two-league.longrun.ts`).
 - Known limits: "last five appearances" is empty at the start of a season (match detail is cleared at rollover); the domestic league's later ids and names can differ from an ordinary career of the same seed; not tried on a real phone.
 
 ## What a manager learns about other players' money
 Nothing on the page before scouting: no price or unsigned wage, a blank offer, and the club's general budget. After scouting, ranges from the saved report and public facts (`moneyEstimate`, `src/ui/view.ts`); the seller's true floor is never shown. Offers and senior signings confirm the exact fee and wage first. Fees of sales the manager was no party to show as undisclosed. Screens must use `publicSignError`, not the real check, to enable signing.
 
 Open for the designer: the confirmation and refusal notices state the wage asked, which follows true ability and can be read then cancelled; averaging displayed attributes approximates true ability; existing contract wages follow ability; a public transfer plea implies the bid was near the floor.
+
+## Season changeover speed (2A.1)
+Year 25, two leagues, seed 1, same build machine, median of 15: 1220 -> 714 ms (one league 364 -> 197 ms); match play unchanged (215 -> 208 ms). Results are byte-identical: `tests/parity-late.longrun.ts` holds two-league and 25-year careers, `tests/perf.longrun.ts` times the steps. The expensive signing checks now stop at the first candidate that passes, so `signTrialError` and `promoteError` must stay pure. `members()` scanning everyone who ever played is the largest remaining cost.
 
 ## Temporary match-day cover (schema 8)
 A club must always field eleven. A player brought in for a match when 26 permanent places are taken is **temporary**: marked on the player and squad screens, holding no place, not renewable, sellable or promisable, and left out of wage-cap and funding checks so he cannot cancel a signed deal (his wage is still paid). He leaves the day the club can field eleven without him, or at season end; appearances and history stay. Register him permanently only with a free place and the usual wage and funding checks. Cover below the maximum is an ordinary signing, as before. Old saves keep the contracts they have: extras already signed or renewed stay, but while over the maximum an emergency signing cannot be renewed.
@@ -271,9 +274,9 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Stop here: wait for independent review of the two-league test world and the temporary-cover correction on issue #1.
-2. Do not enable a second league in ordinary careers until a handoff says so.
-3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
+1. Stop here: wait for independent review of the three 2A.1 checkpoints on issue #1.
+2. Do not enable a second league in regular careers or open international transfers until a handoff says so.
+3. Open scouting decisions for the designer are listed under "What a manager learns about other players' money".
+4. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
 
-**Phase 2A specialists** (project agent types were available this time; observed models unverified): football-architect (opus) design; simulation-developer (sonnet) second league; mobile-ui-developer (sonnet) screens and browser run; testing-specialist (haiku) tests and measurements; code-auditor (opus) audit, one leak and three minor items fixed. The lead reran all checks and confirmed the new audit tests fail without the fixes.
-
+**2A.1 specialists** (observed models unverified): football-architect performance review; simulation-developer speed work; mobile-ui-developer scouting screens and browser pairs; code-auditor twice. testing-specialist was not needed: the lead wrote the small regression tests.
