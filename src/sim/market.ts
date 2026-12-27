@@ -349,8 +349,10 @@ export function offerLimit(s: GameState, clubId: string, wage: number): number {
   return windowOpen(s) ? now : Math.max(0, Math.min(now, fundedOutlay(s, clubId, wage)));
 }
 
+/** What a player under contract elsewhere wants over an unattached one. */
+export const MOVE_PREMIUM = 1.1;
 /** The weekly wage a player asks of the manager's club. Binding if a bid at it is accepted. */
-export const bidWage = (s: GameState, p: Person): number => roundWage(wageDemand(s, p) * 1.1);
+export const bidWage = (s: GameState, p: Person): number => roundWage(wageDemand(s, p) * MOVE_PREMIUM);
 
 /** The day the manager may offer this player terms again, or null if they may now. */
 export function retryDay(s: GameState, personId: string): number | null {

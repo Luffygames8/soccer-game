@@ -5,6 +5,9 @@ import { bidWage, retryDay, sellerFloor, wageDemand, roundWage } from '../src/si
 import { parseSave, serialize } from '../src/sim/save';
 import { advanceTo, nextFixture } from '../src/sim/season';
 import { MONEY, WAGE_PAUSE } from '../src/sim/rules';
+import { moneyEstimate } from '../src/ui/view';
+import { discover } from '../src/sim/scout';
+import { ovr } from '../src/sim/ratings';
 import type { GameState, Person } from '../src/sim/types';
 
 const target = (s: GameState): Person => s.people.p37;
@@ -51,14 +54,38 @@ test('the wage offered is the wage committed, and only it is checked against the
 });
 
 test('two players who differ only in skills answer an offer above both asks identically', () => {
-  for (const skill of [60, 75]) {
+  const answers = [60, 75].map((skill) => {
     const s = rich(createCareer(1));
+    for (const x of Object.values(s.people)) if (x.clubId === s.userClub) x.skills = x.skills.map(() => 40);
     target(s).skills = target(s).skills.map(() => skill);
-    // A blind offer is allowed, and its cost is exactly what was typed.
-    const out = bid(s, 5_000_00);
+    expect(bidWage(s, target(s))).toBeLessThan(20_000_00);
+    // Enough for either profile's club, too.
+    const out = dispatch(s, { type: 'bid', personId: 'p37', fee: 2_000_000_000, wage: 20_000_00 });
     expect(out.error).toBeNull();
-    expect(out.state.bids.at(-1)!.wage).toBe(5_000_00);
+    const made = out.state.bids.at(-1)!;
+    return { status: made.status, reason: made.reason, wage: made.wage };
+  });
+  expect(answers[0]).toEqual(answers[1]);
+  expect(['agreed', 'completed']).toContain(answers[0].status);
+});
+
+test('the suggested wage for a scouted player includes what leaving a club costs', () => {
+  const s = createCareer(1);
+  const rival = target(s);
+  const free = Object.values(s.people).find((x) => x.squad === 'pool')!;
+  for (const p of [rival, free]) {
+    discover(s, p.id, s.scouts[0].id);
+    const at = Math.round(ovr(p));
+    s.dossiers[p.id].estimate = { current: at, low: at, high: at, potLow: at, potHigh: at };
+    // Exact skills: the estimate of a whole rating.
+    p.skills = p.skills.map(() => at);
   }
+  const [low, high] = moneyEstimate(s, rival)!.wage;
+  expect(bidWage(s, rival)).toBeGreaterThanOrEqual(low);
+  expect(bidWage(s, rival)).toBeLessThanOrEqual(high);
+  const [a, b] = moneyEstimate(s, free)!.wage;
+  expect(roundWage(wageDemand(s, free))).toBeGreaterThanOrEqual(a - 50_00);
+  expect(roundWage(wageDemand(s, free))).toBeLessThanOrEqual(b + 50_00);
 });
 
 test('a trial player is offered a wage the same way, now or at the next window', () => {
@@ -83,8 +110,11 @@ test('the wait survives the season changeover', () => {
   let s = createCareer(1);
   while (nextFixture(s)) s = playMatch(s);
   s = settle(s);
+  advanceTo(s, 360);
   s.cooldowns['wage:p37'] = s.day;
   const after = fullSeasonEnd(s);
-  if (after.day - s.day < WAGE_PAUSE) expect(retryDay(after, 'p37')).toBe(s.day + WAGE_PAUSE);
-  else expect(retryDay(after, 'p37')).toBeNull();
+  expect(after.day).toBeLessThan(360 + WAGE_PAUSE);
+  expect(retryDay(after, 'p37')).toBe(360 + WAGE_PAUSE);
+  advanceTo(after, 360 + WAGE_PAUSE);
+  expect(retryDay(after, 'p37')).toBeNull();
 });
