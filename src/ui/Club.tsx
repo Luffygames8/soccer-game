@@ -172,7 +172,7 @@ export function Club() {
               {h.topScorer && <li>Top scorer: {s.people[h.topScorer.personId].first} {s.people[h.topScorer.personId].last} ({h.topScorer.goals})</li>}
               <li>{h.surprise}</li><li>{h.decision}</li>
             </ul>
-            {s.awards.filter((a) => a.season === h.season).map((a) => <button key={a.id} className="link pad" onClick={() => go({ name: 'award', id: a.id })}>{a.kind === 'youth' ? 'Young player' : 'Player'} award vote</button>)}
+            {s.awards.filter((a) => a.season === h.season && !a.competition).map((a) => <button key={a.id} className="link pad" onClick={() => go({ name: 'award', id: a.id })}>{a.kind === 'youth' ? 'Young player' : 'Player'} award vote</button>)}
           </Section>
         ))}
         {!s.history.length && <p className="empty">Finish a season to start the history.</p>}

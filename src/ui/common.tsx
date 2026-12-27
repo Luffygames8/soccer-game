@@ -7,7 +7,12 @@ import { playerAge } from './view';
 export type Route =
   | { name: 'home' } | { name: 'squad' } | { name: 'scout' } | { name: 'academy' } | { name: 'club' }
   | { name: 'player'; id: string } | { name: 'compare'; id: string; other?: string } | { name: 'table' }
-  | { name: 'match'; id: string } | { name: 'feed' } | { name: 'award'; id: string } | { name: 'settings' };
+  | { name: 'match'; id: string } | { name: 'club-view'; id: string } | { name: 'feed' } | { name: 'award'; id: string } | { name: 'settings' };
+
+/** Whether this session is the two-league test world, chosen by the address so that a reload stays in it. */
+export const TEST_WORLD = new URLSearchParams(window.location.search).get('fixture') === 'two-league';
+export const openTestWorld = () => window.location.assign('?fixture=two-league');
+export const openRealCareer = () => window.location.assign(window.location.pathname);
 
 export interface Ctx {
   s: GameState;

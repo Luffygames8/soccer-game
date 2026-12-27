@@ -1,6 +1,7 @@
 import { FORMATIONS, LAST_DAY, YEAR } from '../sim/rules';
 import { blocking, expiringContracts } from '../sim/decisions';
 import { table } from '../sim/table';
+import { DOMESTIC } from '../sim/leagues';
 import { nextFixture } from '../sim/season';
 import { lineupProblems } from '../sim/squad';
 import { gbp, spendable } from '../sim/money';
@@ -8,9 +9,9 @@ import { Crest, Stadium } from './art';
 import { Section, Stats, useGame } from './common';
 import { dateLabel, ordinal, weekLabel } from './view';
 
-export function TableRows({ full }: { full?: boolean }) {
-  const { s } = useGame();
-  const rows = table(s);
+export function TableRows({ full, league }: { full?: boolean; league?: string }) {
+  const { s, go } = useGame();
+  const rows = table(s, undefined, league);
   const me = rows.findIndex((r) => r.clubId === s.userClub);
   const from = Math.max(0, Math.min(me - 1, rows.length - 3));
   return (
@@ -20,7 +21,9 @@ export function TableRows({ full }: { full?: boolean }) {
         {(full ? rows : rows.slice(from, from + 3)).map((r) => (
           <tr key={r.clubId} className={r.clubId === s.userClub ? 'active' : ''}>
             <td>{rows.indexOf(r) + 1}</td>
-            <td className="left"><span className="club-cell"><Crest club={s.clubs[r.clubId]} size={20} />{s.clubs[r.clubId].short}</span></td>
+            <td className="left">{league && league !== DOMESTIC
+              ? <button className="club-cell club-link" aria-label={`${s.clubs[r.clubId].name}: results and squad`} onClick={() => go({ name: 'club-view', id: r.clubId })}><Crest club={s.clubs[r.clubId]} size={20} /><span>{s.clubs[r.clubId].short}</span></button>
+              : <span className="club-cell"><Crest club={s.clubs[r.clubId]} size={20} />{s.clubs[r.clubId].short}</span>}</td>
             <td>{r.played}</td>{full && <><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td></>}
             <td>{r.gd > 0 ? `+${r.gd}` : r.gd}</td><td><b>{r.points}</b></td>
           </tr>
@@ -137,7 +140,7 @@ export function Home() {
             <li>{s.clubs[summary.champion].short} won the league. You finished {ordinal(summary.userRank)}.</li>
             <li>{summary.surprise}</li><li>{summary.decision}</li><li>{summary.next}</li>
           </ul>
-          {s.awards.filter((a) => a.season === summary.season && a.winners.length).map((a) => (
+          {s.awards.filter((a) => a.season === summary.season && a.winners.length && !a.competition).map((a) => (
             <button key={a.id} className="row" onClick={() => go({ name: 'award', id: a.id })}>
               <span className="who"><b>{a.kind === 'youth' ? 'Young player' : 'Player'} of the season</b><small>{a.winners.map((w) => s.people[w].last).join(', ')} · see the vote</small></span>
             </button>

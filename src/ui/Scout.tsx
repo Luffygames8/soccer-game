@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NAMES, REGIONS } from '../sim/data';
 import { assignmentError, followUpError, LOCAL_CONTACT } from '../sim/scout';
 import { gbp } from '../sim/money';
+import { sameMarket } from '../sim/leagues';
 import { MONEY } from '../sim/rules';
 import { deskCovers, tripDays } from '../sim/projects';
 import { members } from '../sim/squad';
@@ -18,7 +19,8 @@ export function Scout() {
     .filter(({ p }) => p.clubId !== s.userClub && p.squad !== 'retired' && p.squad !== 'departed')
     .filter(({ d, p }) => (view === 'Shortlist' ? d.shortlisted : view === 'League' ? p.squad === 'senior' : p.squad !== 'senior'))
     .sort((a, b) => (b.d.estimate?.current ?? -1) - (a.d.estimate?.current ?? -1) || a.p.id.localeCompare(b.p.id));
-  const league = view === 'League' ? Object.values(s.people).filter((p) => p.squad === 'senior' && p.clubId !== s.userClub && !s.dossiers[p.id])
+  // Players abroad appear here only once there is a file on them.
+  const league = view === 'League' ? Object.values(s.people).filter((p) => p.squad === 'senior' && p.clubId !== s.userClub && !s.dossiers[p.id] && sameMarket(s, s.userClub, p))
     .sort((a, b) => a.clubId!.localeCompare(b.clubId!) || a.last.localeCompare(b.last)) : [];
 
   return (
@@ -78,7 +80,7 @@ export function Scout() {
       {known.map(({ d, p }) => {
         const a = ability(s, p);
         const tipped = p.squad === 'pool' && d.observations.length === 1 && d.observations[0].scout === LOCAL_CONTACT;
-        return <PlayerRow key={p.id} person={p} sub={`${tipped ? 'Local tip · ' : ''}${playerAge(s, p)} · ${p.role} · ${p.clubId ? s.clubs[p.clubId].short : p.cost !== undefined ? `trial ${gbp(p.cost)}` : 'free'}`}
+        return <PlayerRow key={p.id} person={p} sub={`${tipped ? 'Local tip · ' : ''}${playerAge(s, p)} · ${p.role} · ${p.clubId ? s.clubs[p.clubId].short : p.cost !== undefined && sameMarket(s, s.userClub, p) ? `trial ${gbp(p.cost)}` : 'free'}${sameMarket(s, s.userClub, p) ? '' : ' · abroad'}`}
           cols={[a.currentLabel, <span className="range">{a.potentialLabel}</span>, `${Math.round(d.knowledge * 100)}%`]} />;
       })}
       {league.map((p) => <PlayerRow key={p.id} person={p} sub={`${playerAge(s, p)} · ${p.role} · ${s.clubs[p.clubId!].short}`} cols={['—', '—', 'none']} />)}

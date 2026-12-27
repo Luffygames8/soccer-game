@@ -73,6 +73,9 @@ button:disabled { opacity: .45; cursor: default; }
 .data th:first-child, .data td:first-child { padding-left: 16px; } .data th:last-child, .data td:last-child { padding-right: 16px; }
 .data .left { text-align: left; } .data .center { text-align: center; }
 .club-cell { display: flex; gap: 6px; align-items: center; }
+.club-link { width: 100%; min-width: 44px; background: none; border: 0; padding: 0; text-align: left; }
+.club-link span { text-decoration: underline; }
+.data td:has(.club-link) { padding-block: 0; }
 .controls { display: flex; gap: 8px; padding: 8px 16px; }
 .controls label, .field { flex: 1; display: flex; flex-direction: column; font-size: .75rem; text-transform: uppercase; color: var(--silver); }
 select, input[type='number'], input[type='file'] { min-height: 44px; background: var(--graphite); border: 1px solid var(--rule); border-radius: 8px; padding: 0 8px; font-size: 1rem; text-transform: none; color: var(--white); width: 100%; }

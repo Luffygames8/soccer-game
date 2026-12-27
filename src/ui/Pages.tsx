@@ -4,24 +4,50 @@ import { VOTE_SHARES, type Electorate } from '../sim/rules';
 import { parseSave, serialize } from '../sim/save';
 import { veteranCareer } from '../sim/fixtures';
 import type { Delegation } from '../sim/types';
+import { DOMESTIC, leagueOf, marketOf } from '../sim/leagues';
 import { Crest } from './art';
-import { Header, PlayerRow, Section, Stats, useGame } from './common';
+import { Header, PlayerRow, Section, Stats, Tabs, TEST_WORLD, openRealCareer, openTestWorld, useGame } from './common';
 import { TableRows } from './Home';
 import { dateLabel, seasonLabel } from './view';
 
-export const TablePage = () => (<><Header title="League table">back</Header><TableRows full /></>);
+export function TablePage() {
+  const { s, go, tab } = useGame();
+  const [shown, setShown] = tab('table', 'Your league');
+  const league = s.leagues?.find((l) => l.name === shown);
+  return (
+    <>
+      <Header title="League table" sub={s.leagues ? `${league?.name ?? 'Your league'} · ${seasonLabel(s.season)}` : undefined}>back</Header>
+      <TableRows full league={league?.id} />
+      {s.leagues && <Tabs value={league?.name ?? 'Your league'} onChange={setShown} items={['Your league', ...s.leagues.map((l) => l.name)]} />}
+      {league && (
+        <>
+          <p className="meta pad">Tap a club for its results and squad. Signing abroad is not available.</p>
+          {[...league.history].reverse().map((h) => (
+            <Section key={h.season} title={seasonLabel(h.season)}>
+              <p className="pad">Champions: {s.clubs[h.champion].name}</p>
+              {h.topScorer && <PlayerRow person={s.people[h.topScorer.personId]} sub="Top scorer" cols={[h.topScorer.goals]} />}
+              {s.awards.filter((a) => a.season === h.season && a.competition === league.id).map((a) => <button key={a.id} className="link pad" onClick={() => go({ name: 'award', id: a.id })}>{a.kind === 'youth' ? 'Young player' : 'Player'} award vote</button>)}
+            </Section>
+          ))}
+          {!league.history.length && <p className="empty">Past champions appear after a full season.</p>}
+        </>
+      )}
+    </>
+  );
+}
 
 export function Match({ id }: { id: string }) {
-  const { s, go } = useGame();
+  const { s, go, back } = useGame();
   const f = s.fixtures.find((x) => x.id === id);
   if (!f?.result) return <><Header title="Match">back</Header><p className="empty">This match has not been played.</p></>;
   const r = f.result;
+  const abroad = s.leagues?.find((l) => l.id === f.competition);
   const scorers = (club: string) => r.goals.filter((g) => g.clubId === club).map((g) => `${s.people[g.scorer].last} ${g.minute}'`).join(', ');
   const stories = s.stories.filter((x) => x.id.startsWith(`${f.id}:`));
   const firsts = s.milestones.filter((m) => m.day === f.day && (m.type === 'debut' || m.type === 'hattrick') && (m.clubId === f.home || m.clubId === f.away));
   return (
     <>
-      <Header title="Full time" sub={`Round ${f.round + 1} · ${dateLabel(f.day)}`}>back</Header>
+      <Header title="Full time" sub={`${abroad ? `${abroad.name} · ` : ''}Round ${f.round + 1} · ${dateLabel(f.day)}`}>back</Header>
       <div className="score">
         <div><Crest club={s.clubs[f.home]} size={48} /><b>{s.clubs[f.home].short}</b><small>{scorers(f.home)}</small></div>
         <strong>{r.home.goals}–{r.away.goals}</strong>
@@ -41,17 +67,20 @@ export function Match({ id }: { id: string }) {
           {r.players.filter((m) => m.clubId === c).map((m) => <PlayerRow key={m.personId} person={s.people[m.personId]} sub={m.started ? m.role : `${m.role} sub`} cols={[m.minutes, m.goals, m.assists, m.rating.toFixed(1)]} />)}
         </Section>
       )) : <p className="meta pad">Player detail for past seasons is kept as season totals.</p>}
-      <div className="sticky"><button className="primary" onClick={() => go({ name: 'home' })}>Continue</button></div>
+      <div className="sticky"><button className="primary" onClick={abroad ? back : () => go({ name: 'home' })}>{abroad ? 'Back' : 'Continue'}</button></div>
     </>
   );
 }
 
 export function Feed() {
   const { s } = useGame();
+  // Abroad, only players with a scouting file make your feed.
+  const stories = !s.leagues ? s.stories : s.stories.filter((x) => (x.personId && s.dossiers[x.personId])
+    || (x.clubId ? leagueOf(s, x.clubId) === DOMESTIC : !x.personId || marketOf(s.people[x.personId]) === DOMESTIC));
   return (
     <>
       <Header title="Social feed" sub="Optional. Reading it changes nothing.">back</Header>
-      {[...s.stories].reverse().slice(0, 40).map((x) => (
+      {[...stories].reverse().slice(0, 40).map((x) => (
         <article key={x.id} className="note">
           <p className="meta">{dateLabel(x.day)} · {x.verified ? 'Verified' : 'Rumour'}</p>
           <p><b>{x.headline}</b></p><p>{x.body}</p>
@@ -59,7 +88,7 @@ export function Feed() {
           <p className="meta">Effects: {x.effects.join(' · ')}</p>
         </article>
       ))}
-      {!s.stories.length && <p className="empty">Stories appear when something actually happens on the pitch.</p>}
+      {!stories.length && <p className="empty">Stories appear when something actually happens on the pitch.</p>}
     </>
   );
 }
@@ -72,7 +101,7 @@ export function AwardPage({ id }: { id: string }) {
   const groups = Object.keys(VOTE_SHARES) as Electorate[];
   return (
     <>
-      <Header title={a.kind === 'youth' ? 'Young player of the season' : 'Player of the season'} sub={`Domestic league · ${seasonLabel(a.season)}`}>back</Header>
+      <Header title={a.kind === 'youth' ? 'Young player of the season' : 'Player of the season'} sub={`${s.leagues?.find((l) => l.id === a.competition)?.name ?? 'Domestic league'} · ${seasonLabel(a.season)}`}>back</Header>
       {a.note && <p className="meta pad">{a.note}</p>}
       {a.candidates.map((c, i) => (
         <article key={c.personId} className={a.winners.includes(c.personId) ? 'card honour' : 'card'}>
@@ -92,13 +121,21 @@ export function Settings() {
   const labels: Record<keyof Delegation, string> = { lineup: 'Team selection', interviews: 'Interviews', contracts: 'Renewals and graduates', training: 'Routine training', squad: 'Emergency squad cover', offers: 'Decline offers for my players', coaching: 'Individual coaching places' };
   const download = () => {
     const url = URL.createObjectURL(new Blob([serialize(s)], { type: 'application/json' }));
-    const link = Object.assign(document.createElement('a'), { href: url, download: `career-season-${s.season + 1}.json` });
+    const link = Object.assign(document.createElement('a'), { href: url, download: `${TEST_WORLD ? 'two-league-test' : 'career'}-season-${s.season + 1}.json` });
     link.click();
     URL.revokeObjectURL(url);
   };
   return (
     <>
       <Header title="Settings">back</Header>
+      {TEST_WORLD && (
+        <Section title="Test world">
+          <div className="actions">
+            <p className="meta">A two-league test fixture, saved apart from your career. Your career is not opened or changed here.</p>
+            <button className="secondary" onClick={openRealCareer}>Return to my career</button>
+          </div>
+        </Section>
+      )}
       <Section title="Delegate to staff">
         {(Object.keys(labels) as (keyof Delegation)[]).filter((k) => k !== 'training' && (k !== 'coaching' || s.rules >= 3)).map((k) => (
           <label key={k} className="check"><input type="checkbox" checked={k === 'coaching' ? coachingDelegated(s) : !!s.delegation[k]} onChange={(e) => act({ type: 'delegate', key: k, value: e.target.checked })} />{labels[k]}</label>
@@ -107,24 +144,40 @@ export function Settings() {
       <Section title="Save">
         <div className="actions">
           <p className="meta">Saved on this device after every action, keeping the previous save as a backup.</p>
-          <button className="secondary" onClick={download}>Export career</button>
-          <label className="field">Import career<input type="file" accept="application/json,.json" onChange={async (e) => {
+          <button className="secondary" onClick={download}>{TEST_WORLD ? 'Export test world' : 'Export career'}</button>
+          <label className="field">{TEST_WORLD ? 'Import test world' : 'Import career'}<input type="file" accept="application/json,.json" onChange={async (e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
             if (!file) return;
-            try { const next = parseSave(await file.text()); if (window.confirm('Replace the current career with this file?')) { loadState(next); go({ name: 'home' }); } setError(''); }
-            catch (err) { setError(`${(err as Error).message}. Your current career is unchanged.`); }
+            try {
+              const next = parseSave(await file.text());
+              if ((next.fixtureMode === 'two-league') !== TEST_WORLD) {
+                setError(TEST_WORLD ? 'That file is not a two-league test world. Your test world is unchanged.'
+                  : 'That file is a two-league test world, which opens only inside the test world. Your current career is unchanged.');
+                return;
+              }
+              if (window.confirm(TEST_WORLD ? 'Replace the test world with this file?' : 'Replace the current career with this file?')) { loadState(next); go({ name: 'home' }); }
+              setError('');
+            } catch (err) { setError(`${(err as Error).message}. Your current ${TEST_WORLD ? 'test world' : 'career'} is unchanged.`); }
           }} /></label>
           {error && <p className="warn" role="alert">{error}</p>}
-          <button className="secondary" onClick={() => { if (window.confirm('Start a new career? Export first if you want to keep this one.')) newCareer(); }}>New career</button>
+          <button className="secondary" onClick={() => {
+            if (!window.confirm(TEST_WORLD ? 'Start a new test world? Export first if you want to keep this one.' : 'Start a new career? Export first if you want to keep this one.')) return;
+            newCareer();
+            if (TEST_WORLD) go({ name: 'home' });
+          }}>{TEST_WORLD ? 'New test world' : 'New career'}</button>
         </div>
       </Section>
-      <Section title="Review tools">
-        <div className="actions">
-          <p className="meta">Opens a labelled test career with a veteran about to retire. It is not saved; reload to return to your career.</p>
-          <button className="secondary" onClick={() => { loadState(veteranCareer()); go({ name: 'home' }); }}>Preview test fixture</button>
-        </div>
-      </Section>
+      {!TEST_WORLD && (
+        <Section title="Review tools">
+          <div className="actions">
+            <p className="meta">Opens a labelled test career with a veteran about to retire. It is not saved; reload to return to your career.</p>
+            <button className="secondary" onClick={() => { loadState(veteranCareer()); go({ name: 'home' }); }}>Preview test fixture</button>
+            <p className="meta">A test world with a second league, saved apart from your career.</p>
+            <button className="secondary" onClick={openTestWorld}>Open two-league test world</button>
+          </div>
+        </Section>
+      )}
     </>
   );
 }

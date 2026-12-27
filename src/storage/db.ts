@@ -98,3 +98,12 @@ export async function loadCareer(which: Store = 'career'): Promise<{ state: Game
     throw e;
   }
 }
+
+/** Throw away the test world, the only store that may be deleted: one from another version cannot be written over. */
+export function resetTestWorld(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(DB['two-league']);
+    req.onsuccess = () => { delete trusted['two-league']; resolve(); };
+    req.onerror = () => reject(req.error);
+  });
+}

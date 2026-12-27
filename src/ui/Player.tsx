@@ -8,6 +8,7 @@ import { offerLimit, promoteError, queueTrialError, registerError, releaseError,
 import { members } from '../sim/squad';
 import { nextFixture } from '../sim/season';
 import { inducted } from '../sim/legacy';
+import { sameMarket } from '../sim/leagues';
 import { ovr } from '../sim/ratings';
 import type { Person } from '../sim/types';
 import { Portrait } from './art';
@@ -44,8 +45,34 @@ function Attributes({ person, only }: { person: Person; only?: number[] }) {
 const keySkills = (p: Person) => FAMILIES.filter((f) => ROLE_WEIGHTS[p.role][f]).sort((a, b) => ROLE_WEIGHTS[p.role][b] - ROLE_WEIGHTS[p.role][a])
   .slice(0, 3).flatMap((f) => FAMILY_SKILLS[f].slice(0, 2));
 
+/** The last five matches this player actually played, read from the stored results. */
+function LastFive({ person }: { person: Person }) {
+  const { s, go } = useGame();
+  const games = s.fixtures.flatMap((f) => {
+    const m = f.result?.players.find((x) => x.personId === person.id && x.minutes > 0);
+    return m ? [{ f, m }] : [];
+  }).sort((a, b) => b.f.day - a.f.day).slice(0, 5);
+  return (
+    <Section title="Last five appearances">
+      {games.length > 0 && <div className="row head"><span className="who">Match</span><span className="col">Min</span><span className="col">G</span></div>}
+      {games.map(({ f, m }) => {
+        const home = f.home === m.clubId;
+        const r = f.result!;
+        return (
+          <button key={f.id} className="row" onClick={() => go({ name: 'match', id: f.id })}>
+            <span className="who"><b>{home ? 'v' : 'at'} {s.clubs[home ? f.away : f.home].short} · {home ? r.home.goals : r.away.goals}–{home ? r.away.goals : r.home.goals}</b><small>{dateLabel(f.day)} · for {s.clubs[m.clubId].short}</small></span>
+            <span className="col">{m.minutes}</span><span className="col">{m.goals}</span>
+          </button>
+        );
+      })}
+      {!games.length && <p className="empty">No appearances in the stored matches.</p>}
+    </Section>
+  );
+}
+
 function Career({ person }: { person: Person }) {
   const { s } = useGame();
+  const abroad = !sameMarket(s, s.userClub, person);
   const milestones = s.milestones.filter((m) => m.personId === person.id).sort((a, b) => a.day - b.day);
   const lines = [...person.seasons].sort((a, b) => b.season - a.season);
   const moves = s.transfers.filter((t) => t.personId === person.id);
@@ -54,6 +81,7 @@ function Career({ person }: { person: Person }) {
   const coaching = (s.coaching ?? []).filter((x) => x.personId === person.id && x.clubId === s.userClub && x.started).sort((a, b) => b.season - a.season);
   return (
     <>
+      {s.leagues && <LastFive person={person} />}
       {coaching.length > 0 && (
         <Section title="Individual coaching">
           <ul className="timeline">{coaching.map((x) => <li key={x.season}><b>{seasonLabel(x.season)}</b> {x.bonus < 0.1 ? 'under +0.1' : `+${x.bonus.toFixed(1)}`} extra overall{x.season === s.season ? ' so far' : ''}</li>)}</ul>
@@ -70,7 +98,7 @@ function Career({ person }: { person: Person }) {
         <ul className="timeline">{milestones.map((m) => <li key={m.id}><b>{dateLabel(m.day)}</b> {m.text}</li>)}</ul>
         {!milestones.length && <p className="empty">Nothing recorded yet.</p>}
       </Section>
-      {moves.length > 0 && <Section title="Moves"><ul className="timeline">{moves.map((t, i) => <li key={i}><b>{dateLabel(t.day)}</b> {t.from ? s.clubs[t.from].short : 'Unattached'} → {t.to ? s.clubs[t.to].short : 'Unattached'}{t.fee ? ` · ${gbp(t.fee)}` : ''}</li>)}</ul></Section>}
+      {moves.length > 0 && <Section title="Moves"><ul className="timeline">{moves.map((t, i) => <li key={i}><b>{dateLabel(t.day)}</b> {t.from ? s.clubs[t.from].short : 'Unattached'} → {t.to ? s.clubs[t.to].short : 'Unattached'}{t.fee && !abroad ? ` · ${gbp(t.fee)}` : ''}</li>)}</ul></Section>}
       {report && report.length > 0 && (
         <Section title="Scouting file, original first">
           {report.map((o, i) => (
@@ -105,8 +133,13 @@ export function Player({ id }: { id: string }) {
 
   const incumbents = members(s, s.userClub, 'senior').filter((x) => x.role === p.role && x.id !== id).sort((x, y) => ovr(y) - ovr(x));
   const best = incumbents[0];
+  // A player in another league can be watched, never signed, so no price or buying advice.
+  const abroad = !sameMarket(s, s.userClub, p);
+  const where = abroad ? s.leagues!.find((l) => l.id === p.league)!.region : NAMES[p.nat].region;
+
   const call = !a.own && d?.estimate
     ? d.knowledge < 0.5 ? ['Watch again', 'Too little has been seen to judge.']
+      : abroad ? null
       : (d.estimate.potLow + d.estimate.potHigh) / 2 >= (best ? ovr(best) + 3 : 60) ? ['Sign', `Upside looks above your current ${p.role}.`]
         : ['Pass', `Unlikely to better your current ${p.role}.`]
     : null;
@@ -137,10 +170,11 @@ export function Player({ id }: { id: string }) {
       {view === 'Career' && <Career person={p} />}
       {view === 'Overview' && (
         <>
+          {abroad && !retired && <div className="card"><p><b>Signing abroad is not available.</b> You can scout and compare, not buy.</p></div>}
           {call && !retired && <div className="card"><p><b className="verdict">{call[0]}</b> {call[1]}</p></div>}
           {!retired && <Stats items={[[a.currentLabel, a.own ? 'Ability' : 'Current est.'], [a.potentialLabel, 'Potential range'],
             mine ? [`${Math.round(p.fitness)}%`, p.injuredUntil > s.day ? `Injured ${p.injuredUntil - s.day}d` : 'Fitness'] : [a.knowledge === null ? '—' : `${Math.round(a.knowledge * 100)}%`, 'Knowledge']]} />}
-          {!retired && <Stats items={[
+          {!retired && !abroad && <Stats items={[
             ...(trial ? [[gbp(p.cost ?? 0), 'Trial fee'] as [string, string]] : mine ? [] : [[gbp(sellerFloor(s, p)), 'Likely price'] as [string, string]]),
             [`${gbp(wage)}/wk`, p.contract ? 'Wage' : 'Senior wage est.'],
             [p.contract ? `S${p.contract.until + 1}` : '—', 'Contract to'],
@@ -157,8 +191,9 @@ export function Player({ id }: { id: string }) {
           {!retired && !mine && (
             <div className="actions">
               <button className="secondary" onClick={() => act({ type: 'shortlist', personId: id })}>{d?.shortlisted ? 'Remove from shortlist' : 'Shortlist'}</button>
-              <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · {tripDays(s, s.userClub, NAMES[p.nat].region)} days · {gbp(MONEY.assignment)}</button>
-              <p className="meta">{scoutError ?? `Report due ${dateLabel(s.day + tripDays(s, s.userClub, NAMES[p.nat].region))}.`}</p>
+              <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · {tripDays(s, s.userClub, where)} days · {gbp(MONEY.assignment)}</button>
+              <p className="meta">{scoutError ?? `Report due ${dateLabel(s.day + tripDays(s, s.userClub, where))}.`}</p>
+              {!abroad && <>
               {trial && agreed && <p className="meta">Agreed with {s.clubs[agreed.clubId].short}: joins when the window opens. {gbp(agreed.fee)} and {gbp(agreed.wage)}/wk are set aside.</p>}
               {trial && !agreed && <>
                 <button className="primary" disabled={!!trialError} onClick={() => act({ type: 'signTrial', personId: id, to })}>{to === 'academy' ? 'Sign to academy' : queue ? 'Agree now, joins next window' : 'Sign to senior squad'} · {gbp(p.cost ?? 0)}</button>
@@ -171,6 +206,7 @@ export function Player({ id }: { id: string }) {
                 <p className="meta">You can commit {gbp(offerLimit(s, s.userClub, roundWage(wageDemand(s, p) * 1.1)))}. {windowOpen(s) ? 'The window is open.' : 'Agreed deals complete when the window opens.'}</p>
                 <button className="primary" disabled={!(fee > 0)} onClick={() => act({ type: 'bid', personId: id, fee: Math.round(fee * 1e8) })}>Offer £{fee.toFixed(1)}m</button>
                 {s.bids.filter((b) => b.personId === id && b.buyer === s.userClub).slice(-1).map((b) => <p key={b.id} className="meta">Last offer: {b.status}. {b.reason}</p>)}
+              </>}
               </>}
             </div>
           )}
