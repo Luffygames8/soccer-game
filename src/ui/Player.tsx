@@ -315,6 +315,19 @@ export function Compare({ id, other }: { id: string; other?: string }) {
   const [b, setB] = useState(other ?? members(s, s.userClub, 'senior').find((p) => p.id !== id)!.id);
   const A = s.people[id], B = s.people[b];
   const x = ability(s, A), y = ability(s, B);
+  // A player who is not yours is shown as the span the report supports, never as one figure.
+  type Span = [number, number] | null;
+  const overall = (p: Person, a: typeof x): Span => {
+    const e = s.dossiers[p.id]?.estimate;
+    return a.own ? [a.current!, a.current!] : e ? [e.low, e.high] : null;
+  };
+  const skill = (a: typeof x, i: number): Span => [Math.max(1, a.attrs![i] - a.attrWidth), Math.min(99, a.attrs![i] + a.attrWidth)];
+  const signed = (v: number) => `${v > 0 ? '+' : ''}${v}`;
+  const shown = (v: Span) => (!v ? '—' : v[0] === v[1] ? `${v[0]}` : `${v[0]}–${v[1]}`);
+  const gap = (a: Span, b: Span) => (!a || !b ? '—' : a[1] - b[0] === a[0] - b[1] ? signed(a[0] - b[1]) : `${signed(a[0] - b[1])} to ${signed(a[1] - b[0])}`);
+  const row = (label: ReactNode, a: Span, b: Span, key?: number) => (
+    <tr key={key}><td className="left">{label}</td><td>{shown(a)}</td><td>{shown(b)}</td><td>{gap(a, b)}</td></tr>
+  );
   return (
     <>
       <Header title="Compare">back</Header>
@@ -322,13 +335,13 @@ export function Compare({ id, other }: { id: string; other?: string }) {
       <table className="data">
         <thead><tr><th className="left">Skill</th><th>{A.last}{x.own ? '' : ' (est.)'}</th><th>{B.last}{y.own ? '' : ' (est.)'}</th><th>Gap</th></tr></thead>
         <tbody>
-          <tr><td className="left"><b>Ability</b></td><td>{x.currentLabel}</td><td>{y.currentLabel}</td><td>{x.current !== null && y.current !== null ? x.current - y.current : '—'}</td></tr>
-          {x.attrs && y.attrs && keySkills(B).concat(keySkills(A)).filter((v, i, all) => all.indexOf(v) === i).map((i) => (
-            <tr key={i}><td className="left">{SKILLS[i]}</td><td>{x.attrs![i]}</td><td>{y.attrs![i]}</td><td>{x.attrs![i] - y.attrs![i] > 0 ? '+' : ''}{x.attrs![i] - y.attrs![i]}</td></tr>
-          ))}
+          {row(<b>Ability</b>, overall(A, x), overall(B, y))}
+          {x.attrs && y.attrs && keySkills(B).concat(keySkills(A)).filter((v, i, all) => all.indexOf(v) === i)
+            .map((i) => row(SKILLS[i], skill(x, i), skill(y, i), i))}
         </tbody>
       </table>
       {!x.attrs && <p className="empty">No attribute estimates for {A.last} yet.</p>}
+      {(!x.own || !y.own) && <p className="meta pad">Ranges are your scout's estimate. The gap spans what they allow.</p>}
     </>
   );
 }

@@ -28,6 +28,9 @@ function relevantSkills(p: Person): number[] {
   return FAMILIES.filter((f) => ROLE_WEIGHTS[p.role][f] >= 10).flatMap((f) => FAMILY_SKILLS[f]);
 }
 
+/** How far one skill estimate strays from the report's common error, as a share of the current width. */
+const SKILL_NOISE = 0.25;
+
 /** Publish (and cache) an estimate. Draws are keyed by scout, player and observation id. */
 function publish(s: GameState, d: Dossier, scoutId: string, judgment: number, obsKey: string): void {
   const p = s.people[d.personId];
@@ -35,14 +38,18 @@ function publish(s: GameState, d: Dossier, scoutId: string, judgment: number, ob
   const bias = new Rng(s.seed, 'bias', scoutId, p.id);
   const noise = new Rng(s.seed, 'noise', obsKey, p.id);
   const draw = (r: Rng) => r.uniform(-1, 1);
-  const current = estimateCentre(ovr(p), w.current, draw(bias), draw(noise), judgment);
+  const headline = { bias: draw(bias), noise: draw(noise) };
+  const current = estimateCentre(ovr(p), w.current, headline.bias, headline.noise, judgment);
   const peak = estimateCentre(p.ceiling, w.potential, draw(bias), draw(noise), judgment);
   const future = Math.max(peak, current);
   d.estimate = {
     current: clamp(current, 1, 99), low: clamp(current - w.current, 1, 99), high: clamp(current + w.current, 1, 99),
     potLow: clamp(future - w.potential, 1, 99), potHigh: clamp(future + w.potential, 1, 99),
   };
-  d.attrs = p.skills.map((v) => clamp(estimateCentre(v, w.current, draw(bias), draw(noise), judgment), 1, 99));
+  // Every skill carries the report's own error, so averaging them says no more than the headline does.
+  // What differs from skill to skill is smaller, which keeps strengths and weaknesses readable.
+  const shared = w.current * (0.6 * headline.bias + 0.4 * headline.noise) * (1.4 - 0.6 * judgment);
+  d.attrs = p.skills.map((v) => clamp(Math.round(v + shared + w.current * SKILL_NOISE * draw(noise)), 1, 99));
 }
 
 export function observe(s: GameState, personId: string, scoutId: string, obsKey: string, source: string, opponent: string, minutes: number, quality: number): void {
