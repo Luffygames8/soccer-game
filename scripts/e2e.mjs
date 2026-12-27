@@ -2,12 +2,17 @@
 // The browser comes from the pinned `playwright` dev dependency: run `npx playwright install chromium` once.
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { preview } from 'vite';
+import { createServer, preview } from 'vite';
 
 const server = await preview({ preview: { port: 4173, strictPort: true } });
 const url = 'http://localhost:4173/';
 const out = 'test-output';
 mkdirSync(out, { recursive: true });
+const shots = process.env.SHOTS_DIR ?? out;
+mkdirSync(shots, { recursive: true });
+// The simulation's own selling rule, so the offer test picks a player whose club will hear one.
+const sim = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+const { sellError } = await sim.ssrLoadModule('/src/sim/market.ts');
 const browser = await chromium.launch();
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
@@ -15,7 +20,8 @@ const check = (ok, what) => { if (!ok) failures.push(what); };
 async function run(width, height, recruit) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
   const page = await context.newPage();
-  page.on('dialog', (d) => d.accept());
+  let asked = '';
+  page.on('dialog', (d) => { asked = d.message(); d.accept(); });
   page.on('pageerror', (e) => failures.push(`${width}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width}: console ${m.text()}`); });
   const tag = `${width}-${recruit ? 'recruit' : 'decline'}`;
@@ -133,7 +139,9 @@ async function run(width, height, recruit) {
       const who = await page.locator('.identity h2').textContent();
       await agree.first().scrollIntoViewIfNeeded();
       await layout('queue-offer');
+      asked = '';
       await agree.first().click();
+      check(/You commit £[\d,]+ fee and £[\d,]+ a week\. Contract: /.test(asked), `${tag}: agreeing did not state the terms first (${asked})`);
       const done = page.getByText('joins when the window opens');
       await done.waitFor();
       await done.scrollIntoViewIfNeeded();
@@ -602,11 +610,203 @@ async function scoutingTrial(width, height) {
   await context.close();
 }
 
+/**
+ * Scouting must be the only route to a price or wage. Two copies of one ordinary save differ only in the
+ * hidden skills of an unscouted senior and an unscouted trialist; their screens must be the same.
+ */
+async function hiddenFigures(width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
+  const page = await context.newPage();
+  const asked = [];
+  let answer = true;
+  page.on('dialog', (d) => { asked.push(d.message()); if (answer) d.accept(); else d.dismiss(); });
+  page.on('pageerror', (e) => failures.push(`${width} figures: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width} figures: console ${m.text()}`); });
+  const tag = `${width}-figures`;
+  const tab = (name) => page.locator('nav').getByRole('button', { name, exact: true }).click();
+  const button = (name) => page.getByRole('button', { name }).first();
+  const screen = page.locator('.screen');
+  const toast = page.locator('.toast');
+  const stored = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const req = indexedDB.open('football-annual', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction('career');
+      const current = tx.objectStore('career').get('current');
+      tx.oncomplete = () => { req.result.close(); resolve(current.result); };
+    };
+  }));
+  const saved = async () => JSON.parse(await stored());
+  const loaded = async () => { await page.locator('.clubbar').waitFor(); await page.waitForTimeout(300); };
+  const load = async (state) => {
+    await tab('Club');
+    await button('Settings').click();
+    await page.locator('input[type=file]').setInputFiles({ name: 'copy.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(state)) });
+    await loaded();
+    check((await saved()).people[senior].skills[0] === state.people[senior].skills[0], `${tag}: copy not loaded`);
+  };
+  const shoot = async (name) => {
+    const bad = await page.evaluate(() => {
+      const main = document.querySelector('.screen');
+      return {
+        overflow: main.scrollWidth > main.clientWidth,
+        clipped: [...main.querySelectorAll('button, .col, dd, dd .est, h1, h2, b, label')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.textContent.slice(0, 30)),
+        small: [...main.querySelectorAll('button, input')].filter((e) => e.getBoundingClientRect().height < 44).map((e) => e.textContent.slice(0, 20)),
+      };
+    });
+    check(!bad.overflow, `${tag} ${name}: horizontal overflow`);
+    check(!bad.clipped.length, `${tag} ${name}: clipped ${bad.clipped.slice(0, 4).join(' | ')}`);
+    check(!bad.small.length, `${tag} ${name}: targets under 44px ${bad.small.slice(0, 4).join(' | ')}`);
+    await page.screenshot({ path: `${shots}/${tag}-${name}.png` });
+  };
+
+  await page.goto(url);
+  await button('Play match').waitFor();
+  const base = await saved();
+  const age = (p) => Math.floor((base.day - p.born) / 364);
+  const people = Object.values(base.people).filter((p) => !p.league && !base.dossiers[p.id]).sort((a, b) => a.id.localeCompare(b.id));
+  const senior = people.find((p) => p.squad === 'senior' && p.clubId !== base.userClub && !p.temporary && !sellError(base, p)).id;
+  const trial = (people.find((p) => p.squad === 'pool' && age(p) >= 19) ?? people.find((p) => p.squad === 'pool' && age(p) >= 17)).id;
+  // Shortlisting is what lists an unwatched trialist: a file with no estimate.
+  base.dossiers[trial] = { personId: trial, knowledge: 0.15, lastObserved: base.day, observations: [], attrs: null, estimate: null, strength: 'Unknown', risk: 'Unknown', shortlisted: true };
+  const copy = (level) => {
+    const s = structuredClone(base);
+    for (const id of [senior, trial]) s.people[id].skills = s.people[id].skills.map(() => level);
+    return s;
+  };
+  const who = (id) => `${base.people[id].first} ${base.people[id].last}`;
+  const open = async (id) => {
+    await tab('Scout');
+    await page.getByRole('tab', { name: id === senior ? 'League' : base.dossiers[id].shortlisted ? 'Shortlist' : 'Prospects' }).click();
+    const rows = page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[id].first[0]}. ${base.people[id].last}` });
+    await rows.first().click();
+    check((await page.locator('.identity h2').textContent()) === who(id), `${tag}: opened the wrong player`);
+  };
+  /** Everything the three views render, with each control's state. */
+  const snapshot = async () => {
+    const views = {};
+    for (const view of ['Attributes', 'Career', 'Overview']) {
+      await page.getByRole('tab', { name: view }).click();
+      views[view] = await page.evaluate(() => {
+        const main = document.querySelector('.screen');
+        return {
+          text: main.innerText, markup: main.innerHTML,
+          controls: [...main.querySelectorAll('button, input, select')].map((e) => [e.textContent, e.getAttribute('aria-label'), e.disabled, e.value]),
+        };
+      });
+    }
+    return views;
+  };
+
+  const seen = [];
+  for (const level of [60, 75]) {
+    await load(copy(level));
+    const one = {};
+    for (const [label, id] of [['senior', senior], ['trial', trial]]) {
+      await open(id);
+      one[label] = await snapshot();
+      await page.reload();
+      await loaded();
+      await open(id);
+      check(JSON.stringify(await snapshot()) === JSON.stringify(one[label]), `${tag} ${label} ${level}: reload changed the screen`);
+      await shoot(`${label}-unscouted-${level}`);
+    }
+    seen.push(one);
+  }
+  for (const label of ['senior', 'trial']) {
+    for (const view of ['Overview', 'Attributes', 'Career']) {
+      check(JSON.stringify(seen[0][label][view]) === JSON.stringify(seen[1][label][view]), `${tag}: hidden skills change the unscouted ${label} ${view}`);
+    }
+    check(seen[0][label].Overview.text.includes('Scout for an estimate'), `${tag}: no prompt to scout on the ${label}`);
+    check(!seen[0][label].Overview.text.includes('/wk') || label === 'senior', `${tag}: a wage shown for an unscouted trialist`);
+  }
+
+  // A blind offer: blank until typed, the binding terms asked first, and nothing sent on Cancel.
+  await load(copy(75));
+  await open(senior);
+  const input = page.locator('.screen input[type=number]');
+  const offer = page.locator('.screen button.primary', { hasText: /offer/i });
+  check(await input.inputValue() === '' && await offer.isDisabled(), `${tag}: offer not blank at first`);
+  await input.fill('0.1');
+  answer = false;
+  let before = await stored();
+  await offer.scrollIntoViewIfNeeded();
+  await offer.click();
+  check(/a £100,000 fee and £[\d,]+ a week\. Contract: the season they join, then 3 more\./.test(asked.at(-1)), `${tag}: offer terms not stated (${asked.at(-1)})`);
+  check(await stored() === before, `${tag}: a cancelled offer changed the career`);
+  check(!/a week/.test(await screen.textContent()), `${tag}: binding wage left on the page`);
+  answer = true;
+  await input.fill('999');
+  await offer.click();
+  await toast.waitFor();
+  check((await toast.textContent()).includes('You can commit at most') && await stored() === before, `${tag}: refused offer not explained (${await toast.textContent()})`);
+  await shoot('offer-refused');
+  await toast.click();
+  await input.fill('0.1');
+  await offer.click();
+  check((await saved()).bids.filter((b) => b.personId === senior).length === 1, `${tag}: confirmed offer not sent exactly once`);
+  await page.getByText('Last offer:').scrollIntoViewIfNeeded();
+  await shoot('offer-answered');
+
+  // The button ignores the hidden wage, so the real check has to speak when it fails.
+  const tight = copy(75);
+  const mine = Object.values(tight.people).filter((p) => p.clubId === tight.userClub && p.squad === 'senior');
+  const bill = mine.reduce((t, p) => t + p.contract.wage, 0);
+  mine[0].contract.wage += 9_500_000 - bill - 100;
+  tight.clubs[tight.userClub].cash = 10_000_000_000;
+  await load(tight);
+  await open(trial);
+  const sign = page.getByRole('button', { name: /^(Sign to senior squad|Sign straight to senior squad)/ });
+  check(await sign.isEnabled(), `${tag}: senior signing greyed out by the hidden wage`);
+  before = await stored();
+  answer = false;
+  await sign.click();
+  check(/You commit £[\d,]+ fee and £[\d,]+ a week\. Contract: the season they join, then 2 more\./.test(asked.at(-1)) && await stored() === before, `${tag}: signing terms not asked first (${asked.at(-1)})`);
+  answer = true;
+  await sign.click();
+  await toast.waitFor();
+  check((await toast.textContent()).includes('wage cap') && await stored() === before, `${tag}: failed signing not explained (${await toast.textContent()})`);
+  await shoot('sign-refused');
+  await toast.click();
+
+  // Scouted: rounded ranges, from the report, that survive a reload.
+  for (const [label, id] of [['senior', senior], ['trial', trial]]) {
+    await load(copy(75));
+    await open(id);
+    await button(/^Scout( again)? ·/).click();
+    // A trialist already listed without an estimate gets one only when the report lands.
+    for (let i = 0; i < 4 && (await saved()).assignments.some((a) => a.personId === id) && !(await saved()).dossiers[id].estimate; i++) {
+      await tab('Home');
+      await page.waitForTimeout(520);
+      const decline = page.getByRole('button', { name: 'Decline all offers' });
+      if (await decline.count()) { await decline.click(); await page.waitForTimeout(520); }
+      await button('Wait for scout report first').click();
+      await open(id);
+    }
+    const figures = () => page.locator('.screen .stats dd .est').allTextContents();
+    const shown = await figures();
+    const range = /^£[\d.]+[km]?(–£[\d.]+[km]?)?(\/wk)?$/;
+    check(shown.length === 1 && range.test(shown[0]), `${tag}: no range for the scouted ${label} (${shown})`);
+    if (label === 'senior') check(await page.locator('.screen input[type=number]').inputValue() === '', `${tag}: scouting filled in an offer`);
+    await page.reload();
+    await loaded();
+    await tab('Scout');
+    await page.getByRole('tab', { name: label === 'senior' ? 'League' : 'Shortlist' }).click();
+    await page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[id].first[0]}. ${base.people[id].last}` }).first().click();
+    check(JSON.stringify(await figures()) === JSON.stringify(shown), `${tag}: ${label} range changed on reload`);
+    await shoot(`${label}-scouted`);
+  }
+  await context.close();
+}
+
+await hiddenFigures(375, 812);
+await hiddenFigures(430, 932);
 await run(375, 812, true);
 await run(430, 932, false);
 await scoutingTrial(375, 812);
 await scoutingTrial(430, 932);
 await browser.close();
+await sim.close();
 server.httpServer.close();
-console.log(failures.length ? `FAIL\n${failures.join('\n')}` : 'PASS: 375x812 recruit/counter path (scout out) and 430x932 decline-all path (no scout), plus the desk scouting trial at both widths');
+console.log(failures.length ? `FAIL\n${failures.join('\n')}` : 'PASS: 375x812 recruit/counter path (scout out) and 430x932 decline-all path (no scout), plus the desk scouting trial and the hidden-figure pairs at both widths');
 process.exit(failures.length ? 1 : 0);

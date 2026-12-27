@@ -3,6 +3,7 @@ import type { GameState, Person } from '../sim/types';
 import { age, fullName, ovr } from '../sim/ratings';
 import { ownPotential, widths } from '../sim/scout';
 import { dayOfSeason } from '../sim/money';
+import { priceAt, wageAt } from '../sim/market';
 
 export interface Ability {
   own: boolean;
@@ -21,6 +22,18 @@ export function ability(s: GameState, p: Person): Ability {
     own: false, current: d.estimate.current, currentLabel: `~${d.estimate.current}`,
     potentialLabel: `${d.estimate.potLow}–${d.estimate.potHigh}`, knowledge: d.knowledge, attrs: d.attrs, attrWidth: widths(d.knowledge).current,
   };
+}
+
+/**
+ * Price and wage guesses for someone else's player, from the saved scouting report and public facts only.
+ * A thinner report gives a wider range. Null until there is a report.
+ */
+export function moneyEstimate(s: GameState, p: Person): { price: [number, number]; wage: [number, number] } | null {
+  const e = s.dossiers[p.id]?.estimate;
+  if (!e) return null;
+  const range = (at: (ability: number) => number, step: number): [number, number] =>
+    [Math.floor(at(e.low) / step) * step, Math.ceil(at(e.high) / step) * step];
+  return { price: range((x) => priceAt(s, p, x), 100_000 * 100), wage: range((x) => wageAt(s, p, x), 100 * 100) };
 }
 
 export const playerAge = (s: GameState, p: Person) => age(p, s.day);

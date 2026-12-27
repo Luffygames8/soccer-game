@@ -28,6 +28,7 @@ button:disabled { opacity: .45; cursor: default; }
 .stats > div + div { border-left: 1px solid var(--rule); }
 .stats dt { color: var(--silver); font-size: .75rem; text-transform: uppercase; }
 .stats dd { margin: 0; font: 700 1.6rem/1.1 var(--display); overflow-wrap: anywhere; }
+.stats dd .est { display: block; padding: 0 2px; font-size: 1.15rem; line-height: 1.5; overflow-wrap: normal; }
 .painting { display: block; width: 100%; height: clamp(96px, 16dvh, 140px); }
 .fixture { padding: 8px 16px; } .fixture > h2 { margin-bottom: 8px; }
 .versus { display: flex; align-items: center; gap: 8px; text-align: center; margin-bottom: 8px; } .versus > div { flex: 1; min-width: 0; }

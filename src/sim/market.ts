@@ -52,18 +52,25 @@ export function valuation(s: GameState, buyer: string, p: Person): { value: numb
   return { value: Math.round((anchor(r) * ageFactor(years) * upside * need * m.market) / 100_000) * 100_000, estimate: Math.round(r), ...m };
 }
 
-export function sellerFloor(s: GameState, p: Person): number {
+export const sellerFloor = (s: GameState, p: Person): number => priceAt(s, p, ovr(p));
+
+/**
+ * What a club would want for a player of this ability, given what anyone can see: age, contract, cover and
+ * news. Screens pass only a scout's estimate; the seller's real threshold passes the true ability.
+ */
+export function priceAt(s: GameState, p: Person, ability: number): number {
   if (!p.clubId || !p.contract) return 0;
   const left = p.contract.until - s.season;
   const contract = left < 1 ? 0.7 : left <= 2 ? 1 : 1.15;
   const counts = lineCounts(members(s, p.clubId, 'senior'));
   const cover = counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]] ? 1.6 : 1;
   const plea = s.done[pleaKey(s, p.id)] ? 0.9 : 1;
-  return Math.round((anchor(ovr(p)) * ageFactor(age(p, s.day)) * contract * cover * plea) / 100_000) * 100_000;
+  return Math.round((anchor(ability) * ageFactor(age(p, s.day)) * contract * cover * plea) / 100_000) * 100_000;
 }
 
-export const wageDemand = (s: GameState, p: Person): number =>
-  Math.max(wageFor(ovr(p)) * (age(p, s.day) <= 19 ? 0.5 : age(p, s.day) <= 21 ? 0.7 : 0.95), 300 * 100);
+export const wageDemand = (s: GameState, p: Person): number => wageAt(s, p, ovr(p));
+export const wageAt = (s: GameState, p: Person, ability: number): number =>
+  Math.max(wageFor(ability) * (age(p, s.day) <= 19 ? 0.5 : age(p, s.day) <= 21 ? 0.7 : 0.95), 300 * 100);
 export const roundWage = (w: number): number => Math.round(w / 5000) * 5000;
 
 function cancelled(s: GameState, p: Person, dealId: string): void {
@@ -104,7 +111,7 @@ export function move(s: GameState, p: Person, to: string | null, squad: Person['
 const ABROAD = 'They play in another league';
 
 /** Checks shared by signing now and agreeing to sign later. */
-function trialChecks(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy', except?: string): string | null {
+function trialChecks(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy', except?: string, asked?: number): string | null {
   if (!p || (p.squad !== 'pool' && p.squad !== 'free')) return 'No longer available';
   if (!sameMarket(s, clubId, p)) return ABROAD;
   if (agreedDeal(s, p.id, except)) return 'Already agreed to join a club';
@@ -119,10 +126,11 @@ function trialChecks(s: GameState, clubId: string, p: Person, to: 'senior' | 'ac
   }
   if (years < 17) return 'Too young for a senior contract';
   if (seniorPlaces(s, clubId, except) >= SENIOR_MAX) return 'Senior squad is full';
-  const m = spendable(s, clubId, roundWage(wageDemand(s, p)), except);
+  const wage = asked ?? roundWage(wageDemand(s, p));
+  const m = spendable(s, clubId, wage, except);
   if (m.wageRoom < 0) return 'No room under the weekly wage cap';
   if (m.fee < fee) return `Not enough transfer money for the ${gbp(fee)} development cost`;
-  return fundingError(s, clubId, roundWage(wageDemand(s, p)), fee, except);
+  return fundingError(s, clubId, wage, fee, except);
 }
 
 export function signTrialError(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy'): string | null {
@@ -131,6 +139,15 @@ export function signTrialError(s: GameState, clubId: string, p: Person, to: 'sen
   if (to === 'senior' && !windowOpen(s)) return 'Senior registration is closed until the next transfer window';
   return null;
 }
+
+/**
+ * What rules a signing out before terms are discussed. It ignores the wage asked, which follows hidden
+ * ability, so a screen can grey out a button without giving that away.
+ */
+export const publicSignError = (s: GameState, clubId: string, p: Person, to: 'senior' | 'academy'): string | null =>
+  trialChecks(s, clubId, p, to, undefined, 0)
+    // Agreed outside a window, the fee must also survive the wait.
+    ?? (to === 'senior' && !windowOpen(s) ? fundingError(s, clubId, 0, p.cost ?? 0, undefined, true) : null);
 
 export function signTrial(s: GameState, clubId: string, personId: string, to: 'senior' | 'academy'): void {
   const p = s.people[personId];
@@ -332,6 +349,9 @@ export function offerLimit(s: GameState, clubId: string, wage: number): number {
   return windowOpen(s) ? now : Math.max(0, Math.min(now, fundedOutlay(s, clubId, wage)));
 }
 
+/** The weekly wage a player asks of the manager's club. Binding if a bid at it is accepted. */
+export const bidWage = (s: GameState, p: Person): number => roundWage(wageDemand(s, p) * 1.1);
+
 /** The user bids for another club's senior player. */
 export function userBid(s: GameState, personId: string, fee: number): string | null {
   const p = s.people[personId];
@@ -339,7 +359,7 @@ export function userBid(s: GameState, personId: string, fee: number): string | n
   if (p && !sameMarket(s, s.userClub, p)) return ABROAD;
   if (!p?.clubId || p.clubId === s.userClub || p.squad !== 'senior') return 'Not available to bid for';
   if (!isPrice(fee)) return 'An offer must be a whole, positive amount';
-  const wage = roundWage(wageDemand(s, p) * 1.1);
+  const wage = bidWage(s, p);
   const m = spendable(s, s.userClub, wage);
   const limit = offerLimit(s, s.userClub, wage);
   if (fee > limit) return `You can commit at most ${gbp(limit)}`;

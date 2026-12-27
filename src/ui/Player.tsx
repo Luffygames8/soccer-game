@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, type Family } from '../sim/rules';
 import { gbp } from '../sim/money';
 import { tripDays } from '../sim/projects';
 import { NAMES } from '../sim/data';
 import { assignmentError } from '../sim/scout';
-import { offerLimit, promoteError, queueTrialError, registerError, releaseError, renewError, roundWage, sellerFloor, signTrialError, wageDemand, windowOpen } from '../sim/market';
+import { bidWage, offerLimit, promoteError, publicSignError, registerError, releaseError, renewError, roundWage, wageDemand, windowOpen } from '../sim/market';
 import { members } from '../sim/squad';
 import { nextFixture } from '../sim/season';
 import { inducted } from '../sim/legacy';
@@ -13,7 +13,13 @@ import { ovr } from '../sim/ratings';
 import type { Person } from '../sim/types';
 import { Portrait } from './art';
 import { Header, Section, Stats, Tabs, useGame } from './common';
-import { ability, dateLabel, name, playerAge, seasonLabel } from './view';
+import { ability, dateLabel, moneyEstimate, name, playerAge, seasonLabel } from './view';
+
+/** A binding figure, to the penny: the short form would round a wage a manager is about to commit. */
+const exact = (pence: number) => `£${(pence / 100).toLocaleString('en-GB')}`;
+/** Ranges and prompts are longer than a single figure, so they are set smaller. */
+const estimate = (range: [number, number] | undefined, per = '') =>
+  <span className="est">{range ? (range[0] === range[1] ? `${gbp(range[0])}${per}` : `${gbp(range[0])}–${gbp(range[1])}${per}`) : 'Scout for an estimate'}</span>;
 
 function Attributes({ person, only }: { person: Person; only?: number[] }) {
   const { s } = useGame();
@@ -76,6 +82,10 @@ function Career({ person }: { person: Person }) {
   const milestones = s.milestones.filter((m) => m.personId === person.id).sort((a, b) => a.day - b.day);
   const lines = [...person.seasons].sort((a, b) => b.season - a.season);
   const moves = s.transfers.filter((t) => t.personId === person.id);
+  // Clubs' own sales are priced at the seller's true threshold, so only deals the manager was party to show a fee.
+  const ours = (t: { from: string | null; to: string | null }) => t.from === s.userClub || t.to === s.userClub;
+  const told = (m: { day: number; type: string; text: string }) =>
+    m.type === 'transfer' && !moves.some((t) => t.day === m.day && ours(t)) ? m.text.replace(/ for £.*$/, ' · fee undisclosed') : m.text;
   const report = s.dossiers[person.id]?.observations;
   // Your own club's places only. Anything small reads the same, so no figure hints at room to grow.
   const coaching = (s.coaching ?? []).filter((x) => x.personId === person.id && x.clubId === s.userClub && x.started).sort((a, b) => b.season - a.season);
@@ -95,10 +105,10 @@ function Career({ person }: { person: Person }) {
         {!lines.length && <p className="empty">No senior appearances yet.</p>}
       </Section>
       <Section title="Milestones">
-        <ul className="timeline">{milestones.map((m) => <li key={m.id}><b>{dateLabel(m.day)}</b> {m.text}</li>)}</ul>
+        <ul className="timeline">{milestones.map((m) => <li key={m.id}><b>{dateLabel(m.day)}</b> {told(m)}</li>)}</ul>
         {!milestones.length && <p className="empty">Nothing recorded yet.</p>}
       </Section>
-      {moves.length > 0 && <Section title="Moves"><ul className="timeline">{moves.map((t, i) => <li key={i}><b>{dateLabel(t.day)}</b> {t.from ? s.clubs[t.from].short : 'Unattached'} → {t.to ? s.clubs[t.to].short : 'Unattached'}{t.fee && !abroad ? ` · ${gbp(t.fee)}` : ''}</li>)}</ul></Section>}
+      {moves.length > 0 && <Section title="Moves"><ul className="timeline">{moves.map((t, i) => <li key={i}><b>{dateLabel(t.day)}</b> {t.from ? s.clubs[t.from].short : 'Unattached'} → {t.to ? s.clubs[t.to].short : 'Unattached'}{t.fee && !abroad ? (ours(t) ? ` · ${gbp(t.fee)}` : ' · fee undisclosed') : ''}</li>)}</ul></Section>}
       {report && report.length > 0 && (
         <Section title="Scouting file, original first">
           {report.map((o, i) => (
@@ -124,10 +134,14 @@ export function Player({ id }: { id: string }) {
   const a = ability(s, p);
   const years = playerAge(s, p);
   const club = p.clubId ? s.clubs[p.clubId] : null;
-  const [fee, setFee] = useState(() => (p.squad === 'senior' && !mine ? Math.ceil((sellerFloor(s, p) * 0.9) / 1e7) * 0.1 : 0));
+  // Blank on purpose: any suggested figure would start from what the seller will take.
+  const [fee, setFee] = useState('');
   const promise = s.promises.filter((x) => x.personId === id).at(-1);
   const debut = p.clubId ? p.debut[p.clubId] : undefined;
-  const wage = p.contract?.wage ?? roundWage(wageDemand(s, p));
+  // Someone else's price and unsigned wage come from the scouting report alone, never from true ability.
+  const money = mine ? null : moneyEstimate(s, p);
+  const wage: ReactNode = p.contract ? `${gbp(p.contract.wage)}/wk` : mine ? `${gbp(roundWage(wageDemand(s, p)))}/wk` : estimate(money?.wage, '/wk');
+  const offer = Math.round(Number(fee) * 1e8);
   const scout = s.scouts.find((x) => !s.assignments.some((y) => y.scoutId === x.id));
   const scoutError = scout ? assignmentError(s, scout.id, id, null) : 'Both scouts are busy';
 
@@ -148,9 +162,20 @@ export function Player({ id }: { id: string }) {
   const trial = p.squad === 'pool' || p.squad === 'free';
   // Outside a window a senior trial can be agreed now; the money and wage are held until it settles.
   const queue = !windowOpen(s);
-  const seniorError = !trial ? null : queue ? queueTrialError(s, s.userClub, p) : signTrialError(s, s.userClub, p, 'senior');
-  const trialError = trial ? (to === 'academy' ? signTrialError(s, s.userClub, p, to) : seniorError) : null;
+  // Buttons are greyed only for reasons that hold whatever the player would ask. The command checks the rest.
+  const seniorError = trial ? publicSignError(s, s.userClub, p, 'senior') : null;
+  const trialError = trial ? (to === 'academy' ? publicSignError(s, s.userClub, p, to) : seniorError) : null;
   const agreed = s.signings?.find((x) => x.personId === id && x.status === 'queued');
+
+  // Binding figures appear only here, at the moment of committing.
+  const signSenior = () => {
+    const terms = `${exact(p.cost ?? 0)} fee and ${exact(roundWage(wageDemand(s, p)))} a week. Contract: the season they join, then 2 more.`;
+    const how = queue ? 'Agree now, to join when the window opens?' : 'Sign to the senior squad?';
+    if (window.confirm(`${name(p)}: ${how}\n\nYou commit ${terms}`)) act({ type: 'signTrial', personId: id, to: 'senior' });
+  };
+  const bid = () => {
+    if (window.confirm(`Offer ${exact(offer)} for ${name(p)}?\n\nIf accepted you commit a ${exact(offer)} fee and ${exact(bidWage(s, p))} a week. Contract: the season they join, then 3 more.`)) act({ type: 'bid', personId: id, fee: offer });
+  };
 
   return (
     <>
@@ -175,8 +200,8 @@ export function Player({ id }: { id: string }) {
           {!retired && <Stats items={[[a.currentLabel, a.own ? 'Ability' : 'Current est.'], [a.potentialLabel, 'Potential range'],
             mine ? [`${Math.round(p.fitness)}%`, p.injuredUntil > s.day ? `Injured ${p.injuredUntil - s.day}d` : 'Fitness'] : [a.knowledge === null ? '—' : `${Math.round(a.knowledge * 100)}%`, 'Knowledge']]} />}
           {!retired && !abroad && <Stats items={[
-            ...(trial ? [[gbp(p.cost ?? 0), 'Trial fee'] as [string, string]] : mine ? [] : [[gbp(sellerFloor(s, p)), 'Likely price'] as [string, string]]),
-            [`${gbp(wage)}/wk`, p.contract ? 'Wage' : 'Senior wage est.'],
+            ...(trial ? [[gbp(p.cost ?? 0), 'Trial fee'] as [ReactNode, string]] : mine ? [] : [[p.contract ? estimate(money?.price) : '—', 'Likely price'] as [ReactNode, string]]),
+            [wage, p.contract ? 'Wage' : 'Senior wage est.'],
             [p.contract ? `S${p.contract.until + 1}` : '—', 'Contract to'],
           ]} />}
           {trial && p.poolDeadline && <p className="warn pad">Another club may move after {dateLabel(p.poolDeadline)} ({p.poolDeadline - s.day} days){s.assignments.some((x) => x.personId === id && x.due > p.poolDeadline!) ? '. Your scout will not report in time.' : '.'}</p>}
@@ -196,15 +221,16 @@ export function Player({ id }: { id: string }) {
               {!abroad && <>
               {trial && agreed && <p className="meta">Agreed with {s.clubs[agreed.clubId].short}: joins when the window opens. {gbp(agreed.fee)} and {gbp(agreed.wage)}/wk are set aside.</p>}
               {trial && !agreed && <>
-                <button className="primary" disabled={!!trialError} onClick={() => act({ type: 'signTrial', personId: id, to })}>{to === 'academy' ? 'Sign to academy' : queue ? 'Agree now, joins next window' : 'Sign to senior squad'} · {gbp(p.cost ?? 0)}</button>
+                <button className="primary" disabled={!!trialError} onClick={() => (to === 'senior' ? signSenior() : act({ type: 'signTrial', personId: id, to }))}>{to === 'academy' ? 'Sign to academy' : queue ? 'Agree now, joins next window' : 'Sign to senior squad'} · {gbp(p.cost ?? 0)}</button>
                 {trialError && <p className="warn">{trialError}</p>}
-                {to === 'senior' && queue && !trialError && <p className="meta">Senior registration is closed. Agreeing now sets aside {gbp(p.cost ?? 0)}, {gbp(roundWage(wageDemand(s, p)))}/wk and a squad place.</p>}
-                {to === 'academy' && <button className="secondary" disabled={!!seniorError} onClick={() => act({ type: 'signTrial', personId: id, to: 'senior' })}>{queue ? 'Agree senior contract for next window' : 'Sign straight to senior squad'} · {gbp(roundWage(wageDemand(s, p)))}/wk</button>}
+                {to === 'senior' && queue && !trialError && <p className="meta">Senior registration is closed. Agreeing now sets aside the fee, their wage and a squad place. You see the wage before you commit.</p>}
+                {to === 'academy' && <button className="secondary" disabled={!!seniorError} onClick={signSenior}>{queue ? 'Agree senior contract for next window' : 'Sign straight to senior squad'}</button>}
+                {to === 'academy' && seniorError && seniorError !== trialError && <p className="warn">{seniorError}</p>}
               </>}
               {p.squad === 'senior' && <>
-                <label className="field">Offer (£m)<input type="number" min="0" step="0.1" value={fee} onChange={(e) => setFee(Number(e.target.value))} /></label>
-                <p className="meta">You can commit {gbp(offerLimit(s, s.userClub, roundWage(wageDemand(s, p) * 1.1)))}. {windowOpen(s) ? 'The window is open.' : 'Agreed deals complete when the window opens.'}</p>
-                <button className="primary" disabled={!(fee > 0)} onClick={() => act({ type: 'bid', personId: id, fee: Math.round(fee * 1e8) })}>Offer £{fee.toFixed(1)}m</button>
+                <label className="field">Offer (£m)<input type="number" inputMode="decimal" min="0" step="0.1" value={fee} onChange={(e) => setFee(e.target.value)} /></label>
+                <p className="meta">Transfer money: {gbp(offerLimit(s, s.userClub, 0))}, before this player's wage. {windowOpen(s) ? 'The window is open.' : 'Agreed deals complete when the window opens.'}</p>
+                <button className="primary" disabled={!(offer > 0)} onClick={bid}>{offer > 0 ? `Offer ${gbp(offer)}` : 'Make offer'}</button>
                 {s.bids.filter((b) => b.personId === id && b.buyer === s.userClub).slice(-1).map((b) => <p key={b.id} className="meta">Last offer: {b.status}. {b.reason}</p>)}
               </>}
               </>}

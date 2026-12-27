@@ -8,7 +8,7 @@ Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded`
 | Check | Command | Result |
 |---|---|---|
 | Types | `npm run typecheck` | pass |
-| Unit and scenario tests | `npm test` | 186 pass (was 37) |
+| Unit and scenario tests | `npm test` | 190 pass (was 37) |
 | Build | `npm run build` | pass |
 | Browser, 375×812 and 430×932, real Home path | `npm run e2e` | pass |
 | 10 and 25 seasons, seeds 1–3; awards and money, 8 seeds × 25 | `npm run longrun` | pass; every intermediate state validates |
@@ -219,7 +219,11 @@ Open from Club settings or `?fixture=two-league`. It has its own database (`foot
 - `tests/parity.test.ts` holds ordinary careers byte for byte to what they were before the second league (seeds 1-3; hashes in `tests/fixtures/`). Record new ones only for a deliberate rules change.
 - Measured, seed 1, one league -> two: save after round 14, year 1 1.4 -> 2.8 MB, year 25 4.4 -> 8.6 MB; rollover year 25 0.5 -> 1.8 s on the build machine, not a phone (`tests/two-league.longrun.ts`).
 - Known limits: "last five appearances" is empty at the start of a season (match detail is cleared at rollover); the domestic league's later ids and names can differ from an ordinary career of the same seed; not tried on a real phone.
-- Open design point, present in ordinary careers before this: "Likely price" for an unscouted player follows the true rating closely enough to hint at it.
+
+## What a manager learns about other players' money
+Nothing on the page before scouting: no price or unsigned wage, a blank offer, and the club's general budget. After scouting, ranges from the saved report and public facts (`moneyEstimate`, `src/ui/view.ts`); the seller's true floor is never shown. Offers and senior signings confirm the exact fee and wage first. Fees of sales the manager was no party to show as undisclosed. Screens must use `publicSignError`, not the real check, to enable signing.
+
+Open for the designer: the confirmation and refusal notices state the wage asked, which follows true ability and can be read then cancelled; averaging displayed attributes approximates true ability; existing contract wages follow ability; a public transfer plea implies the bid was near the floor.
 
 ## Temporary match-day cover (schema 8)
 A club must always field eleven. A player brought in for a match when 26 permanent places are taken is **temporary**: marked on the player and squad screens, holding no place, not renewable, sellable or promisable, and left out of wage-cap and funding checks so he cannot cancel a signed deal (his wage is still paid). He leaves the day the club can field eleven without him, or at season end; appearances and history stay. Register him permanently only with a free place and the usual wage and funding checks. Cover below the maximum is an ordinary signing, as before. Old saves keep the contracts they have: extras already signed or renewed stay, but while over the maximum an emergency signing cannot be renewed.
