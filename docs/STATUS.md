@@ -211,7 +211,7 @@ Deferred renewals could leave a stretched club with 28 seniors. Promotions, rene
 
 Match-day cover above the maximum is now temporary (next section).
 
-## Phase 2A: two-league test world (awaiting independent review)
+## Phase 2A: two-league test world (reviewed)
 Open from Club settings or `?fixture=two-league`. It has its own database (`football-annual-two-league`), so the real career is never opened or written; deleting that database removes it. **Ordinary careers are not expanded**, and nothing can add a league to an existing career. Do not enable that before review.
 
 - Eight fictional Iberian clubs with squads, academies, a 12-place local pool, 56 fixtures on the same 14 dates, their own table, awards, prizes, titles and history. Apart from the purchase below, nothing crosses the border.
@@ -260,7 +260,7 @@ No tax or cap added. Typical clubs lose money on operations in about half of sea
 6. Two tabs on an old save can still overwrite each other (not the newer-format case).
 7. Balance and enjoyment have had no human play.
 
-## Phase 2B: first international transfer (test world only; awaiting independent review)
+## Phase 2B: first international transfer (test world only; reviewed)
 The manager, and only the manager, may bid for a contracted senior in Liga Ibérica. It is the ordinary bid: same scouting, offered wage, funding, squad, seller-cover, floor and window rules, settling now or when the window opens. No cross-border trials, free or academy signings, loans, AI bids or further leagues.
 
 - `Person.league` is current registration, changed only by `move()`; a free agent stays in the last club's market. Id, nationality, discovery, academy credit, history and old season lines are untouched. Goals count in the table where scored; votes follow current registration.
@@ -290,8 +290,9 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Stop here: wait for independent review of the 2B transfer checkpoint on issue #1.
-2. Do not open a second league in regular careers, AI cross-border bids or more leagues until a handoff says so.
+1. Nothing to build. The final integrated Phase 2B review on issue #1 (27 December 2026, at `0d0fc14`) found no blocking issues, accepted the last-match exception to the wage pause, and asked to stop with the wider market closed. No merge or release was requested.
+2. Wait for a new design handoff before opening a second league in regular careers, AI cross-border bids or more leagues.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
+4. Not yet tried on a real phone.
 
 **2B specialists** (observed models unverified): football-architect (design), testing-specialist (transfer tests), mobile-ui-developer (wage and transfer screens), code-auditor (audits). The lead wrote the sim and save changes.
