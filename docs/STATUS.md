@@ -269,12 +269,12 @@ The manager, and only the manager, may bid for a contracted senior in Liga Ibér
 - 25 seasons, seeds 1-3, buying each season with money topped up: 117 agreed, 110 completed, every save reloads.
 - Awards are judged league by league (design handoff): 504 minutes and the merit in one league, from that league's matches only, so both can be earned in one season. Player ballots are cast where currently registered.
 - A save needs exactly one payment row on each side of this season's crossings; earlier seasons' rows are folded away.
-- Another club's actual wage is never shown, in either league: nothing before scouting, the report's range after. Your own players and agreed terms show exact figures.
+- Another club's actual wage is never shown, in either league: nothing before scouting, the report's range after. Your own players' wages and agreed terms are shown.
 - "Left this season" comes from the transfer record as well as season lines, so it includes departures before any appearance.
 - Known limits: a manual lineup does not pick the arrival.
 
 ## Wage offers and report errors (2A.1 follow-up)
-See "What a manager learns". Reports saved before the fix keep independent skill errors until the player is watched again. A player of 18 or under who refuses a senior wage can still join the academy at once, but voluntary senior terms (signing, promotion, registering cover) wait out the same seven days. A 19-year-old's forced graduation and cover for a short line do not wait.
+See "What a manager learns". Reports saved before the fix keep independent skill errors until the player is watched again. A player of 18 or under who refuses a senior wage can still join the academy at once, but voluntary senior terms (signing, promotion, registering cover) wait out the same seven days. Forced graduation, promotion of someone who would be lost at the changeover (once no match is left), and cover for an otherwise illegal side do not wait.
 
 ## Deviations and defaults
 - Academy trial signings are allowed all year.

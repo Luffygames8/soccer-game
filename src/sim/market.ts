@@ -369,7 +369,13 @@ const PAUSED = 'They are not ready to talk terms again yet';
  * Why the manager cannot put a senior contract to this player yet. It covers every voluntary route, including
  * promotion after joining the academy; cover needed for a legal squad does not ask.
  */
-export const pauseError = (s: GameState, personId: string): string | null => (retryDay(s, personId) !== null ? PAUSED : null);
+export function pauseError(s: GameState, personId: string): string | null {
+  if (retryDay(s, personId) === null) return null;
+  // With no match left, the calendar cannot be moved on: waiting would cost a graduate their place.
+  const p = s.people[personId];
+  const leaving = p?.squad === 'academy' && age(p, (s.season + 1) * YEAR) >= 19 && !s.fixtures.some((f) => f.season === s.season && !f.result);
+  return leaving ? null : PAUSED;
+}
 const REFUSED = 'Turned down the terms: they want a better wage';
 
 /** A wage too low is answered without saying what would do, and costs a short wait. */

@@ -1,5 +1,5 @@
 import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
-import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, YEAR, type Line, type Role, RULES_VERSION, WAGE_PAUSE } from './rules';
+import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, YEAR, type Line, type Role, RULES_VERSION, WAGE_PAUSE } from './rules';
 import type { Fixture, GameState, Person, SeasonLine, Story } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -236,13 +236,19 @@ function coverSquad(s: GameState, clubId: string): void {
     const line = short ?? thin;
     const fits = (p: Person) => ROLE_LINE[p.role] === line;
     const best = (a: Person, b: Person) => ovr(b) - ovr(a) || a.id.localeCompare(b.id);
-    // Filling out the manager's squad waits out a refusal like any other offer; a line that is short does not.
+    // The manager's squad waits out a refusal like any other offer. A side that would be illegal without the
+    // player does not, though someone who has not turned them down is still taken first.
     const waiting = (p: Person) => clubId === s.userClub && pauseError(s, p.id) !== null;
+    const illegal = counts[line] < COVERAGE[line] || squad().length < SENIOR_MIN;
     // Cheap filters, then the total order, then the first that passes: `promoteError` and `signTrialError`
     // must stay pure (no writes, no dice), or skipping the rest would change results.
-    const graduate = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18).sort(best).find((p) => !promoteError(s, p) && (!!short || !waiting(p)));
-    const free = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
-      && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id)).sort(best).find((p) => !signTrialError(s, clubId, p, 'senior') && (!!short || !waiting(p)));
+    const graduates = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18).sort(best);
+    const frees = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
+      && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id)).sort(best);
+    const pick = (paused: boolean) => [graduates.find((p) => waiting(p) === paused && !promoteError(s, p)),
+      frees.find((p) => waiting(p) === paused && !signTrialError(s, clubId, p, 'senior'))] as const;
+    let [graduate, free] = pick(false);
+    if (!graduate && !free && illegal) [graduate, free] = pick(true);
     if (graduate && (!free || ovr(graduate) >= ovr(free) - 3)) promote(s, graduate.id);
     else if (free) signTrial(s, clubId, free.id, 'senior');
     else if (short) emergencyFor(s, clubId, line);

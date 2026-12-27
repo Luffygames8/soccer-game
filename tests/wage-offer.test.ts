@@ -156,3 +156,21 @@ test('the wait cannot be walked round through the academy or a signing without a
   closed.cooldowns['wage:p265'] = 40;
   refused(closed, unpriced);
 });
+
+test('a graduate who would be lost at the changeover can be promoted once no match is left', () => {
+  let s = rich(createCareer(1));
+  while (nextFixture(s)) s = playMatch(s);
+  s = settle(s);
+  const kid = s.people.p265;
+  // Eighteen now, nineteen when the next season opens.
+  kid.born = 364 - 19 * 364;
+  s.cooldowns['wage:p265'] = s.day;
+  const joined = dispatch(s, { type: 'signTrial', personId: 'p265', to: 'academy' });
+  expect(joined.error).toBeNull();
+  expect(retryDay(joined.state, 'p265')).not.toBeNull();
+  expect(dispatch(joined.state, { type: 'promote', personId: 'p265' }).error).toBeNull();
+  // With a year still to run in the academy there is nothing to lose, so the wait stands.
+  const younger = structuredClone(joined.state);
+  younger.people.p265.born = younger.day - 17 * 364;
+  expect(dispatch(younger, { type: 'promote', personId: 'p265' }).error).toMatch(/not ready/);
+});

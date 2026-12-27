@@ -4,7 +4,7 @@ import { gbp } from '../sim/money';
 import { tripDays } from '../sim/projects';
 import { NAMES } from '../sim/data';
 import { assignmentError } from '../sim/scout';
-import { offerLimit, promoteError, publicSignError, registerError, releaseError, renewError, retryDay, roundWage, wageDemand, windowOpen } from '../sim/market';
+import { offerLimit, pauseError, promoteError, publicSignError, registerError, releaseError, renewError, retryDay, roundWage, wageDemand, windowOpen } from '../sim/market';
 import { members } from '../sim/squad';
 import { nextFixture } from '../sim/season';
 import { inducted } from '../sim/legacy';
@@ -295,8 +295,8 @@ export function Player({ id }: { id: string }) {
               <div className="actions">
                 {p.squad === 'academy' && <>
                   <p className="meta">Promotion costs {gbp(roundWage(wageDemand(s, p)))} a week. First-team competition: {incumbents.slice(0, 3).map((x) => `${x.last} (${Math.round(ovr(x))})`).join(', ') || 'none'}. A promotion does not guarantee a start.</p>
-                  <button className="primary" disabled={!!promoteError(s, p) || retry !== null} onClick={() => act({ type: 'promote', personId: id })}>Promote to senior squad</button>
-                  {retry !== null ? <p className="warn">Turned down your terms. Promotion can be offered from {dateLabel(retry)} ({retry - s.day} {retry - s.day === 1 ? 'day' : 'days'}).</p>
+                  <button className="primary" disabled={!!promoteError(s, p) || !!pauseError(s, id)} onClick={() => act({ type: 'promote', personId: id })}>Promote to senior squad</button>
+                  {retry !== null && pauseError(s, id) ? <p className="warn">Turned down your terms. Promotion can be offered from {dateLabel(retry)} ({retry - s.day} {retry - s.day === 1 ? 'day' : 'days'}).</p>
                     : promoteError(s, p) && <p className="warn">{promoteError(s, p)}</p>}
                 </>}
                 {p.squad === 'senior' && !p.temporary && nextFixture(s) && <>
