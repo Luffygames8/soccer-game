@@ -399,6 +399,16 @@ function checkCrossings(s: Obj, persons: Obj[], home: Map<unknown, string | unde
   }
   const bought = rows(s.bids, 'bids').filter((b) => b.status === 'completed');
   const done = obj(s.done, 'done');
+  const ledger = new Map<unknown, Obj[]>();
+  for (const x of rows(s.txns, 'transactions')) {
+    const list = ledger.get(x.key);
+    if (list) list.push(x); else ledger.set(x.key, [x]);
+  }
+  /** One row, for the right club, day and signed amount, and the flag that stops it being paid again. */
+  const paid = (key: string, clubId: unknown, amount: number, day: unknown) => {
+    const found = ledger.get(key) ?? [];
+    return done[`txn:${key}`] === true && found.length === 1 && found[0].clubId === clubId && found[0].amount === amount && found[0].day === day;
+  };
   for (const p of persons) {
     const been = new Set<unknown>();
     let last: unknown = null;
@@ -408,7 +418,11 @@ function checkCrossings(s: Obj, persons: Obj[], home: Map<unknown, string | unde
       if (from !== null && t.to !== null && home.get(from) !== home.get(t.to)) {
         const bid = bought.find((b) => b.personId === p.id && b.seller === t.from && b.buyer === t.to && b.fee === t.fee);
         need(t.to === s.userClub && !!bid, 'move between leagues without a transfer');
-        if ((t.day as number) >= (s.season as number) * YEAR) need(done[`txn:fee:${bid!.id as string}`] === true && done[`txn:sale:${bid!.id as string}`] === true, 'unpaid transfer');
+        // Earlier seasons' ledger rows have been folded into the clubs' balances.
+        if ((t.day as number) >= (s.season as number) * YEAR) {
+          const id = bid!.id as string, fee = bid!.fee as number;
+          need(paid(`fee:${id}`, t.to, -fee, t.day) && paid(`sale:${id}`, t.from, fee, t.day), 'unpaid transfer');
+        }
       }
       for (const c of [t.from, t.to]) if (c !== null) { been.add(c); last = c; }
     }

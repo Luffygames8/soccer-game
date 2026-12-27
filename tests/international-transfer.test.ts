@@ -525,3 +525,41 @@ test('ordinary career: no foreign concepts at all, before or after a season', { 
   expect(serialize(parseSave(text))).toBe(text);
   expect(s.bids.every((b) => s.fixtureClubs.includes(b.buyer) && s.fixtureClubs.includes(b.seller))).toBe(true);
 });
+
+test('each side of this season\'s payment must be in the ledger once, for the right amount, club and day', { timeout: 60_000 }, () => {
+  const sides = (s: GameState, label: string) => {
+    const moved = s.transfers.find((t) => t.to === s.userClub && abroad(s, t.from))!;
+    const bid = s.bids.find((b) => b.personId === moved.personId && b.status === 'completed')!;
+    expect(parseSave(serialize(s)).season, label).toBe(s.season);
+    for (const key of [`fee:${bid.id}`, `sale:${bid.id}`]) {
+      const at = s.txns.findIndex((t) => t.key === key);
+      const edits: [string, (x: GameState) => void][] = [
+        ['removed', (x) => { x.txns.splice(at, 1); }],
+        ['one penny', (x) => { x.txns[at].amount = Math.sign(x.txns[at].amount); }],
+        ['reversed', (x) => { x.txns[at].amount = -x.txns[at].amount; }],
+        ['duplicated', (x) => { x.txns.push({ ...x.txns[at] }); }],
+        ['another club', (x) => { x.txns[at].clubId = x.fixtureClubs.find((c) => c !== x.txns[at].clubId)!; }],
+        ['another day', (x) => { x.txns[at].day -= 1; }],
+      ];
+      for (const [what, edit] of edits) {
+        const x = JSON.parse(serialize(s)) as GameState;
+        edit(x);
+        expect(() => parseSave(JSON.stringify(x)), `${label}: ${key} ${what}`).toThrow(/unpaid transfer/);
+      }
+    }
+  };
+  sides(midSeason().s, 'immediate');
+
+  // Agreed late in one season, paid in the next, then folded away by the rollover after that.
+  let s = twoLeagueCareer(SEED);
+  while (s.day < 240) s = playMatch(s);
+  s = firstBid(s, ['agreed']).s;
+  s = finishSeason(s);
+  while (!s.transfers.some((t) => t.to === s.userClub && abroad(s, t.from))) s = playMatch(s);
+  sides(s, 'queued across the changeover');
+  const bought = s.bids.find((b) => b.buyer === s.userClub && abroad(s, b.seller) && b.status === 'completed')!;
+  // The ledger keeps the last finished season, so two changeovers fold these rows away.
+  const later = finishSeason(finishSeason(s));
+  expect(later.txns.some((t) => t.key === `fee:${bought.id}` || t.key === `sale:${bought.id}`)).toBe(false);
+  expect(parseSave(serialize(later)).season).toBe(later.season);
+});
