@@ -27,17 +27,20 @@ Hidden figures: spells, ambition, peak shift and traits are never shown; progres
 
 Refusals, 8 seeds × 20 seasons, `tests/phase2c-balance.longrun.ts` (rules 9 → rules 10): expiring players unwilling to renew 0 → 5 (2 left); paid moves to a clearly weaker club by ambitious players, regular or not, 60 → 18; short squads 0 → 0; emergency signings 2 → 2; clubs in debt 0 → 0. Passive careers make no promises, so talks are not measured here.
 
-Final checks: typecheck, 402 unit tests (1 opt-in measure skipped), build, both browser suites, all 13 long runs. Against the pre-2C build (seeds 21–28, 25 seasons, `tests/phase2c-career.longrun.ts`):
+**Audit of the corrections (`5124e2d`, before posting).** `code-auditor` read `a5b430b..9e5c540` and found three medium and four low defects, all fixed: a player who refused to renew could be signed straight back at the same rollover; staff position training could be dated before the player arrived; signing and promoting on one day earned academy credit (a promotion now counts only from older saves); the focus comparison kept its old baseline after a focus change; and two wording faults and a stale baseline after a move. Still open by choice: stopping position training before a match also cancels the growth cost for days already trained; a manager can sign a player who has just refused to renew.
 
-| | Before 2C | 2C |
-|---|---|---|
-| Senior median ability | 70.2 | 69.8 |
-| Best player | 88.7 | 89.9 |
-| Players at 80+, mean per season | 11.9 | 12.2 |
-| Youngster's season gain, mean / spread | 2.87 / 1.03 | 2.96 / 1.45 |
-| Save size, year 25 | 3.42 MB | 3.56 MB |
+Final checks: typecheck, 428 unit tests (1 opt-in measure skipped), build, both browser suites, all 12 long-run files (14 tests). Against the pre-2C build (seeds 21–28, 25 seasons, `tests/phase2c-career.longrun.ts`):
 
-**2C specialists** (requested aliases per their definitions; observed models unverified): football-architect (plan), mobile-ui-developer (screens and browser paths), testing-specialist (tests), code-auditor (integrated audit: three medium and four low findings; the lead fixed all but the computer-club refusal gap, listed above). The lead wrote the sim.
+| | Before 2C | `a5b430b` | Now |
+|---|---|---|---|
+| Senior median ability | 70.2 | 69.8 | 69.8 |
+| Best player | 88.7 | 89.9 | 89.2 |
+| Players at 80+, mean per season | 11.9 | 12.2 | 11.9 |
+| Youngster's season gain, mean / spread | 2.87 / 1.03 | 2.96 / 1.45 | 2.96 / 1.45 |
+| Median club cash (£m) | 846.9 | 813.7 | 795.9 |
+| Save size, year 25 | 3.42 MB | 3.56 MB | 3.61 MB |
+
+**2C specialists** (requested aliases per their definitions; observed models unverified): football-architect (plan), mobile-ui-developer (screens and browser paths), testing-specialist (tests), code-auditor (integrated audit: three medium and four low findings; the lead fixed all but the computer-club refusal gap, listed above). The lead wrote the sim. For the corrections and balance decisions the lead wrote the code and tests; code-auditor (requested: opus; observed: unverified) reviewed them once.
 
 ## State (before 2C)
 Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. The independent re-review of `5c7d066` found two more medium issues, fixed below; that patch has not yet been re-reviewed.
