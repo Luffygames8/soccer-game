@@ -74,7 +74,7 @@ describe('academy milestone on intake', () => {
     for (const m of academy) {
       expect(m.clubId).toBe(s.userClub);
       // Intake is on the first day; the opening squad's youngsters are noted as they leave.
-      if (!m.text.startsWith('Came through')) expect(m.day % YEAR).toBe(0);
+      if (!m.text.startsWith('Was in')) expect(m.day % YEAR).toBe(0);
     }
     const ids = academy.map((m) => m.personId);
     expect(new Set(ids).size).toBe(ids.length);
@@ -337,7 +337,10 @@ describe('academy recognition', () => {
     const u = B.userClub;
     const grads = Object.values(B.people).filter((p) => p.clubId === u && p.squad === 'academy').slice(0, 3);
     expect(grads.length).toBe(3);
-    for (const x of [A, B]) for (const p of grads) addMilestone(x, p.id, u, 'academy', 'Joined the academy (controlled)', `controlled-academy:${p.id}`);
+    for (const x of [A, B]) for (const p of grads) {
+      addMilestone(x, p.id, u, 'academy', 'Joined the academy (controlled)', `controlled-academy:${p.id}`);
+      x.people[p.id].schooled = { [u]: 0 }; // and each completed some training there
+    }
     for (const p of grads) addMilestone(B, p.id, u, 'award', 'CONTROL honour', `control-honour:${p.id}`);
     // Same number of serial steps on both, so the ids that follow line up.
     A.serial += grads.length;

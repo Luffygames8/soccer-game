@@ -83,8 +83,8 @@ function cancelled(s: GameState, p: Person, dealId: string): void {
 export function move(s: GameState, p: Person, to: string | null, squad: Person['squad'], fee: number): void {
   const from = p.clubId;
   if (from !== to) {
-    // The opening squad's youngsters have no arrival on record: note where they came from as they leave.
-    if (p.squad === 'academy') joinedAcademy(s, p, 'Came through');
+    // The opening squad's youngsters have no arrival on record: note their membership as they leave.
+    if (p.squad === 'academy') joinedAcademy(s, p, 'Was in');
     s.transfers.push({ day: s.day, personId: p.id, from, to, fee });
     for (const pr of s.promises) if (pr.personId === p.id && pr.status === 'open') { pr.status = 'broken'; }
     // Any other deal for this player ends here, which releases whatever it was holding.

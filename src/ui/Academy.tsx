@@ -9,7 +9,7 @@ import { members } from '../sim/squad';
 import { ovr } from '../sim/ratings';
 import { promoteError } from '../sim/market';
 import { DOMESTIC, leagueOf } from '../sim/leagues';
-import { academyRecognition, alumni, appearances, goalsScored } from '../sim/careers';
+import { academyRecognition, alumni, appearances, creditDay, goalsScored } from '../sim/careers';
 import { youthLeaders, youthLine, youthOn, youthRating, youthTable } from '../sim/youth';
 import { Portrait, Stadium } from './art';
 import { Header, PlayerRow, Section, Stats, Tabs, useGame } from './common';
@@ -229,7 +229,7 @@ function Alumni({ away }: { away: Person[] }) {
         <div className="card recognition">
           <p><b className="verdict">{r.tier}</b></p>
           <Stats items={[[r.graduates, 'Graduates'], [r.debuts, 'Played senior'], [r.regulars, `${CAREER.regular}+ apps`], [r.honoured, 'Award winners']]} />
-          <p className="meta">Counts everyone from your academy, here or away. It is a record only, with no gameplay bonus.</p>
+          <p className="meta">Counts players who trained or played in your academy, and what they did from then on. It is a record only, with no gameplay bonus.</p>
         </div>
       </Section>
       <Section title="Alumni">
@@ -240,6 +240,7 @@ function Alumni({ away }: { away: Person[] }) {
           const where = p.clubId ? s.clubs[p.clubId].name : p.squad === 'retired' ? 'Retired' : p.squad === 'departed' ? 'Left the game' : 'Unattached';
           return <PlayerRow key={p.id} person={p} sub={<>
             <span className="under">{where} · {playerAge(s, p)}</span>
+            {creditDay(s, p) === null && <span className="under">Brief stay: no completed training or academy match on record</span>}
             <span className="under">{apps} league {apps === 1 ? 'app' : 'apps'} · {goals} {goals === 1 ? 'goal' : 'goals'}</span>
             {won && <span className="under honours">{won}</span>}
             {last && <span className="under">Latest: {last.text}{last.day >= 0 ? ` (${dateLabel(last.day)})` : ''}</span>}

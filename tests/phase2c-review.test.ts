@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { createCareer, dispatch, must, playMatch, settle } from './helpers';
 import { parseSave, serialize } from '../src/sim/save';
 import { members } from '../src/sim/squad';
+import { academyRecognition, creditDay, graduates, timeline } from '../src/sim/careers';
 import type { GameState } from '../src/sim/types';
 
 const learner = (s: GameState) => members(s, s.userClub, 'academy').find((p) => p.role !== 'GK' && !p.secondary.length)!;
@@ -90,4 +91,64 @@ test.each([[1, 11], [3, 9], [0, 12], [0, 5], [2, 10], [1, 0]])('an academy with 
   }
   // Everyone gets on within three matches, reserve keepers included.
   expect(played.size).toBe(keepers + outfield);
+});
+
+const signYouth = (s: GameState) => {
+  const prospect = Object.values(s.people).filter((p) => p.squad === 'pool' && (s.day - p.born) / 364 < 18).sort((a, b) => a.id.localeCompare(b.id));
+  for (const p of prospect) {
+    const out = dispatch(s, { type: 'signTrial', personId: p.id, to: 'academy' });
+    if (!out.error) return { s: out.state, id: p.id };
+  }
+  throw new Error('nobody to sign');
+};
+const release = (s: GameState, id: string) => must(s, { type: 'release', personId: id });
+
+test('signed and released at once: tracked as a brief stay, with both events and no credit', () => {
+  let { s, id } = signYouth(createCareer(1));
+  const before = academyRecognition(s);
+  s = parseSave(serialize(release(s, id)));
+  expect(graduates(s).map((p) => p.id)).toContain(id);
+  expect(creditDay(s, s.people[id])).toBeNull();
+  expect(academyRecognition(s).graduates).toBe(before.graduates);
+  const texts = timeline(s, s.people[id]).map((m) => m.text);
+  expect(texts.filter((t) => t.startsWith('Joined'))).toHaveLength(1);
+  expect(texts.filter((t) => t.startsWith('Left'))).toHaveLength(1);
+  expect(texts.findIndex((t) => t.startsWith('Joined'))).toBeLessThan(texts.findIndex((t) => t.startsWith('Left')));
+});
+
+test('one completed interval earns credit, and same-day re-signing keeps every event', () => {
+  let { s, id } = signYouth(createCareer(1));
+  s = release(playMatch(s), id);
+  expect(creditDay(s, s.people[id])).not.toBeNull();
+  const again = dispatch(s, { type: 'signTrial', personId: id, to: 'academy' });
+  if (!again.error) {
+    const texts = timeline(again.state, again.state.people[id]).map((m) => m.text);
+    expect(texts.filter((t) => t.startsWith('Left'))).toHaveLength(1);
+    expect(texts.filter((t) => t.startsWith('Joined')).length).toBeGreaterThanOrEqual(2);
+  }
+});
+
+test('achievements from before the academy, and senior-only training, earn no credit', () => {
+  const s = createCareer(1);
+  const senior = members(s, s.userClub, 'senior')[0];
+  const after = playMatch(s);
+  expect(after.people[senior.id].schooled).toBeUndefined();
+  expect(graduates(after).map((p) => p.id)).not.toContain(senior.id);
+  // An honour dated before the first academy day is not the academy's.
+  const kid = members(after, after.userClub, 'academy')[0];
+  const base = academyRecognition(after).honoured;
+  after.milestones.push({ id: 'm-old', day: 0, personId: kid.id, clubId: after.userClub, type: 'award-youth', text: 'Earlier honour' });
+  after.people[kid.id].schooled = { [after.userClub]: 21 };
+  delete after.people[kid.id].youth;
+  expect(academyRecognition(after).honoured).toBe(base);
+});
+
+test('an older career keeps credit for a documented promotion, and gains none without one', () => {
+  const s = { ...createCareer(1), rules: 4 };
+  const [promoted, other] = members(s, s.userClub, 'academy');
+  s.milestones.push({ id: 'm-pro', day: s.day, personId: promoted.id, clubId: s.userClub, type: 'professional', text: 'First professional contract' });
+  const after = playMatch(s);
+  expect(creditDay(after, after.people[promoted.id])).not.toBeNull();
+  expect(creditDay(after, after.people[other.id])).toBeNull();
+  expect(after.people[other.id].schooled).toBeUndefined();
 });

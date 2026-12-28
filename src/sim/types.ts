@@ -32,6 +32,8 @@ export interface Person {
   planOwn?: true;
   /** Learning a second position. `done` runs from 0 to 1. */
   retrain?: { role: Role; done: number; from: number };
+  /** By club, the first day of an academy training interval or match completed there. */
+  schooled?: Record<string, number>;
   /** Academy competition, one line a season and club. */
   youth?: YouthLine[];
   /** A breakthrough (1) or stall (-1) under way. Hidden. */

@@ -1,4 +1,5 @@
 import { project, youthCoaching } from './projects';
+import { attended as enrol } from './careers';
 import { coached, counts, fillPlaces, hasPlaces, placesOf } from './coaching';
 import { COACHING, FAMILIES, FAMILY_SKILLS, RETRAIN, ROLE_WEIGHTS, YEAR, type Role } from './rules';
 import { learn, planned, seasonPlans } from './plans';
@@ -97,6 +98,8 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
       const since = joined.get(`${p.id}:${club.id}`) ?? start;
       const attended = clamp(readiness - (since - start) / length, 0, 1);
       p.recent.youth = [...(p.recent.youth ?? []), p.squad === 'academy' ? attended : 0].slice(-4);
+      // A whole interval in the academy, fit for at least part of it.
+      if (p.squad === 'academy' && since <= start && attended > 0) enrol(s, p);
     }
     const q = club ? opportunity(p.recent.minutes, p.recent.youth!, years) : 0.3;
     const variation = new Rng(s.seed, 'variation', p.id, s.season).uniform(0.85, 1.15);

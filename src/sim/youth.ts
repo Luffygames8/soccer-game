@@ -3,6 +3,7 @@
  * players' ability with keyed draws. It is a record to follow and a case for promotion: it adds no growth,
  * pays nothing and injures nobody.
  */
+import { attended } from './careers';
 import { YOUTH, FAMILY_SKILLS, ROLE_LINE } from './rules';
 import type { Fixture, GameState, Person, YouthLine } from './types';
 import { Rng, clamp } from './rng';
@@ -73,6 +74,7 @@ function playOne(s: GameState, f: Fixture, injuredBefore: Record<string, number>
       let line = x.p.youth?.find((l) => l.season === s.season && l.clubId === clubId);
       if (!line) (x.p.youth ??= []).push((line = { season: s.season, clubId, apps: 0, minutes: 0, goals: 0, assists: 0, ratingSum: 0 }));
       line.apps++;
+      attended(s, x.p);
       line.minutes += x.minutes;
       line.goals += goals.get(x) ?? 0;
       line.assists += assists.get(x) ?? 0;

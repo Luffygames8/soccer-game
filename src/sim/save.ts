@@ -146,6 +146,10 @@ function check(s: Obj): void {
       club(l.clubId, `${what} academy record`);
       need(['season', 'apps', 'minutes', 'goals', 'assists'].every((k) => Number.isInteger(l[k]) && (l[k] as number) >= 0) && (l.ratingSum as number) >= 0, `${what} academy record`);
     }
+    if (p.schooled !== undefined) for (const [c, d] of Object.entries(obj(p.schooled, `${what} academy time`))) {
+      club(c, `${what} academy time`);
+      need(Number.isInteger(d) && (d as number) >= 0 && (d as number) <= day, `${what} academy time`);
+    }
     if (p.spell !== undefined) {
       const x = obj(p.spell, `${what} development`);
       fields(x, `${what} development`, ['season', 'start']);

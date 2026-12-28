@@ -3,31 +3,43 @@
  * former academy players. Nearly all of it is read from what is already recorded. It carries no sporting
  * or money effect.
  */
-import { CAREER } from './rules';
+import { CAREER, YEAR } from './rules';
 import type { GameState, Person } from './types';
-import { age, fullName } from './ratings';
+import { fullName } from './ratings';
 import { addMilestone } from './milestones';
 
 export const storied = (s: GameState): boolean => s.rules >= 9;
 
 const GRADUATION = new Set(['academy', 'professional']);
 
-/** Everyone who came through this club's academy, whether or not they are still here. */
+/**
+ * Everyone with a record of having been in this club's academy, whether or not they are still here. Training
+ * with the first team, or an arrival straight into it, is not membership.
+ */
 export function graduates(s: GameState, clubId = s.userClub): Person[] {
   const ids = new Set(s.milestones.filter((m) => m.clubId === clubId && (GRADUATION.has(m.type) || (m.type === 'signed' && m.text.endsWith(' academy')))).map((m) => m.personId));
-  // Careers from before these moments were written down: trained here and since sold or released.
-  // Someone bought in and sold on trained here too, but did not come through: leave them out.
-  // Nor did anyone signed straight to the first team, or brought in as emergency cover.
-  const bought = new Set([
-    ...s.transfers.filter((t) => t.to === clubId && t.fee > 0).map((t) => t.personId),
-    ...s.milestones.filter((m) => m.clubId === clubId && m.type === 'signed' && !m.text.endsWith(' academy')).map((m) => m.personId),
-    ...s.emergencies.filter((e) => e.clubId === clubId).map((e) => e.personId),
-  ]);
-  for (const t of s.transfers) {
-    const p = s.people[t.personId];
-    if (t.from === clubId && !bought.has(p.id) && (p.trainingDays[clubId] ?? 0) > 0 && age(p, t.day) <= 21) ids.add(p.id);
-  }
+  for (const p of Object.values(s.people)) if (p.schooled?.[clubId] !== undefined || p.youth?.some((l) => l.clubId === clubId)) ids.add(p.id);
   return [...ids].map((id) => s.people[id]);
+}
+
+/**
+ * The day a player's time here first counted: a training interval completed in the academy, an academy match,
+ * or the promotion on record from careers older than either. Null for a stay with none of them.
+ */
+export function creditDay(s: GameState, p: Person, clubId = s.userClub): number | null {
+  const exact = p.schooled?.[clubId];
+  const days = [
+    exact,
+    // A match line only names the season, so it serves where no day was kept.
+    ...(exact === undefined ? (p.youth ?? []).filter((l) => l.clubId === clubId).map((l) => l.season * YEAR) : []),
+    ...s.milestones.filter((m) => m.personId === p.id && m.clubId === clubId && m.type === 'professional').map((m) => m.day),
+  ].filter((d): d is number => d !== undefined);
+  return days.length ? Math.min(...days) : null;
+}
+
+/** Note the first academy training interval or match a player completes at a club. */
+export function attended(s: GameState, p: Person): void {
+  if (storied(s) && p.clubId && p.schooled?.[p.clubId] === undefined) (p.schooled ??= {})[p.clubId] = s.day;
 }
 
 export const appearances = (p: Person, clubId?: string): number => p.seasons.reduce((t, l) => t + (!clubId || l.clubId === clubId ? l.apps : 0), 0);
@@ -55,29 +67,46 @@ export function joinedAcademy(s: GameState, p: Person, text = 'Joined'): void {
 
 export interface Moment { day: number; text: string; type: string }
 
-/** One player's story in order: what was recorded, when your scouts first looked, and moves with no record of their own. */
+/**
+ * One player's story in order: what was recorded, when your scouts first looked, and every arrival and exit.
+ * A move already told by a record for that day and club is not told twice.
+ */
 export function timeline(s: GameState, p: Person): Moment[] {
-  const out: Moment[] = s.milestones.filter((m) => m.personId === p.id).map((m) => ({ day: m.day, text: m.text, type: m.type }));
-  const seen = s.dossiers[p.id]?.observations[0];
-  if (seen) out.push({ day: seen.day, text: 'First watched by your scouts', type: 'discovery' });
-  const recorded = new Set(out.filter((m) => m.type === 'signed' || m.type === 'transfer').map((m) => m.day));
+  const mine = s.milestones.filter((m) => m.personId === p.id);
+  const told = new Set<string>();
+  const moves: Moment[] = [];
   for (const t of s.transfers) {
-    if (t.personId !== p.id || recorded.has(t.day)) continue;
-    if (t.to) out.push({ day: t.day, text: `Joined ${s.clubs[t.to].short}`, type: 'move' });
-    else if (t.from) out.push({ day: t.day, text: `Left ${s.clubs[t.from].short}`, type: 'move' });
+    if (t.personId !== p.id) continue;
+    if (t.to) {
+      const record = mine.find((m) => !told.has(m.id) && m.day === t.day && m.clubId === t.to && (m.type === 'signed' || m.type === 'transfer'));
+      if (record) told.add(record.id);
+      moves.push(record ? { day: t.day, text: record.text, type: record.type } : { day: t.day, text: `Joined ${s.clubs[t.to].short}`, type: 'move' });
+    } else if (t.from) moves.push({ day: t.day, text: `Left ${s.clubs[t.from].short}`, type: 'move' });
   }
-  return out.sort((a, b) => a.day - b.day);
+  const seen = s.dossiers[p.id]?.observations[0];
+  const before: Moment[] = seen ? [{ day: seen.day, text: 'First watched by your scouts', type: 'discovery' }] : [];
+  const rest = mine.filter((m) => !told.has(m.id)).map((m) => ({ day: m.day, text: m.text, type: m.type }));
+  // Stable: on one day, arrivals and exits keep the order they happened in, ahead of what followed.
+  return [...before, ...moves, ...rest].sort((a, b) => a.day - b.day);
 }
 
 export interface Recognition { graduates: number; debuts: number; regulars: number; honoured: number; tier: string }
 
 /** How the club's academy is regarded. A description of what happened: it changes nothing. */
 export function academyRecognition(s: GameState, clubId = s.userClub): Recognition {
-  const all = graduates(s, clubId);
-  const debuts = all.filter((p) => appearances(p) > 0).length;
-  const regulars = all.filter((p) => appearances(p) >= CAREER.regular).length;
-  const won = new Set(s.milestones.filter((m) => m.type === 'award' || m.type === 'award-youth').map((m) => m.personId));
-  const honoured = all.filter((p) => won.has(p.id)).length;
+  // Only time actually spent in the academy counts, and only what was achieved from then on.
+  const all = graduates(s, clubId).flatMap((p) => {
+    const day = creditDay(s, p, clubId);
+    if (day === null) return [];
+    const from = Math.floor(day / YEAR);
+    // In the season it started, football for another club counts only if the move there came afterwards.
+    const after = (l: Person['seasons'][number]) => l.season > from || (l.season === from && (l.clubId === clubId
+      || s.transfers.some((t) => t.personId === p.id && t.to === l.clubId && t.day >= day)));
+    return [{ p, day, apps: p.seasons.reduce((t, l) => t + (after(l) ? l.apps : 0), 0) }];
+  });
+  const debuts = all.filter((x) => x.apps > 0).length;
+  const regulars = all.filter((x) => x.apps >= CAREER.regular).length;
+  const honoured = all.filter((x) => s.milestones.some((m) => m.personId === x.p.id && m.day >= x.day && (m.type === 'award' || m.type === 'award-youth'))).length;
   const points = regulars + honoured * 2;
   const tier = points >= CAREER.renowned ? 'Renowned' : points >= CAREER.respected ? 'Respected' : debuts ? 'Producing players' : 'Yet to make its name';
   return { graduates: all.length, debuts, regulars, honoured, tier };
