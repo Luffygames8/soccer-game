@@ -140,6 +140,11 @@ function check(s: Obj): void {
       fields(r, `${what} position training`, ['done', 'from']);
       need(ROLES.includes(r.role as Role) && r.role !== 'GK' && p.role !== 'GK' && (r.done as number) >= 0 && (r.done as number) <= 1, `${what} position training`);
     }
+    if (p.spell !== undefined) {
+      const x = obj(p.spell, `${what} development`);
+      fields(x, `${what} development`, ['season', 'start']);
+      need((x.k === 1 || x.k === -1) && (x.half === 0 || x.half === 1), `${what} development`);
+    }
     if (p.growthLog !== undefined) for (const row of list(p.growthLog, `${what} progress`)) need(Array.isArray(row) && row.length === 3 && row.every((x) => num(x)), `${what} progress`);
     if (p.temporary !== undefined) need(p.temporary === true && p.squad === 'senior', `${what} temporary cover`);
     for (const k of ['reach', 'approval']) fields(obj(p[k], what), what, ['home', 'neutral', 'foreign']);

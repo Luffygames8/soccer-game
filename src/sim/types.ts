@@ -30,6 +30,8 @@ export interface Person {
   planOwn?: true;
   /** Learning a second position. `done` runs from 0 to 1. */
   retrain?: { role: Role; done: number; from: number };
+  /** A breakthrough (1) or stall (-1) under way. Hidden. */
+  spell?: { k: 1 | -1; season: number; half: 0 | 1; start: number };
   /** Ability x10 at the first and latest training of each season spent at the manager's club. */
   growthLog?: [season: number, start: number, latest: number][];
   contract: { wage: number; until: number } | null;

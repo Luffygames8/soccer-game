@@ -2,6 +2,7 @@ import { project, youthCoaching } from './projects';
 import { coached, counts, fillPlaces, hasPlaces, placesOf } from './coaching';
 import { COACHING, FAMILIES, FAMILY_SKILLS, RETRAIN, ROLE_WEIGHTS, YEAR, type Role } from './rules';
 import { learn, planned, seasonPlans } from './plans';
+import { dynamic, spellRate, startSpell, timingShift } from './spells';
 import type { GameState, Person } from './types';
 import { Rng, clamp } from './rng';
 import { age, ovr, roleScore } from './ratings';
@@ -17,12 +18,12 @@ export function timing(curve: Person['curve'], years: number): number {
 
 export interface GrowthInput {
   years: number; role: Role; curve: Person['curve']; q: number; coaching: number; professionalism: number;
-  readiness: number; variation: number; gap: number; rounds: number;
+  readiness: number; variation: number; gap: number; rounds: number; shift?: number;
 }
 /** One round's OVR growth. coaching and professionalism are 0-100. */
 export function growth(x: GrowthInput): number {
   const shifted = x.role === 'GK' ? x.years - 2 : x.years;
-  return (base(shifted) * timing(x.curve, shifted) * x.variation
+  return (base(shifted) * timing(x.curve, shifted - (x.shift ?? 0)) * x.variation
     * (0.45 + 0.55 * x.q) * (0.8 + 0.4 * x.coaching / 100) * (0.8 + 0.4 * x.professionalism / 100)
     * x.readiness * Math.min(1, x.gap / 8)) / x.rounds;
 }
@@ -99,7 +100,11 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
     }
     const q = club ? opportunity(p.recent.minutes, p.recent.youth!, years) : 0.3;
     const variation = new Rng(s.seed, 'variation', p.id, s.season).uniform(0.85, 1.15);
+    const moving = dynamic(s);
+    if (moving) startSpell(s, p, q);
+    // The curve's years are shifted a little per player, so the ages alone do not give it away.
     const gain = growth({
+      shift: moving ? timingShift(s.seed, p.id) : 0,
       years, role: p.role, curve: p.curve, q, coaching: !club ? 40 : p.squad === 'academy' ? youthCoaching(s, club.id, start) : club.coaching, professionalism: p.traits.professionalism,
       readiness, variation, gap: Math.max(0, p.ceiling - ovr(p)), rounds: 14,
     });
@@ -109,10 +114,11 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
       ? placesOf(s, club!.id).find((x) => x.personId === p.id && (x.started || counts(s, x.from, start))) : undefined;
     // The first interval a player is fit to train fixes the place, whether or not there is room to grow.
     if (place && readiness > 0) place.started = true;
+    const rate = moving ? spellRate(p) : 1;
     const before = ovr(p);
     const second = plans && club ? p.retrain?.role : undefined;
     // Time spent learning a position is time not spent improving: that share of the round's growth is forgone.
-    applyGrowth(p, second ? gain * (1 - RETRAIN.share) : gain, club && p.squad === 'academy' ? boosts[club.id] : {});
+    applyGrowth(p, (second ? gain * (1 - RETRAIN.share) : gain) * rate, club && p.squad === 'academy' ? boosts[club.id] : {});
     if (second) {
       const there = played.get(p.id);
       learn(s, p, readiness, there?.role === second ? there.minutes : 0);

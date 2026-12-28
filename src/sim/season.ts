@@ -1,5 +1,6 @@
 import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
-import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, YEAR, type Line, type Role, RULES_VERSION, WAGE_PAUSE } from './rules';
+import { quietSeasons, setback } from './spells';
+import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, YEAR, type Line, type Role, RULES_VERSION, WAGE_PAUSE, FAMILY_SKILLS } from './rules';
 import type { Fixture, GameState, Person, SeasonLine, Story } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -135,7 +136,11 @@ function recordMatch(s: GameState, f: Fixture): void {
     p.fitness = Math.max(0, p.fitness - (m.minutes / 15) * 3);
     p.recent.form = [...p.recent.form, m.rating].slice(-5);
     const rng = new Rng(s.seed, 'injury', f.id, p.id);
-    if (rng.chance(0.012 + (p.fitness < 75 ? 0.02 : 0))) p.injuredUntil = s.day + rng.int(8, 60);
+    if (rng.chance(0.012 + (p.fitness < 75 ? 0.02 : 0))) {
+      const days = rng.int(8, 60);
+      p.injuredUntil = s.day + days;
+      setback(s, p, days, [...FAMILY_SKILLS.M, ...FAMILY_SKILLS.P]);
+    }
     if (p.debut[m.clubId] === undefined) {
       p.debut[m.clubId] = s.day;
       addMilestone(s, p.id, m.clubId, 'debut', `First-team debut against ${s.clubs[f.home === m.clubId ? f.away : f.home].short}`);
@@ -343,6 +348,8 @@ export function rollover(s: GameState): void {
     if (new Rng(s.seed, 'retire', p.id, s.season).chance(retireChance(p, s.day))) retire(s, p);
   }
   assessRetired(s);
+
+  quietSeasons(s);
 
   // 4. Age, contracts and graduates.
   // Computer clubs below their reserve hold their expiring players until they rebuild, below.
