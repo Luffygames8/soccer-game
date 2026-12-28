@@ -8,11 +8,13 @@ import { seasonLabel } from './view';
 export const planName = (p: Person, f: Family | null) => (f ? PLAN_NAMES[p.role][f] ?? FAMILY_NAMES[f] : 'Balanced');
 const lower = (r: Role) => ROLE_NAMES[r].toLowerCase();
 export const percent = (p: Person) => Math.floor((p.retrain?.done ?? 0) * 100);
-const signed = (tenths: number) => `${tenths > 0 ? '+' : ''}${(tenths / 10).toFixed(1)}`;
+// Whole points only: finer steps would show a breakthrough, a stall or a ceiling as it happened.
+const whole = (tenths: number) => Math.round(tenths / 10);
+const signed = (from: number, to: number) => { const d = whole(to) - whole(from); return `${d > 0 ? '+' : ''}${d}`; };
 /** Ability change over this season's training, or a dash before any. */
 export function seasonChange(p: Person, season: number): string {
   const row = p.growthLog?.find((x) => x[0] === season);
-  return row ? signed(row[2] - row[1]) : '—';
+  return row ? signed(row[1], row[2]) : '—';
 }
 
 export function Progress({ person }: { person: Person }) {
@@ -36,8 +38,8 @@ function History({ person }: { person: Person }) {
         <div key={season} className="growth">
           <span>{seasonLabel(season)}{season === s.season ? ' so far' : ''}</span>
           <span className="bar" aria-hidden="true"><i className={to < from ? 'down' : undefined} style={{ width: `${(Math.abs(to - from) / most) * 100}%` }} /></span>
-          <span>{(from / 10).toFixed(1)} → {(to / 10).toFixed(1)}</span>
-          <b>{signed(to - from)}</b>
+          <span>{whole(from)} → {whole(to)}</span>
+          <b>{signed(from, to)}</b>
         </div>
       ))}
       {rows.length > 0 ? <p className="meta pad">Ability from the first to the latest training of each season at this club.</p>

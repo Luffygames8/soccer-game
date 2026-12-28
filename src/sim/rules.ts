@@ -72,7 +72,7 @@ export const YOUTH = { guest: 40, benchMinutes: 25, goals: 1.4, minApps: 7, aver
  * nought), those with a `benched` share or less of the football. Renewal is refused under `refuseTrust` and
  * `refuseShare`; a move is refused to a club `stepDown` strength weaker.
  */
-export const TALK = { minutes: 270, rounds: 4, askRounds: [2, 7], benched: 0.4, refuseTrust: 45, refuseShare: 0.35, stepDown: 4 };
+export const TALK = { minutes: 240, rounds: 4, askRounds: [2, 7], benched: 0.4, refuseTrust: 45, refuseShare: 0.35, stepDown: 4 };
 
 /** Career moments worth a record, and what counts towards an academy's standing. */
 export const CAREER = { apps: [100, 200, 300], goals: [50, 100], regular: 50, respected: 5, renowned: 15 };

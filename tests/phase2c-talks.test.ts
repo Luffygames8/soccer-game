@@ -356,7 +356,7 @@ describe('answers: refused when repeated or unknown, and deadlines pause Play', 
 });
 
 describe('promises: kept once, broken once, voided, injury and rounds', () => {
-  test('CONTROLLED: kept at 270 minutes over three matches, with exact effects, and never kept twice', () => {
+  test('CONTROLLED: kept once 240 minutes are passed, in the third match, with exact effects, and never kept twice', () => {
     const s = clone(createCareer(1));
     const p = senior(s);
     p.trust = 50; p.frustration = 40; p.attachment[s.userClub] = 20;

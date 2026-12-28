@@ -1288,7 +1288,7 @@ async function playerTalk(width, height) {
   };
   await open();
   const minutes = pledge.kind === 'minutes';
-  check((await pledgeCard.innerText()).includes(minutes ? '0 of 270 minutes · 4 matches left' : '4 matches left'), `${tag}: new promise reads wrong`);
+  check((await pledgeCard.innerText()).includes(minutes ? '0 of 240 minutes · 4 matches left' : '4 matches left'), `${tag}: new promise reads wrong`);
   await pledgeCard.scrollIntoViewIfNeeded();
   await layout('promise-new');
   await page.getByRole('button', { name: 'Back' }).click();
@@ -1306,7 +1306,7 @@ async function playerTalk(width, height) {
   const progress = async (when) => {
     if (now.status === 'open') {
       const t = await pledgeCard.innerText();
-      check(t.includes(`${now.roundsLeft} match`) && (!minutes || (t.includes(`${now.minutes} of 270 minutes`) && await pledgeCard.getByRole('progressbar').getAttribute('aria-valuenow') === String(now.minutes))), `${tag} ${when}: progress differs from the save (${t})`);
+      check(t.includes(`${now.roundsLeft} match`) && (!minutes || (t.includes(`${now.minutes} of 240 minutes`) && await pledgeCard.getByRole('progressbar').getAttribute('aria-valuenow') === String(now.minutes))), `${tag} ${when}: progress differs from the save (${t})`);
       await pledgeCard.scrollIntoViewIfNeeded();
     } else check((await screen.innerText()).includes(now.status === 'kept' ? 'Kept' : 'Broken'), `${tag} ${when}: closed promise not listed`);
     await hidden(when);

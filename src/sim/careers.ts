@@ -14,10 +14,15 @@ const GRADUATION = new Set(['academy', 'professional']);
 
 /** Everyone who came through this club's academy, whether or not they are still here. */
 export function graduates(s: GameState, clubId = s.userClub): Person[] {
-  const ids = new Set(s.milestones.filter((m) => m.clubId === clubId && GRADUATION.has(m.type)).map((m) => m.personId));
+  const ids = new Set(s.milestones.filter((m) => m.clubId === clubId && (GRADUATION.has(m.type) || (m.type === 'signed' && m.text.endsWith(' academy')))).map((m) => m.personId));
   // Careers from before these moments were written down: trained here and since sold or released.
   // Someone bought in and sold on trained here too, but did not come through: leave them out.
-  const bought = new Set(s.transfers.filter((t) => t.to === clubId && t.fee > 0).map((t) => t.personId));
+  // Nor did anyone signed straight to the first team, or brought in as emergency cover.
+  const bought = new Set([
+    ...s.transfers.filter((t) => t.to === clubId && t.fee > 0).map((t) => t.personId),
+    ...s.milestones.filter((m) => m.clubId === clubId && m.type === 'signed' && !m.text.endsWith(' academy')).map((m) => m.personId),
+    ...s.emergencies.filter((e) => e.clubId === clubId).map((e) => e.personId),
+  ]);
   for (const t of s.transfers) {
     const p = s.people[t.personId];
     if (t.from === clubId && !bought.has(p.id) && (p.trainingDays[clubId] ?? 0) > 0 && age(p, t.day) <= 21) ids.add(p.id);

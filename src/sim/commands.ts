@@ -191,7 +191,8 @@ function run(s: GameState, c: Command): string | null {
       if (p?.clubId !== s.userClub) return 'Not your player';
       if (c.focus !== null && !FAMILIES.includes(c.focus)) return 'No such focus';
       p.focus = c.focus;
-      if (planned(s)) p.planOwn = true;
+      // Also on the older rules, so staff do not undo it when the plans arrive next season.
+      p.planOwn = true;
       return null;
     }
     case 'retrain': {

@@ -173,7 +173,6 @@ export function signTrial(s: GameState, clubId: string, personId: string, to: 's
   p.contract = to === 'senior' ? { wage, until: s.season + 2 } : null;
   p.discoveredBy ??= clubId;
   addMilestone(s, p.id, clubId, 'signed', `Joined ${s.clubs[clubId].name}${to === 'academy' ? ' academy' : ''}`);
-  if (to === 'academy') joinedAcademy(s, p);
 }
 
 /** Why a senior trial signing cannot be agreed now for the next window, or null. */
@@ -245,7 +244,8 @@ export function renewError(s: GameState, p: Person): string | null {
   // A squad over the maximum comes down by departures, so match-day extras are not kept on.
   if (seniorPlaces(s, p.clubId) > SENIOR_MAX && s.emergencies.some((e) => e.personId === p.id)) return 'The squad is over its maximum';
   if (p.contract.until > s.season) return 'Their contract is not expiring this season';
-  const refused = renewalRefusal(s, p);
+  // A refusal never leaves a club short of cover.
+  const refused = needsCover(s, p.clubId, p) ? null : renewalRefusal(s, p);
   if (refused) return refused;
   const rise = roundWage(wageDemand(s, p)) - p.contract.wage;
   if (spendable(s, p.clubId, rise).wageRoom < 0) return 'No room under the weekly wage cap';

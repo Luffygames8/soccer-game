@@ -185,7 +185,8 @@ function Competition() {
       </Section>
       <Section title="League leaders">
         {leaders.length > 0 && <div className="row head"><span className="who">Ranked by average mark</span><span className="col">G</span><span className="col">Avg</span></div>}
-        {leaders.map(({ p, line }, i) => <PlayerRow key={p.id} person={p} lead={i + 1} active={line.clubId === me} sub={s.clubs[line.clubId].short} cols={[line.goals, youthRating(line).toFixed(1)]} />)}
+        {/* A rival's mark would give away ability you have not scouted: only your own players show one. */}
+        {leaders.map(({ p, line }, i) => <PlayerRow key={p.id} person={p} lead={i + 1} active={line.clubId === me} sub={s.clubs[line.clubId].short} cols={[line.goals, line.clubId === me ? youthRating(line).toFixed(1) : '—']} />)}
         {!leaders.length && <p className="empty">No one has played {YOUTH.minApps} matches yet.</p>}
       </Section>
       <Section title="Past seasons">
