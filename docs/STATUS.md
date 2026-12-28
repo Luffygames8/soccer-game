@@ -27,9 +27,21 @@ Hidden figures: spells, ambition, peak shift and traits are never shown; progres
 
 Refusals, 8 seeds × 20 seasons, `tests/phase2c-balance.longrun.ts` (rules 9 → rules 10): expiring players unwilling to renew 0 → 5 (2 left); paid moves to a clearly weaker club by ambitious players, regular or not, 60 → 18; short squads 0 → 0; emergency signings 2 → 2; clubs in debt 0 → 0. Passive careers make no promises, so talks are not measured here.
 
-**Audit of the corrections (`5124e2d`, before posting).** `code-auditor` read `a5b430b..9e5c540` and found three medium and four low defects, all fixed: a player who refused to renew could be signed straight back at the same rollover; staff position training could be dated before the player arrived; signing and promoting on one day earned academy credit (a promotion now counts only from older saves); the focus comparison kept its old baseline after a focus change; and two wording faults and a stale baseline after a move. Still open by choice: stopping position training before a match also cancels the growth cost for days already trained; a manager can sign a player who has just refused to renew.
+**Audit of the corrections (`5124e2d`, before posting).** `code-auditor` read `a5b430b..9e5c540` and found three medium and four low defects, all fixed: a player who refused to renew could be signed straight back at the same rollover; staff position training could be dated before the player arrived; signing and promoting on one day earned academy credit (a promotion now counts only from older saves); the focus comparison kept its old baseline after a focus change; and two wording faults and a stale baseline after a move. 
 
-Final checks: typecheck, 428 unit tests (1 opt-in measure skipped), build, both browser suites, all 12 long-run files (14 tests). Against the pre-2C build (seeds 21–28, 25 seasons, `tests/phase2c-career.longrun.ts`):
+**Further review and handoff (issue #1, after `5124e2d`).**
+
+| Item | Fix | SHA |
+|---|---|---|
+| A brief stay also read “Was in” | Written only where the membership had no record | `983160a` |
+| High: saves from the first schema 15 build did not load | That one shape of the display baseline is dropped; `tests/fixtures/schema15-9e5c540-save.json.gz` | `51b8136` |
+| Medium: first academy credit dated to the season's start | Dated to the day of the match | `51b8136` |
+| Low: median cash reported 100× too high | Corrected, with a test | `51b8136` |
+| Design: a refusal holds for the following season | Manager and computer clubs alike: no signing, queued signing or bid; squad cover only as a last resort. Lifts at the next rollover | `51b8136` |
+
+The position-training cancellation rule stays: stopping before a round forfeits that interval's progress and cost together.
+
+Final checks: typecheck, 437 unit tests (1 opt-in measure skipped), build, both browser suites, all 12 long-run files (15 tests). Against the pre-2C build (seeds 21–28, 25 seasons, `tests/phase2c-career.longrun.ts`):
 
 | | Before 2C | `a5b430b` | Now |
 |---|---|---|---|
