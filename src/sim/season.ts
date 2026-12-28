@@ -376,6 +376,10 @@ export function rollover(s: GameState): void {
     // Judged once, before anyone leaves. The manager's own renewals are never decided this way.
     const tight = stretched(s, c);
     if (tight) pending.set(c, { expiring: [], bar });
+    // For a manager renewing by hand, a refusal is what the renew button would have told them, so it is
+    // judged before other expiries leave the line thin.
+    const told = new Set(c === s.userClub && !s.delegation.contracts
+      ? squad.filter((x) => !needsCover(s, c, x) && renewalRefusal(s, x) !== null).map((x) => x.id) : []);
     for (const p of squad.filter((x) => x.contract!.until <= s.season)) {
       // A signed agreement cannot be cancelled by the calendar: cover them until it settles.
       if (s.bids.some((b) => b.status === 'agreed' && b.personId === p.id)) { p.contract!.until = s.season + 1; continue; }
@@ -388,8 +392,7 @@ export function rollover(s: GameState): void {
       const room = spendable(s, c, rise).wageRoom >= 0;
       // An extra body brought in to field a side is not renewed into a squad above the maximum.
       // Someone who will not stay goes, unless the club cannot do without them.
-      // For a manager renewing by hand, a refusal is what the renew button would have told them.
-      const refused = !needed && !(user && needsCover(s, c, p)) && renewalRefusal(s, p) !== null;
+      const refused = user ? told.has(p.id) : !needed && renewalRefusal(s, p) !== null;
       if (!user && refused) {
         move(s, p, null, 'free', 0);
         s.done[refusedKey(s.season, c, p.id)] = true;

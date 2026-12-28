@@ -416,8 +416,9 @@ export function offerTrial(s: GameState, personId: string, wage: number): string
   if (!isPrice(wage)) return 'A wage must be a whole, positive amount';
   if (retryDay(s, personId) !== null) return PAUSED;
   const now = windowOpen(s);
-  const why = now ? trialChecks(s, s.userClub, p, 'senior', undefined, wage)
-    : trialChecks(s, s.userClub, p, 'senior', undefined, wage) ?? fundingError(s, s.userClub, wage, p.cost ?? 0, undefined, true);
+  // A walkout is refused before the offer is compared with what they ask, so it is never cooled off.
+  const why = trialChecks(s, s.userClub, p, 'senior', undefined, wage) ?? noReturn(s, s.userClub, p)
+    ?? (now ? null : fundingError(s, s.userClub, wage, p.cost ?? 0, undefined, true));
   if (why) return why;
   if (wage < trialAsk(s, p)) {
     refuseWage(s, personId);

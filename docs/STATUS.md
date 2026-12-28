@@ -1,8 +1,22 @@
 # Status
 
-**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 13 · **Rules version** 9 · `main` untouched.
+**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 15 · **Rules version** 10 · `main` untouched.
 
-## Phase 2C: academy and player development (corrections awaiting re-review)
+## Current state (read this first)
+Phase 2C is built. The review of `51b8136` found one more medium defect, now fixed and awaiting re-review on issue #1. No new phase has been handed off.
+
+| Item | Fix |
+|---|---|
+| Medium (review): `signTrial` with an explicit wage signed or queued a player who had walked out | `offerTrial` applies the return restriction, open window or not |
+| Medium (specialist audit): with contracts run by hand, a refuser handled after others in their line had lapsed left as an ordinary expiry, unrestricted | Refusals are judged before anyone in that squad leaves |
+
+Tests: `tests/phase2c-return.test.ts`. Typecheck, 445 unit tests (1 opt-in skipped), build, both browser suites and `parity-late` pass; the other long runs were not repeated.
+
+**Open design question (for the reviewer):** releasing a player who has just refused renewal records nothing, so they can be signed straight back. Present before this change; not altered.
+
+**Specialists, this checkpoint.** The `.claude/agents` names were not registered in the session, so each ran as a general-purpose agent told to follow its definition, with its configured alias. testing-specialist (requested haiku, self-reported `claude-haiku-5-5`): first five regression tests. code-auditor (requested opus, self-reported `claude-opus-5-6`): found the second row and the open question. A sonnet availability check self-reported `claude-sonnet-5-6`. No transcript records were available to confirm the models independently.
+
+## Phase 2C: academy and player development
 Built in five checkpoints on issue #1, then audited. A career saved before 2C finishes its season exactly as before (`tests/legacy-lane.test.ts`, hashes recorded from the schema-8 build: never re-record) and takes the new rules at its next rollover. Every new behaviour is gated on `s.rules`.
 
 | Rules | What it adds | Code |
@@ -342,7 +356,7 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Wait for the reviewer's re-review of the Phase 2C corrections and balance decisions on issue #1 and the owner's next playtest. No wider market, merge or release.
+1. Wait for the re-review of the return-restriction fixes and an answer on the release question (issue #1), then the next design handoff and the owner's playtest. No wider market, merge or release.
 2. No second league in regular careers, AI cross-border bids, more leagues, merge or release without a new handoff.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
 4. Not yet tried on a real phone.
