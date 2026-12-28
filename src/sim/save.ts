@@ -140,6 +140,12 @@ function check(s: Obj): void {
       fields(r, `${what} position training`, ['done', 'from']);
       need(ROLES.includes(r.role as Role) && r.role !== 'GK' && p.role !== 'GK' && (r.done as number) >= 0 && (r.done as number) <= 1, `${what} position training`);
     }
+    if (p.youth !== undefined) for (const row of list(p.youth, `${what} academy record`)) {
+      const l = obj(row, `${what} academy record`);
+      fields(l, `${what} academy record`, ['season', 'apps', 'minutes', 'goals', 'assists', 'ratingSum'], ['clubId']);
+      club(l.clubId, `${what} academy record`);
+      need(['season', 'apps', 'minutes', 'goals', 'assists'].every((k) => Number.isInteger(l[k]) && (l[k] as number) >= 0) && (l.ratingSum as number) >= 0, `${what} academy record`);
+    }
     if (p.spell !== undefined) {
       const x = obj(p.spell, `${what} development`);
       fields(x, `${what} development`, ['season', 'start']);
@@ -247,6 +253,18 @@ function check(s: Obj): void {
       need((REGIONS as readonly unknown[]).includes(f.region) && Number.isInteger(f.day) && (f.day as number) >= 0 && (f.day as number) <= (s.day as number), 'search result date');
       need(Array.isArray(f.personIds) && (f.personIds as unknown[]).every((id) => typeof id === 'string' && Object.hasOwn(s.people as Obj, id)), 'search result names');
     }
+  }
+  if (s.youth !== undefined) {
+    const y = obj(s.youth, 'academy season');
+    need(Number.isInteger(y.season) && (y.season as number) >= 0 && (y.season as number) <= (s.season as number), 'academy season');
+    const played = new Set((s.fixtures as Obj[]).map((f) => f.id));
+    for (const [id, score] of Object.entries(obj(y.results, 'academy results'))) need(played.has(id) && Array.isArray(score) && score.length === 2 && score.every((n) => Number.isInteger(n) && (n as number) >= 0), 'academy result');
+  }
+  if (s.youthHistory !== undefined) for (const row of list(s.youthHistory, 'academy history')) {
+    const h = obj(row, 'academy history');
+    fields(h, 'academy history', ['season'], ['champion']);
+    club(h.champion, 'academy history'); personOrNull(h.best, 'academy history');
+    need(h.userRank === null || Number.isInteger(h.userRank), 'academy history');
   }
   const offers = (s.delegation as Obj).coaching;
   need(offers === undefined || typeof offers === 'boolean', 'delegation coaching');

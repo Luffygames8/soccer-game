@@ -18,6 +18,8 @@ export interface SeasonLine {
   attachment: number; captain: boolean; title: boolean; score?: number;
 }
 
+export interface YouthLine { season: number; clubId: string; apps: number; minutes: number; goals: number; assists: number; ratingSum: number }
+
 export interface Person {
   id: string; first: string; last: string; nat: string;
   born: number; appearance: number; foot: 'Right' | 'Left';
@@ -30,6 +32,8 @@ export interface Person {
   planOwn?: true;
   /** Learning a second position. `done` runs from 0 to 1. */
   retrain?: { role: Role; done: number; from: number };
+  /** Academy competition, one line a season and club. */
+  youth?: YouthLine[];
   /** A breakthrough (1) or stall (-1) under way. Hidden. */
   spell?: { k: 1 | -1; season: number; half: 0 | 1; start: number };
   /** Ability x10 at the first and latest training of each season spent at the manager's club. */
@@ -222,6 +226,9 @@ export interface GameState {
   signings?: Signing[];
   projects?: Project[];
   coaching?: CoachingPlace[];
+  /** This season's academy results by senior fixture id. */
+  youth?: { season: number; results: Record<string, [number, number]> };
+  youthHistory?: { season: number; league?: string; champion: string; userRank: number | null; best: string | null }[];
   /** Only in the two-league test world. */
   leagues?: League[];
   fixtureMode?: 'veteran' | 'two-league';

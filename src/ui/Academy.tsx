@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CoachingPlace, Person } from '../sim/types';
-import { COACHING } from '../sim/rules';
+import { COACHING, YOUTH } from '../sim/rules';
 import { planned } from '../sim/plans';
 import { percent, planName, Progress, seasonChange } from './Plan';
 import { candidates, coachingDelegated, firstTraining, hasPlaces, placesOf } from '../sim/coaching';
@@ -8,9 +8,11 @@ import { project } from '../sim/projects';
 import { members } from '../sim/squad';
 import { ovr } from '../sim/ratings';
 import { promoteError } from '../sim/market';
+import { DOMESTIC, leagueOf } from '../sim/leagues';
+import { youthLeaders, youthLine, youthOn, youthRating, youthTable } from '../sim/youth';
 import { Portrait, Stadium } from './art';
 import { Header, PlayerRow, Section, Stats, Tabs, useGame } from './common';
-import { ability, name, playerAge, shortName, dateLabel } from './view';
+import { ability, name, playerAge, seasonLabel, shortName, dateLabel } from './view';
 
 /** The two named places. The sim does not record who picked each one, only who is choosing now. */
 function Coaching() {
@@ -133,6 +135,75 @@ function Training({ kids }: { kids: Person[] }) {
   );
 }
 
+/** The academies' own season: the same fixtures as the first teams. Marks of other clubs' players appear only in the leaders list. */
+function Competition() {
+  const { s } = useGame();
+  if (!youthOn(s)) return <p className="pad">The academy competition starts next season.</p>;
+  const me = s.userClub;
+  const league = leagueOf(s, me);
+  const results = s.youth?.season === s.season ? s.youth.results : {};
+  const mine = s.fixtures.filter((f) => f.season === s.season && (f.home === me || f.away === me)).sort((a, b) => a.day - b.day);
+  const shown = [...mine.filter((f) => results[f.id]).slice(-3), ...mine.filter((f) => !results[f.id] && !f.result).slice(0, 2)];
+  const table = youthTable(s, league);
+  const squad = Object.values(s.people)
+    .flatMap((p) => { const line = youthLine(p, s.season); return line?.clubId === me ? [{ p, line }] : []; })
+    .sort((a, b) => youthRating(b.line) - youthRating(a.line) || a.p.id.localeCompare(b.p.id));
+  const leaders = youthLeaders(s, league).slice(0, 10);
+  const past = (s.youthHistory ?? []).filter((h) => (h.league ?? DOMESTIC) === league).reverse();
+  return (
+    <>
+      <Section title="Results and fixtures">
+        {shown.map((f) => {
+          const home = f.home === me;
+          const r = results[f.id];
+          const [own, theirs] = r ? (home ? r : [r[1], r[0]]) : [0, 0];
+          return (
+            <div key={f.id} className="row">
+              <span className="who"><b>{home ? 'v' : 'at'} {s.clubs[home ? f.away : f.home].short}</b><small>Round {f.round + 1} · {dateLabel(f.day)}</small></span>
+              <span className="col wide-col">{r ? `${own > theirs ? 'Won' : own < theirs ? 'Lost' : 'Drew'} ${own}–${theirs}` : 'To play'}</span>
+            </div>
+          );
+        })}
+        {!shown.length && <p className="empty">No matches left this season.</p>}
+      </Section>
+      <Section title="Academy table">
+        <table className="data tight">
+          <thead><tr><th className="left">Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead>
+          <tbody>{table.map((r, i) => (
+            <tr key={r.clubId} className={r.clubId === me ? 'active' : ''} aria-current={r.clubId === me ? 'true' : undefined}>
+              <td className="left">{i + 1}. {s.clubs[r.clubId].short}</td><td>{r.played}</td><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td><td>{r.gf - r.ga > 0 ? '+' : ''}{r.gf - r.ga}</td><td><b>{r.points}</b></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </Section>
+      <Section title="Your players this season">
+        {squad.length > 0 && <div className="row head"><span className="who">Player · apps, minutes</span><span className="col">G</span><span className="col">A</span><span className="col">Avg</span></div>}
+        {squad.map(({ p, line }) => <PlayerRow key={p.id} person={p} sub={`${line.apps} ${line.apps === 1 ? 'app' : 'apps'} · ${line.minutes} min`} cols={[line.goals, line.assists, youthRating(line).toFixed(1)]} />)}
+        {!squad.length && <p className="empty">No academy matches played yet.</p>}
+      </Section>
+      <Section title="League leaders">
+        {leaders.length > 0 && <div className="row head"><span className="who">Ranked by average mark</span><span className="col">G</span><span className="col">Avg</span></div>}
+        {leaders.map(({ p, line }, i) => <PlayerRow key={p.id} person={p} lead={i + 1} active={line.clubId === me} sub={s.clubs[line.clubId].short} cols={[line.goals, youthRating(line).toFixed(1)]} />)}
+        {!leaders.length && <p className="empty">No one has played {YOUTH.minApps} matches yet.</p>}
+      </Section>
+      <Section title="Past seasons">
+        {past.map((h) => {
+          const best = h.best ? s.people[h.best] : undefined;
+          const club = best && youthLine(best, h.season)?.clubId;
+          return (
+            <div key={h.season}>
+              <p className="pad"><b>{seasonLabel(h.season)}</b> · Champions {s.clubs[h.champion].short}{h.userRank ? ` · you finished ${h.userRank}` : ''}</p>
+              {best ? <PlayerRow person={best} sub={`Best player${club ? ` · ${s.clubs[club].short}` : ''}`} />
+                : <p className="meta pad">No best player was named.</p>}
+            </div>
+          );
+        })}
+        {!past.length && <p className="empty">Champions and best players appear after a full season.</p>}
+      </Section>
+    </>
+  );
+}
+
 export function Academy() {
   const { s, go, tab } = useGame();
   const [view, setView] = tab('academy', 'Prospects');
@@ -146,7 +217,7 @@ export function Academy() {
       <Header title="Academy" />
       <Stadium club={s.clubs[s.userClub]} training />
       <Stats items={[[`${kids.length}/12`, 'Players'], [ready.length, 'Ready'], [alumni.length, 'Alumni away']]} />
-      <Tabs value={view} onChange={setView} items={['Prospects', 'Training', 'Alumni']} />
+      <Tabs value={view} onChange={setView} items={['Prospects', 'Training', 'Competition', 'Alumni']} />
       {view === 'Prospects' && <>
         <Coaching />
         <div className="row head"><span className="who">Player</span><span className="col">Age</span><span className="col">OVR</span><span className="col wide-col">Pot.</span></div>
@@ -156,6 +227,7 @@ export function Academy() {
         {kids[0] && <div className="sticky"><button className="primary" disabled={!!promoteError(s, ready[0] ?? kids[0])} onClick={() => go({ name: 'player', id: (ready[0] ?? kids[0]).id })}>Review promotion</button></div>}
       </>}
       {view === 'Training' && <Training kids={kids} />}
+      {view === 'Competition' && <Competition />}
       {view === 'Alumni' && <>
         {alumni.map((p) => <PlayerRow key={p.id} person={p} sub={p.clubId ? s.clubs[p.clubId].short : p.squad === 'retired' ? 'Retired' : 'Unattached'} cols={[playerAge(s, p)]} />)}
         {!alumni.length && <p className="empty">Graduates who move on will be followed here.</p>}

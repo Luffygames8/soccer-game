@@ -11,7 +11,7 @@ import type { GameState } from '../src/sim/types';
 
 const FILE = 'tests/fixtures/late-career-parity.json';
 // The test world's schema number was raised without changing how it plays; hash it under the recorded one.
-const hash = (s: GameState) => createHash('sha256').update(serialize(s).replace('"schema":2010,', '"schema":1008,')
+const hash = (s: GameState) => createHash('sha256').update(serialize(s).replace('"schema":2011,', '"schema":1008,')
   .replace('Only you can move players across: contracted seniors there can be bought.', 'Nobody can move between the two.')).digest('hex').slice(0, 24);
 
 test('two-league and 25-year careers are unchanged', () => {

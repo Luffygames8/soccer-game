@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS } from '../sim/rules';
+import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, YOUTH } from '../sim/rules';
+import { youthLine, youthNudge, youthOn, youthRating } from '../sim/youth';
 import { gbp } from '../sim/money';
 import { tripDays } from '../sim/projects';
 import { NAMES } from '../sim/data';
@@ -51,6 +52,34 @@ function Attributes({ person, only }: { person: Person; only?: number[] }) {
 
 const keySkills = (p: Person) => FAMILIES.filter((f) => ROLE_WEIGHTS[p.role][f]).sort((a, b) => ROLE_WEIGHTS[p.role][b] - ROLE_WEIGHTS[p.role][a])
   .slice(0, 3).flatMap((f) => FAMILY_SKILLS[f].slice(0, 2));
+
+/** Academy seasons. A mark is shown only for matches played in your own academy. */
+function AcademyRecord({ person }: { person: Person }) {
+  const { s } = useGame();
+  const lines = [...(person.youth ?? [])].sort((a, b) => b.season - a.season);
+  const ownNow = person.clubId === s.userClub && person.squad === 'academy';
+  if (!lines.length && !ownNow) return null;
+  return (
+    <Section title="Academy record">
+      {lines.length > 0 && <table className="data tight">
+        <thead><tr><th className="left">Season, club</th><th>Apps</th><th>Mins</th><th>G</th><th>A</th><th>Avg</th></tr></thead>
+        <tbody>{lines.map((l, i) => <tr key={i}><td className="left">{seasonLabel(l.season)}<small className="under">{s.clubs[l.clubId].short}</small></td><td>{l.apps}</td><td>{l.minutes}</td><td>{l.goals}</td><td>{l.assists}</td><td>{l.clubId === s.userClub ? youthRating(l).toFixed(1) : '—'}</td></tr>)}</tbody>
+      </table>}
+      {!lines.length && <p className="empty">{youthOn(s) ? 'No academy matches yet.' : 'The academy competition starts next season.'}</p>}
+    </Section>
+  );
+}
+
+/** What this season's academy matches say about promotion. */
+function FormNote({ person }: { person: Person }) {
+  const { s } = useGame();
+  if (!youthOn(s)) return <p className="meta">The academy competition starts next season.</p>;
+  const nudge = youthNudge(s, person);
+  return <p>{(youthLine(person, s.season)?.apps ?? 0) < YOUTH.minApps ? 'Too few matches to judge.'
+    : nudge > 0.3 ? 'Academy form strengthens the case for promotion.'
+      : nudge < -0.3 ? 'Academy form argues for waiting.'
+        : 'Academy form: nothing decisive either way.'}</p>;
+}
 
 /** The last five matches this player actually played, read from the stored results. */
 function LastFive({ person }: { person: Person }) {
@@ -105,6 +134,7 @@ function Career({ person }: { person: Person }) {
         </table>
         {!lines.length && <p className="empty">No senior appearances yet.</p>}
       </Section>
+      <AcademyRecord person={person} />
       <Section title="Milestones">
         <ul className="timeline">{milestones.map((m) => <li key={m.id}><b>{dateLabel(m.day)}</b> {told(m)}</li>)}</ul>
         {!milestones.length && <p className="empty">Nothing recorded yet.</p>}
@@ -291,6 +321,7 @@ export function Player({ id }: { id: string }) {
               {(p.squad === 'senior' || p.squad === 'academy') && <DevelopmentPlan key={id} person={p} />}
               <div className="actions">
                 {p.squad === 'academy' && <>
+                  <FormNote person={p} />
                   <p className="meta">Promotion costs {gbp(roundWage(wageDemand(s, p)))} a week. First-team competition: {incumbents.slice(0, 3).map((x) => `${x.last} (${Math.round(ovr(x))})`).join(', ') || 'none'}. A promotion does not guarantee a start.</p>
                   <button className="primary" disabled={!!promoteError(s, p) || !!pauseError(s, id)} onClick={() => act({ type: 'promote', personId: id })}>Promote to senior squad</button>
                   {retry !== null && pauseError(s, id) ? <p className="warn">Turned down your terms. Promotion can be offered from {dateLabel(retry)} ({retry - s.day} {retry - s.day === 1 ? 'day' : 'days'}).</p>

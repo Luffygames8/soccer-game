@@ -74,6 +74,7 @@ button:disabled { opacity: .45; cursor: default; }
 .data th { font-size: .75rem; color: var(--silver); font-weight: 400; text-transform: uppercase; }
 .data th, .data td { padding: 7px 5px; text-align: right; border-bottom: 1px solid var(--rule); }
 .data th:first-child, .data td:first-child { padding-left: 16px; } .data th:last-child, .data td:last-child { padding-right: 16px; }
+.data.tight th, .data.tight td { padding-inline: 4px; } .data.tight th:first-child, .data.tight td:first-child { padding-left: 16px; } .data.tight th:last-child, .data.tight td:last-child { padding-right: 16px; }
 .data .left { text-align: left; } .data .center { text-align: center; }
 .under { display: block; }
 .club-cell { display: flex; gap: 6px; align-items: center; }

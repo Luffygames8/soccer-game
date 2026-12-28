@@ -1,4 +1,5 @@
 import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
+import { closeYouthSeason, playYouthRound, pruneYouth, youthNudge } from './youth';
 import { quietSeasons, setback } from './spells';
 import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, YEAR, type Line, type Role, RULES_VERSION, WAGE_PAUSE, FAMILY_SKILLS } from './rules';
 import type { Fixture, GameState, Person, SeasonLine, Story } from './types';
@@ -205,6 +206,7 @@ export function playRound(s: GameState): void {
     post(s, f.home, Math.round(MONEY.baseGate * demand), `gate:${f.id}`, 'gate', `Gate receipts v ${away.short}`);
     matchStories(s, f);
   }
+  playYouthRound(s, round, injuredBefore);
   developRound(s, (id) => boostsFor(s, id), injuredBefore);
   expireDecisions(s);
 }
@@ -350,6 +352,7 @@ export function rollover(s: GameState): void {
   assessRetired(s);
 
   quietSeasons(s);
+  // Academy form is read at promotion time, so the season's lines stay; only the table is closed afterwards.
 
   // 4. Age, contracts and graduates.
   // Computer clubs below their reserve hold their expiring players until they rebuild, below.
@@ -398,7 +401,8 @@ export function rollover(s: GameState): void {
       const keep = c === s.userClub && !s.delegation.squad ? 0
         : lineCounts([...after.slice(0, -1), ...better])[line] < COVERAGE[line] ? gapPlaces(after)
           : better.length + gapPlaces([...after, ...better]);
-      const good = ovr(p) >= bar && !promoteError(s, p) && seniorPlaces(s, c) + 1 + keep <= SENIOR_MAX;
+      // Academy form can tip a close case, never make a weak player strong enough on its own.
+      const good = ovr(p) + youthNudge(s, p) >= bar && !promoteError(s, p) && seniorPlaces(s, c) + 1 + keep <= SENIOR_MAX;
       if (good && (c !== s.userClub || s.delegation.contracts)) promote(s, p.id);
       else move(s, p, null, 'free', 0);
     }
@@ -428,6 +432,7 @@ export function rollover(s: GameState): void {
     c.strength = Math.round(60 + (own.length - 1 - rank) * 1.4);
     if (c.id !== s.userClub) c.formation = new Rng(s.seed, 'shape', c.id, s.season).pick(Object.keys(FORMATIONS));
   }
+  closeYouthSeason(s);
   compact(s);
   s.season++;
   s.day = s.season * YEAR;
@@ -543,5 +548,6 @@ function compact(s: GameState): void {
   s.bids = s.bids.filter((b) => b.day >= cut || b.status === 'completed' || b.status === 'agreed');
   if (s.signings) s.signings = s.signings.filter((x) => x.day >= cut || x.status === 'queued');
   s.promises = s.promises.filter((x) => x.made >= cut - YEAR || x.status === 'open');
+  pruneYouth(s);
 }
 

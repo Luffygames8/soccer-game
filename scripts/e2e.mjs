@@ -161,6 +161,32 @@ async function run(width, height, recruit) {
     return null;
   };
 
+  /** The Academy competition tab: results, table, your players, leaders and past seasons, read against the stored career. */
+  const competition = async (label) => {
+    await tab('Academy');
+    await page.getByRole('tab', { name: 'Competition' }).click();
+    const s = await saved();
+    const mine = Object.values(s.people).filter((p) => p.youth?.some((l) => l.season === s.season && l.clubId === s.userClub));
+    const part = (title) => page.locator('.screen section', { has: page.getByRole('heading', { name: title }) });
+    check(await part('Academy table').locator('tbody tr').count() === s.fixtureClubs.length && await part('Academy table').locator('tr.active').count() === 1, `${tag} ${label}: academy table wrong`);
+    check(await part('Your players this season').locator('button.row').count() === mine.length, `${tag} ${label}: academy players missing`);
+    for (const el of await page.locator('.screen button').all()) check((await el.boundingBox()).height >= 44, `${tag} ${label}: competition target under 44px`);
+    check(!/undefined|NaN/.test(await page.locator('.screen').textContent()), `${tag} ${label}: competition text broken`);
+    await layout(`competition-${label}`);
+    await part('Your players this season').scrollIntoViewIfNeeded();
+    await layout(`competition-${label}-players`);
+    await part('Past seasons').scrollIntoViewIfNeeded();
+    await layout(`competition-${label}-past`);
+    return { s, mine, part };
+  };
+
+  /** The Academy screen remembers its tab; later steps expect the first one. */
+  const leaveCompetition = async () => {
+    await tab('Academy');
+    await page.getByRole('tab', { name: 'Prospects' }).click();
+    await tab('Home');
+  };
+
   await page.goto(url);
   await button('Play match').waitFor();
   await layout('home');
@@ -400,6 +426,23 @@ async function run(width, height, recruit) {
   await button('Play match').waitFor();
   check((await page.locator('.fixture').textContent()).includes('Round 2 of 14'), `${tag}: reload lost the match`);
   await reloadTwiceUnchanged('after match');
+  {
+    const { s, mine, part } = await competition('round1');
+    check(mine.length > 0 && Object.keys(s.youth?.results ?? {}).length === s.fixtureClubs.length / 2, `${tag}: the academies did not play one round`);
+    check(await part('Results and fixtures').locator('.row', { hasText: /(Won|Drew|Lost) \d/ }).count() === 1, `${tag}: academy result not shown`);
+    check((await part('League leaders').textContent()).includes('No one has played 7 matches yet'), `${tag}: leaders named after one match`);
+    const before = await part('Academy table').textContent();
+    await page.reload();
+    await page.locator('.clubbar').waitFor();
+    const again = await competition('reloaded');
+    check(await again.part('Academy table').textContent() === before, `${tag}: academy table changed on reload`);
+    await again.part('Your players this season').locator('button.row').first().click();
+    check((await page.locator('.screen').textContent()).includes('Too few matches to judge') === ((await page.getByRole('button', { name: 'Promote to senior squad' }).count()) > 0), `${tag}: promotion note wrong after one match`);
+    await page.getByRole('tab', { name: 'Career' }).click();
+    check(await page.locator('.screen section', { hasText: 'Academy record' }).locator('tbody tr').count() === 1, `${tag}: academy record missing on the player page`);
+    await layout('academy-record');
+    await leaveCompetition();
+  }
   if (recruit) {
     await tab('Academy');
     const row = page.locator('.screen .row', { hasText: 'Locked · training has begun' });
@@ -412,6 +455,13 @@ async function run(width, height, recruit) {
   let queued = null;
   for (let round = 2; round <= 14; round++) {
     await playMatch();
+    if (round === 9) {
+      const { part } = await competition('leaders');
+      check(await part('League leaders').locator('button.row').count() > 0, `${tag}: no academy leaders after nine rounds`);
+      await part('League leaders').scrollIntoViewIfNeeded();
+      await layout('competition-leaders-list');
+      await leaveCompetition();
+    }
     if (!queued && round <= 6) {
       queued = await agreeQueuedTrial(round);
       if (queued) note(`agreed a queued signing (${queued}) after round ${round}`);
@@ -427,6 +477,20 @@ async function run(width, height, recruit) {
   const award = page.getByRole('button', { name: /Player of the season/ }).first();
   if (await award.count()) { await award.click(); await layout('award'); }
   for (const t of ['Academy', 'Club', 'Scout', 'Squad']) { await tab(t); await layout(t.toLowerCase() + '-s2'); }
+  {
+    const { s, part } = await competition('season-two');
+    const best = s.youthHistory?.[0]?.best;
+    check(!!best && (await part('Past seasons').textContent()).includes('Season 1'), `${tag}: past academy season not shown`);
+    if (best) {
+      await part('Past seasons').locator('button.row').first().click();
+      await page.getByRole('tab', { name: 'Career' }).click();
+      const honour = page.locator('.screen .timeline li', { hasText: 'Academy Player of the Season' });
+      check(await honour.count() === 1, `${tag}: academy honour not listed in milestones`);
+      await honour.scrollIntoViewIfNeeded();
+      await layout('academy-honour');
+    }
+    await leaveCompetition();
+  }
   if (recruit) {
     await tab('Academy');
     const past = (await saved()).coaching.find((x) => x.personId === coachedId && x.season === 0);
@@ -1027,6 +1091,41 @@ async function developmentPlans(width, height) {
   await context.close();
 }
 
+/** A career still on rules 6, made by importing a re-stamped save: the competition waits for the next season. */
+async function beforeCompetition(width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true });
+  const page = await context.newPage();
+  page.on('dialog', (d) => d.accept());
+  page.on('pageerror', (e) => failures.push(`${width} rules6: ${e.message}`));
+  const tag = `${width}-rules6`;
+  const tab = (name) => page.locator('nav').getByRole('button', { name, exact: true }).click();
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Play match' }).waitFor();
+  await page.waitForTimeout(300);
+  const old = await page.evaluate(() => new Promise((resolve) => {
+    const req = indexedDB.open('football-annual', 1);
+    req.onsuccess = () => {
+      const tx = req.result.transaction('career');
+      const current = tx.objectStore('career').get('current');
+      tx.oncomplete = () => { req.result.close(); resolve(JSON.parse(current.result)); };
+    };
+  }));
+  old.rules = 6;
+  await tab('Club');
+  await page.getByRole('button', { name: 'Settings' }).first().click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(old)) });
+  await page.waitForTimeout(500);
+  await tab('Academy');
+  await page.getByRole('tab', { name: 'Competition' }).click();
+  check((await page.locator('.screen').textContent()).includes('starts next season') && await page.locator('.screen table').count() === 0, `${tag}: competition not held back`);
+  await page.screenshot({ path: `${shots}/${tag}-competition.png` });
+  await page.getByRole('tab', { name: 'Prospects' }).click();
+  await page.locator('.screen button.row:has(.portrait)').first().click();
+  check((await page.locator('.screen').textContent()).includes('starts next season'), `${tag}: player page lacks the next-season line`);
+  await context.close();
+}
+
+await beforeCompetition(375, 812);
 await hiddenFigures(375, 812);
 await hiddenFigures(430, 932);
 await run(375, 812, true);

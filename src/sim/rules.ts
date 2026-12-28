@@ -1,6 +1,6 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
-/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. A career moves up only at a season boundary. */
-export const RULES_VERSION = 6;
+/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. A career moves up only at a season boundary. */
+export const RULES_VERSION = 7;
 /** Rules 2 keeper effect: half of the old influence on shot volume now acts on each shot on target. */
 export const KEEPER = { average: 65, span: 20, conversion: 0.15, scale: 28 };
 /** The chance a shot of this quality would have against an average keeper, given it is on target. */
@@ -63,6 +63,9 @@ export const RETRAIN = { share: 0.25, penalty: 1, near: 14, far: 28, maxSecondar
  * `slow`, oldest ages, the ability gain worth announcing, the season gain called quiet, and the lay-off that costs.
  */
 export const SPELL = { up: 0.08, down: 0.1, fast: 2.2, slow: 0.25, breakAge: 24, stallAge: 27, visible: 1, quiet: 1, longInjury: 45 };
+
+/** Academy matches: a trialist's ability, a substitute's minutes, goals a side between equals, matches needed to be judged, and the average mark. */
+export const YOUTH = { guest: 40, benchMinutes: 25, goals: 1.4, minApps: 7, average: 6.4 };
 
 export type Line = 'GK' | 'DEF' | 'MID' | 'FWD';
 export const ROLE_LINE: Record<Role, Line> = {

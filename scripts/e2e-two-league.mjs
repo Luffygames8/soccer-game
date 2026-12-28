@@ -149,6 +149,12 @@ async function run(width, height, wholeSeason) {
   await loaded();
   check((await page.locator('.clubbar').textContent()).includes('TEST FIXTURE'), `${tag}: no TEST FIXTURE label`);
   await layout('test-home');
+  await tab('Academy');
+  await page.getByRole('tab', { name: 'Competition' }).click();
+  check(await page.locator('.screen table.data tbody tr').count() === (await saved()).fixtureClubs.length, `${tag}: academy table is not the manager's league alone`);
+  await layout('academy-competition');
+  await page.getByRole('tab', { name: 'Prospects' }).click();
+  await tab('Home');
 
   await openIberia();
   await layout('iberia-table');
@@ -273,7 +279,7 @@ async function run(width, height, wholeSeason) {
       await layout('foreign-award');
     } else note('no foreign award to open');
     await tab('Home');
-    check(await page.getByRole('button', { name: /of the season/ }).count() <= 2, `${tag}: foreign awards listed on Home`);
+    check(await page.getByRole('button', { name: /of the season.*see the vote/ }).count() <= 2, `${tag}: foreign awards listed on Home`);
     await tab('Club');
     await page.getByRole('tab', { name: 'History' }).click();
     check(await page.getByRole('button', { name: /award vote/ }).count() <= 2, `${tag}: foreign awards listed in club history`);
