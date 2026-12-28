@@ -3,7 +3,7 @@
  * carried out as they are decided, by what a player costs over a year (development fee plus 52 weeks
  * of wages), never by the weekly wage alone.
  */
-import { fairTalks, renewalRefusal } from './personality';
+import { fairTalks, refusedKey, renewalRefusal } from './personality';
 import { COVERAGE, MONEY, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, type Line } from './rules';
 import type { GameState, Person } from './types';
 import { Rng } from './rng';
@@ -77,7 +77,12 @@ export function rebuildSquad(s: GameState, clubId: string, expiring: Person[], b
   const sign = (p: Person) => (p.squad === 'academy' ? promote(s, p.id) : signTrial(s, clubId, p.id, 'senior'));
 
   const restore = (p: Person) => { held.delete(p.id); p.clubId = clubId; p.squad = wasSquad.get(p.id)!; };
-  const release = (p: Person) => { restore(p); move(s, p, null, 'free', 0); gone.add(p.id); };
+  const release = (p: Person) => {
+    const walked = refuses(p);
+    restore(p); move(s, p, null, 'free', 0); gone.add(p.id);
+    // The season has already turned, and the refusal belongs to the one that ended.
+    if (walked) s.done[refusedKey(s.season - 1, clubId, p.id)] = true;
+  };
   const renew = (p: Person) => {
     restore(p);
     const wage = weeklyWage(s, p), was = old.get(p.id)!;

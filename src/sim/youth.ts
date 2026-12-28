@@ -71,10 +71,11 @@ function playOne(s: GameState, f: Fixture, injuredBefore: Record<string, number>
       const result = Math.sign(score[i] - score[1 - i]) * 0.2;
       const rating = clamp(6.3 + (x.ability - power[1 - i]) / 20 + day + 0.8 * (goals.get(x) ?? 0) + 0.45 * (assists.get(x) ?? 0) + result, 4, 10);
       const clubId = i ? f.away : f.home;
+      // Before this match has a line, so the day kept is today and not the season's first.
+      attended(s, x.p);
       let line = x.p.youth?.find((l) => l.season === s.season && l.clubId === clubId);
       if (!line) (x.p.youth ??= []).push((line = { season: s.season, clubId, apps: 0, minutes: 0, goals: 0, assists: 0, ratingSum: 0 }));
       line.apps++;
-      attended(s, x.p);
       line.minutes += x.minutes;
       line.goals += goals.get(x) ?? 0;
       line.assists += assists.get(x) ?? 0;

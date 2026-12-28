@@ -14,7 +14,7 @@ import { makeFixtures, table, type Row } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge, localTip } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
-import { agreedDeal, pauseError, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
+import { agreedDeal, needsCover, pauseError, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
 import { decideAwards, performances } from './awards';
 import { assessRetired, boostsFor, stampScores } from './legacy';
@@ -257,13 +257,11 @@ function coverSquad(s: GameState, clubId: string): void {
     const graduates = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18).sort(best);
     const frees = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
       && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id)).sort(best);
-    // Someone who has just refused to sign again comes back only if nothing else makes the side legal.
-    const willing = frees.filter((p) => !walkedOut(s, clubId, p.id));
     const pick = (paused: boolean) => [graduates.find((p) => waiting(p) === paused && !promoteError(s, p)),
-      willing.find((p) => waiting(p) === paused && !signTrialError(s, clubId, p, 'senior'))] as const;
+      frees.find((p) => waiting(p) === paused && !signTrialError(s, clubId, p, 'senior'))] as const;
     let [graduate, free] = pick(false);
     if (!graduate && !free && illegal) [graduate, free] = pick(true);
-    if (!graduate && !free && illegal) free = frees.find((p) => walkedOut(s, clubId, p.id) && !signTrialError(s, clubId, p, 'senior'));
+    if (!graduate && !free && illegal) free = frees.find((p) => walkedOut(s, clubId, p.id) && !signTrialError(s, clubId, p, 'senior', true));
     if (graduate && (!free || ovr(graduate) >= ovr(free) - 3)) promote(s, graduate.id);
     else if (free) signTrial(s, clubId, free.id, 'senior');
     else if (short) emergencyFor(s, clubId, line);
@@ -390,7 +388,9 @@ export function rollover(s: GameState): void {
       const room = spendable(s, c, rise).wageRoom >= 0;
       // An extra body brought in to field a side is not renewed into a squad above the maximum.
       // Someone who will not stay goes, unless the club cannot do without them.
-      if (!user && !needed && renewalRefusal(s, p)) {
+      // For a manager renewing by hand, a refusal is what the renew button would have told them.
+      const refused = !needed && !(user && needsCover(s, c, p)) && renewalRefusal(s, p) !== null;
+      if (!user && refused) {
         move(s, p, null, 'free', 0);
         s.done[refusedKey(s.season, c, p.id)] = true;
         if (c === s.userClub) s.inbox.push({ id: `in-exp-${p.id}-${s.season}`, day: s.day, title: `${fullName(p)} leaves`, body: 'They would not sign again.', rank: 2, link: `player:${p.id}` });
@@ -399,6 +399,7 @@ export function rollover(s: GameState): void {
         p.contract = { wage: room && !fundingError(s, c, rise) ? wage : p.contract!.wage, until: s.season + 1 + new Rng(s.seed, 'renew', p.id, s.season).int(0, 2) };
       } else {
         move(s, p, null, 'free', 0);
+        if (refused) s.done[refusedKey(s.season, c, p.id)] = true;
         if (c === s.userClub) s.inbox.push({ id: `in-exp-${p.id}-${s.season}`, day: s.day, title: `${fullName(p)} leaves`, body: 'Their contract expired.', rank: 2, link: `player:${p.id}` });
       }
     }

@@ -4,11 +4,17 @@ import { expect, test } from 'vitest';
 import { createCareer, fullSeason } from './helpers';
 import { serialize } from '../src/sim/save';
 import { age, ovr } from '../src/sim/ratings';
+import { POUND } from '../src/sim/rules';
 import type { GameState } from '../src/sim/types';
 
 const SEEDS = Number(process.env.SEEDS ?? 8), YEARS = Number(process.env.YEARS ?? 25);
 const median = (x: number[]) => [...x].sort((a, b) => a - b)[x.length >> 1];
 const mean = (x: number[]) => x.reduce((a, b) => a + b, 0) / Math.max(1, x.length);
+
+/** Money is held in pence. */
+const millions = (pence: number) => pence / (POUND * 1e6);
+
+test('cash is reported in millions of pounds', () => expect(millions(1_000_000 * POUND)).toBe(1));
 
 test('long careers', () => {
   const rows: Record<string, number>[] = [];
@@ -27,7 +33,7 @@ test('long careers', () => {
     rows.push({
       seed: 21 + i, median: median(seniors.map(ovr)), best: Math.max(...seniors.map(ovr)), stars: mean(stars),
       youngGain: mean(gains), gainSD: Math.sqrt(mean(gains.map((g) => (g - mean(gains)) ** 2))), over6: gains.filter((g) => g >= 6).length / gains.length, under05: gains.filter((g) => g < 0.5).length / gains.length, spellsUp: spellsUp / YEARS, spellsDown: spellsDown / YEARS,
-      cashM: median(Object.values(s.clubs).map((c) => (c as { cash: number }).cash)) / 1e6, saveMB: serialize(s).length / 1e6,
+      cashM: millions(median(Object.values(s.clubs).map((c) => c.cash))), saveMB: serialize(s).length / 1e6,
     });
   }
   const keys = Object.keys(rows[0]).filter((k) => k !== 'seed');

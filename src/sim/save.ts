@@ -85,6 +85,15 @@ function repair(s: Obj): void {
       p.schooled = { ...held, [m.clubId as string]: Math.min(m.day, (held[m.clubId as string] as number | undefined) ?? m.day) };
     }
   }
+  // The first schema 15 build kept the focus comparison's starting levels without saying when or for which
+  // focus. It is only for display, so drop exactly that shape and let the next training start it again.
+  if (s.schema === 15 && isObject(s.people)) {
+    for (const p of Object.values(s.people as Obj)) {
+      const x = isObject(p) ? p.skillStart : undefined;
+      if (isObject(x) && Object.keys(x).sort().join() === 'means,season' && num(x.season)
+        && Array.isArray(x.means) && x.means.length === FAMILIES.length && x.means.every((m) => num(m))) delete (p as Obj).skillStart;
+    }
+  }
   if (!Array.isArray(s.milestones) || !Array.isArray(s.awards)) return;
   for (const m of s.milestones as Obj[]) {
     if (m?.clubId !== null || !String(m.type).startsWith('award')) continue;

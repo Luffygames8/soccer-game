@@ -147,8 +147,13 @@ function trialChecks(s: GameState, clubId: string, p: Person, to: 'senior' | 'ac
   return fundingError(s, clubId, wage, fee, except);
 }
 
-export function signTrialError(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy'): string | null {
-  const why = trialChecks(s, clubId, p, to);
+const NO_RETURN = 'They would not sign again, and will not come back this season';
+/** A player who walked out does not come straight back to that club, whoever runs it. */
+const noReturn = (s: GameState, clubId: string, p: Person): string | null => (p && walkedOut(s, clubId, p.id) ? NO_RETURN : null);
+
+/** `lastResort` is squad cover's exception, for a side that would not otherwise be legal. */
+export function signTrialError(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy', lastResort = false): string | null {
+  const why = trialChecks(s, clubId, p, to) ?? (lastResort ? null : noReturn(s, clubId, p));
   if (why) return why;
   if (to === 'senior' && !windowOpen(s)) return 'Senior registration is closed until the next transfer window';
   return null;
@@ -160,6 +165,7 @@ export function signTrialError(s: GameState, clubId: string, p: Person, to: 'sen
  */
 export const publicSignError = (s: GameState, clubId: string, p: Person, to: 'senior' | 'academy', wage = 0): string | null =>
   trialChecks(s, clubId, p, to, undefined, wage)
+    ?? noReturn(s, clubId, p)
     // Agreed outside a window, the fee must also survive the wait.
     ?? (to === 'senior' && !windowOpen(s) ? fundingError(s, clubId, wage, p.cost ?? 0, undefined, true) : null);
 
@@ -180,7 +186,7 @@ export function signTrial(s: GameState, clubId: string, personId: string, to: 's
 /** Why a senior trial signing cannot be agreed now for the next window, or null. */
 export function queueTrialError(s: GameState, clubId: string, p: Person): string | null {
   if (windowOpen(s)) return 'The window is open: sign them now';
-  return trialChecks(s, clubId, p, 'senior') ?? fundingError(s, clubId, roundWage(wageDemand(s, p)), p.cost ?? 0, undefined, true);
+  return trialChecks(s, clubId, p, 'senior') ?? noReturn(s, clubId, p) ?? fundingError(s, clubId, roundWage(wageDemand(s, p)), p.cost ?? 0, undefined, true);
 }
 
 export function queueTrial(s: GameState, clubId: string, personId: string, offered?: number): void {
@@ -220,7 +226,7 @@ function completeSigning(s: GameState, x: Signing): void {
 }
 
 /** Without this player the club could not field a legal squad, so money does not stand in the way. */
-function needsCover(s: GameState, clubId: string, p: Person): boolean {
+export function needsCover(s: GameState, clubId: string, p: Person): boolean {
   const squad = registered(s, clubId).filter((x) => x.id !== p.id);
   const line = ROLE_LINE[p.role];
   return squad.length < SENIOR_MIN || lineCounts(squad)[line] < COVERAGE[line];
@@ -367,7 +373,7 @@ export function offerLimit(s: GameState, clubId: string, wage: number): number {
 }
 
 /** From rules 10 a computer club's approach meets the same refusal as the manager's. */
-const declines = (s: GameState, p: Person, buyer: string): boolean => fairTalks(s) && moveRefusal(s, p, buyer) !== null;
+const declines = (s: GameState, p: Person, buyer: string): boolean => walkedOut(s, buyer, p.id) || (fairTalks(s) && moveRefusal(s, p, buyer) !== null);
 
 /** What a player under contract elsewhere wants over an unattached one. */
 export const MOVE_PREMIUM = 1.1;
@@ -429,6 +435,7 @@ export function userBid(s: GameState, personId: string, fee: number, offered?: n
   if (!p?.clubId || p.clubId === s.userClub || p.squad !== 'senior') return 'Not available to bid for';
   if (!isPrice(fee)) return 'An offer must be a whole, positive amount';
   if (offered !== undefined && !isPrice(offered)) return 'A wage must be a whole, positive amount';
+  if (walkedOut(s, s.userClub, p.id)) return NO_RETURN;
   if (retryDay(s, p.id) !== null) return PAUSED;
   const wage = offered ?? bidWage(s, p);
   const m = spendable(s, s.userClub, wage);
@@ -545,7 +552,7 @@ function leagueWindow(s: GameState, league: string): void {
     const released = new Set(dayOfSeason(s) <= WINDOWS[0][1]
       ? s.transfers.filter((t) => t.from === buyer && !t.to && t.day === s.season * YEAR).map((t) => t.personId) : []);
     const candidates = Object.values(s.people)
-      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !p.temporary && !agreedDeal(s, p.id) && !released.has(p.id) && !walkedOut(s, buyer, p.id) && sameMarket(s, buyer, p) && !declines(s, p, buyer))
+      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !p.temporary && !agreedDeal(s, p.id) && !released.has(p.id) && sameMarket(s, buyer, p) && !declines(s, p, buyer))
       .map((p) => ({ p, v: valuation(s, buyer, p) }))
       .filter((x) => x.v.estimate >= need.level + 3 && x.v.standing >= club.minStanding)
       .sort((a, b) => b.v.estimate - a.v.estimate || a.p.id.localeCompare(b.p.id))

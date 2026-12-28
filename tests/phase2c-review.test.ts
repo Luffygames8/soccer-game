@@ -1,12 +1,15 @@
 // Regressions from the independent Phase 2C review on issue #1.
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { expect, test } from 'vitest';
-import { createCareer, dispatch, fullSeasonEnd, must, playMatch, playSeason, settle } from './helpers';
+import { createCareer, dispatch, fullSeason, fullSeasonEnd, must, playMatch, playSeason, settle } from './helpers';
 import { parseSave, serialize } from '../src/sim/save';
 import { members } from '../src/sim/squad';
-import { answerTalk, moveRefusal, renewalRefusal, talkRound, wishOf } from '../src/sim/personality';
+import { answerTalk, moveRefusal, renewalRefusal, talkRound, walkedOut, wishOf } from '../src/sim/personality';
 import { familyMean, ovr } from '../src/sim/ratings';
 import { COVERAGE, ROLE_LINE, TALK } from '../src/sim/rules';
 import { rebuildSquad } from '../src/sim/planning';
+import { queueTrialError, signTrialError, userBid } from '../src/sim/market';
 import { academyRecognition, creditDay, graduates, timeline } from '../src/sim/careers';
 import type { GameState } from '../src/sim/types';
 
@@ -314,4 +317,91 @@ test('a change of focus starts the comparison afresh', () => {
   s = parseSave(serialize(playMatch(must(s, { type: 'focus', personId: id, focus: 'C' }))));
   expect(s.people[id].skillStart!.focus).toBe('C');
   expect(s.people[id].skillStart!.day).toBeGreaterThan(21);
+});
+
+test('a save from the first schema 15 build loads, keeps its history and starts the comparison again', () => {
+  const text = gunzipSync(readFileSync(new URL('./fixtures/schema15-9e5c540-save.json.gz', import.meta.url))).toString();
+  const was = JSON.parse(text) as GameState;
+  const old = Object.values(was.people).filter((p) => p.skillStart);
+  expect(old.length).toBeGreaterThan(0);
+  const s = parseSave(text);
+  for (const p of old) expect(s.people[p.id].skillStart).toBeUndefined();
+  expect(s.fixtures).toEqual(was.fixtures);
+  expect(s.milestones).toEqual(was.milestones);
+  for (const p of Object.values(was.people)) {
+    expect([s.people[p.id].retrain, s.people[p.id].schooled, s.people[p.id].chances]).toEqual([p.retrain, p.schooled, p.chances]);
+  }
+  const later = parseSave(serialize(playMatch(s)));
+  expect(later.people[old[0].id].skillStart).toMatchObject({ day: expect.any(Number) });
+  // Anything else malformed is still refused.
+  for (const bad of [{ season: 0 }, { season: 0, means: [1], day: 0 }, { season: 0, means: 'x' }]) {
+    const damaged = JSON.parse(text);
+    damaged.people[old[0].id].skillStart = bad;
+    expect(() => parseSave(JSON.stringify(damaged))).toThrow();
+  }
+});
+
+test('the first academy day is the day of the interval or match, not the start of the season', () => {
+  let s = atDayEight(createCareer(1));
+  const signed = signYouth(s);
+  const id = signed.id;
+  s = parseSave(serialize(playMatch(signed.s)));
+  const day = s.people[id].schooled![s.userClub];
+  expect(day).toBe(21);
+  const honoured = (on: number) => {
+    const x = parseSave(serialize(s));
+    x.milestones.push({ id: 'm-h', day: on, personId: id, clubId: x.userClub, type: 'award-youth', text: 'Honour' });
+    return academyRecognition(x).honoured - academyRecognition(s).honoured;
+  };
+  expect(honoured(day - 1)).toBe(0);
+  expect(honoured(day)).toBe(1);
+});
+
+/** A player of the manager's club who will not sign again, with contracts run by hand or by the staff. */
+function walkout(seed: number, byHand: boolean) {
+  let s = playSeason(createCareer(seed));
+  if (byHand) s = must(s, { type: 'delegate', key: 'contracts', value: false });
+  const defenders = members(s, s.userClub, 'senior').filter((p) => ROLE_LINE[p.role] === 'DEF');
+  const p = defenders.find((x) => wishOf(s.seed, x) === 'stage' || wishOf(s.seed, x) === 'minutes')!;
+  expect(defenders.length).toBeGreaterThan(COVERAGE.DEF);
+  p.born = s.day - 24 * 364; p.skills = p.skills.map(() => 70); p.contract!.until = s.season; p.trust = 0;
+  p.chances = { club: s.userClub, minutes: Array(TALK.sustained).fill(0) };
+  expect(renewalRefusal(s, p)).not.toBeNull();
+  return { s: parseSave(serialize(fullSeasonEnd(s))), id: p.id };
+}
+
+test.each([true, false])('a walkout cannot be re-signed by the same club for a season (contracts by hand: %s)', (byHand) => {
+  const { s, id } = walkout(1, byHand);
+  const p = s.people[id];
+  expect(p.clubId).not.toBe(s.userClub);
+  expect(walkedOut(s, s.userClub, id)).toBe(true);
+  if (p.clubId === null) {
+    expect(signTrialError(s, s.userClub, p, 'senior')).toMatch(/will not come back/);
+    expect(queueTrialError({ ...s, day: s.season * 364 + 40 }, s.userClub, p)).toMatch(/will not come back/);
+    expect(dispatch(s, { type: 'signTrial', personId: id, to: 'senior' }).error).toMatch(/will not come back/);
+    // The last resort for an otherwise illegal side, and every other club, are unaffected.
+    expect(signTrialError(s, s.userClub, p, 'senior', true) ?? '').not.toMatch(/will not come back/);
+    const other = Object.keys(s.clubs).find((c) => c !== s.userClub)!;
+    expect(signTrialError(s, other, p, 'senior') ?? '').not.toMatch(/will not come back/);
+  } else {
+    expect(userBid(s, id, 100)).toMatch(/will not come back/);
+  }
+  // The following rollover lifts it.
+  const next = parseSave(serialize(fullSeason(s)));
+  expect(walkedOut(next, next.userClub, id)).toBe(false);
+});
+
+test('an ordinary expiry leaves no restriction', () => {
+  let s = must(createCareer(1), { type: 'delegate', key: 'contracts', value: false });
+  s = fullSeason(s);
+  expect(Object.keys(s.done).filter((k) => k.startsWith('refused:'))).toEqual([]);
+});
+
+test('a refuser released by a squad rebuild is remembered, and cannot bid his way back', () => {
+  const s = createCareer(1);
+  s.season = 1; s.day = 364;
+  const { p, club } = refuser(s);
+  rebuildSquad(s, club, [p], 0, () => {});
+  expect(walkedOut(s, club, p.id)).toBe(true);
+  expect(signTrialError(s, club, s.people[p.id], 'senior')).not.toBeNull();
 });

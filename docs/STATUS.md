@@ -37,7 +37,7 @@ Final checks: typecheck, 428 unit tests (1 opt-in measure skipped), build, both 
 | Best player | 88.7 | 89.9 | 89.2 |
 | Players at 80+, mean per season | 11.9 | 12.2 | 11.9 |
 | Youngster's season gain, mean / spread | 2.87 / 1.03 | 2.96 / 1.45 | 2.96 / 1.45 |
-| Median club cash (£m) | 846.9 | 813.7 | 795.9 |
+| Median club cash (£m) | 8.47 | 8.14 | 7.96 |
 | Save size, year 25 | 3.42 MB | 3.56 MB | 3.61 MB |
 
 **2C specialists** (requested aliases per their definitions; observed models unverified): football-architect (plan), mobile-ui-developer (screens and browser paths), testing-specialist (tests), code-auditor (integrated audit: three medium and four low findings; the lead fixed all but the computer-club refusal gap, listed above). The lead wrote the sim. For the corrections and balance decisions the lead wrote the code and tests; code-auditor (requested: opus; observed: unverified) reviewed them once.
