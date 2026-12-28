@@ -1143,6 +1143,15 @@ async function developmentPlans(width, height) {
   const shown = await compared();
   check((shown.match(/\d+ → \d+/g) ?? []).length === 2 && !/\d\.\d/.test(shown) && shown.includes('your focus') && shown.includes('trained less'), `${tag}: focus comparison not shown in whole levels (${shown})`);
   await layout('focus-compare', compare);
+  // A change of focus starts a new comparison, so the old training is not put under the new label.
+  await focus.nth(2).click();
+  check(!await compare.count() && (await plan.textContent()).includes('appears after their next training'), `${tag}: old comparison kept after a focus change`);
+  await page.reload();
+  await page.locator('.clubbar').waitFor();
+  await open();
+  check(!await compare.count() && await focus.nth(2).getAttribute('aria-pressed') === 'true', `${tag}: focus change lost on reload`);
+  await focus.nth(1).click();
+  check((await compared()) === shown, `${tag}: comparison not restored with its focus`);
   await tab('Academy');
   await page.getByRole('tab', { name: 'Training' }).click();
   check((await page.locator('.screen').textContent()).includes('Learning '), `${tag}: academy list lacks position training`);

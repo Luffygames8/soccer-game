@@ -286,3 +286,32 @@ test('rules 10: a squad rebuild does not renew a refuser while anyone else can f
   rebuildSquad(s, club, [p], 0, () => {});
   expect(s.people[p.id].clubId).not.toBe(club);
 });
+
+test('a brief stay reads as one arrival and one exit, and again after re-signing', () => {
+  let { s, id } = signYouth(createCareer(1));
+  s = release(s, id);
+  const moves = (x: GameState) => timeline(x, x.people[id]).map((m) => m.text).filter((t) => /^(Joined|Left|Was in)/.test(t)).map((t) => t.split(' ')[0]);
+  expect(moves(s)).toEqual(['Joined', 'Left']);
+  s = parseSave(serialize(must(s, { type: 'signTrial', personId: id, to: 'academy' })));
+  expect(moves(s)).toEqual(['Joined', 'Left', 'Joined']);
+});
+
+test('an honour after an immediate promotion still earns no academy recognition', () => {
+  let { s, id } = signYouth(createCareer(1));
+  s.people[id].born = s.day - 17 * 364;
+  s = parseSave(serialize(playMatch(must(s, { type: 'promote', personId: id }))));
+  const before = academyRecognition(s);
+  s.milestones.push({ id: 'm-late', day: s.day, personId: id, clubId: s.userClub, type: 'award-youth', text: 'Later honour' });
+  expect(academyRecognition(s)).toEqual(before);
+  expect(timeline(s, s.people[id]).map((m) => m.type)).toContain('professional');
+});
+
+test('a change of focus starts the comparison afresh', () => {
+  let s = createCareer(1);
+  const id = learner(s).id;
+  s = playMatch(must(s, { type: 'focus', personId: id, focus: 'A' }));
+  expect(s.people[id].skillStart).toMatchObject({ focus: 'A', day: 21 });
+  s = parseSave(serialize(playMatch(must(s, { type: 'focus', personId: id, focus: 'C' }))));
+  expect(s.people[id].skillStart!.focus).toBe('C');
+  expect(s.people[id].skillStart!.day).toBeGreaterThan(21);
+});

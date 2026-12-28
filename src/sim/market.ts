@@ -84,7 +84,7 @@ export function move(s: GameState, p: Person, to: string | null, squad: Person['
   const from = p.clubId;
   if (from !== to) {
     // The opening squad's youngsters have no arrival on record: note their membership as they leave.
-    if (p.squad === 'academy') joinedAcademy(s, p, 'Was in');
+    if (p.squad === 'academy' && !s.milestones.some((m) => m.personId === p.id && m.clubId === from && (m.type === 'signed' || m.type === 'academy' || m.type === 'professional'))) joinedAcademy(s, p, 'Was in');
     s.transfers.push({ day: s.day, personId: p.id, from, to, fee });
     delete p.chances;
     delete p.skillStart;
