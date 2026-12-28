@@ -1,6 +1,7 @@
 import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
 import { graduateReport, joinedAcademy, matchMoments } from './careers';
-import { closeTalks, renewalRefusal, talkRound } from './personality';
+import { closeTalks, refusedKey, renewalRefusal, talkRound, walkedOut } from './personality';
+import { honourPromotions } from './careers';
 import { closeYouthSeason, playYouthRound, pruneYouth, youthNudge } from './youth';
 import { quietSeasons, setback } from './spells';
 import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, YEAR, type Line, type Role, RULES_VERSION, WAGE_PAUSE, FAMILY_SKILLS } from './rules';
@@ -256,10 +257,13 @@ function coverSquad(s: GameState, clubId: string): void {
     const graduates = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18).sort(best);
     const frees = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
       && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id)).sort(best);
+    // Someone who has just refused to sign again comes back only if nothing else makes the side legal.
+    const willing = frees.filter((p) => !walkedOut(s, clubId, p.id));
     const pick = (paused: boolean) => [graduates.find((p) => waiting(p) === paused && !promoteError(s, p)),
-      frees.find((p) => waiting(p) === paused && !signTrialError(s, clubId, p, 'senior'))] as const;
+      willing.find((p) => waiting(p) === paused && !signTrialError(s, clubId, p, 'senior'))] as const;
     let [graduate, free] = pick(false);
     if (!graduate && !free && illegal) [graduate, free] = pick(true);
+    if (!graduate && !free && illegal) free = frees.find((p) => walkedOut(s, clubId, p.id) && !signTrialError(s, clubId, p, 'senior'));
     if (graduate && (!free || ovr(graduate) >= ovr(free) - 3)) promote(s, graduate.id);
     else if (free) signTrial(s, clubId, free.id, 'senior');
     else if (short) emergencyFor(s, clubId, line);
@@ -388,6 +392,7 @@ export function rollover(s: GameState): void {
       // Someone who will not stay goes, unless the club cannot do without them.
       if (!user && !needed && renewalRefusal(s, p)) {
         move(s, p, null, 'free', 0);
+        s.done[refusedKey(s.season, c, p.id)] = true;
         if (c === s.userClub) s.inbox.push({ id: `in-exp-${p.id}-${s.season}`, day: s.day, title: `${fullName(p)} leaves`, body: 'They would not sign again.', rank: 2, link: `player:${p.id}` });
       } else if (!user && (needed || (ovr(p) >= bar && room && (seniorPlaces(s, c) <= SENIOR_MAX || !s.emergencies.some((e) => e.personId === p.id))))) {
         // A rise waits if an agreed deal needs the money; staying on current terms costs it nothing.
@@ -447,7 +452,9 @@ export function rollover(s: GameState): void {
   s.season++;
   s.day = s.season * YEAR;
   // New match rules start with a new season, never part way through one. Stored results stay as played.
+  if (s.rules < 9) honourPromotions(s);
   s.rules = RULES_VERSION;
+  for (const k of Object.keys(s.done)) if (k.startsWith('refused:') && !k.startsWith(`refused:${s.season - 1}:`)) delete s.done[k];
   s.inbox = s.inbox.filter((x) => x.day >= s.day - 30).slice(-20);
   for (const p of Object.values(s.people)) {
     p.fitness = 100; p.recent.minutes = []; p.attnSum = 0; p.attnWeeks = 0;

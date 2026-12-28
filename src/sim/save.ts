@@ -76,6 +76,15 @@ function repair(s: Obj): void {
   if ((s.schema as number) < 9 && isObject(s.people)) {
     for (const p of Object.values(s.people as Obj)) if (isObject(p) && p.clubId === s.userClub && p.focus) p.planOwn = true;
   }
+  // Before schema 14 no academy work was dated, so a promotion on file stands for it. See `honourPromotions`.
+  if ((s.schema as number) < 14 && isObject(s.people) && Array.isArray(s.milestones)) {
+    for (const m of s.milestones as Obj[]) {
+      const p = m?.type === 'professional' && typeof m.clubId === 'string' ? (s.people as Obj)[m.personId as string] : undefined;
+      if (!isObject(p) || typeof m.day !== 'number') continue;
+      const held = (isObject(p.schooled) ? p.schooled : {}) as Obj;
+      p.schooled = { ...held, [m.clubId as string]: Math.min(m.day, (held[m.clubId as string] as number | undefined) ?? m.day) };
+    }
+  }
   if (!Array.isArray(s.milestones) || !Array.isArray(s.awards)) return;
   for (const m of s.milestones as Obj[]) {
     if (m?.clubId !== null || !String(m.type).startsWith('award')) continue;
@@ -158,7 +167,8 @@ function check(s: Obj): void {
     if (p.growthLog !== undefined) for (const row of list(p.growthLog, `${what} progress`)) need(Array.isArray(row) && row.length === 3 && row.every((x) => num(x)), `${what} progress`);
     if (p.skillStart !== undefined) {
       const x = obj(p.skillStart, `${what} skills at the start`);
-      fields(x, `${what} skills at the start`, ['season']);
+      fields(x, `${what} skills at the start`, ['season', 'day']);
+      need(x.focus === null || (FAMILIES as readonly unknown[]).includes(x.focus), `${what} skills at the start`);
       const means = list(x.means, `${what} skills at the start`);
       need(means.length === FAMILIES.length && means.every((m) => num(m)), `${what} skills at the start`);
     }

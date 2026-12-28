@@ -1,4 +1,5 @@
 import { FORMATIONS, LAST_DAY, TALK, YEAR } from '../sim/rules';
+import { fairTalks } from '../sim/personality';
 import { blocking, expiringContracts } from '../sim/decisions';
 import { table } from '../sim/table';
 import { DOMESTIC, leagueOf } from '../sim/leagues';
@@ -34,9 +35,9 @@ export function TableRows({ full, league }: { full?: boolean; league?: string })
 }
 
 /** What each answer to a player leads to, in words. The sizes of the effects are not the manager's to see. */
-function consequence(choice: string, staffPick: boolean) {
+function consequence(choice: string, staffPick: boolean, weighed: boolean) {
   if (choice === 'pledge-minutes') return `Trust rises now, and falls sharply if broken. Matches missed injured do not count.${staffPick ? ' Your staff will pick them until it is met.' : ''}`;
-  if (choice === 'pledge-promotion') return 'Trust rises a little now, and more when you do it. Miss it and it falls sharply.';
+  if (choice === 'pledge-promotion') return weighed ? 'Trust rises a little now, and more when you do it. Miss it and it falls sharply.' : 'Trust rises now. Promote them in time, or it falls sharply.';
   if (choice === 'honest') return 'No promise. They may respect it or take it badly.';
   return 'No promise, and nothing changes.';
 }
@@ -117,7 +118,7 @@ export function Home() {
             <div className="options">{d.decision!.options.map((o) => (
               <button key={o.id} className="secondary option" onClick={() => answer(o.id)}>
                 <b>{o.id === 'pledge-minutes' ? `Promise ${TALK.minutes} minutes in ${TALK.rounds} matches` : o.label}</b>
-                <small>{consequence(o.id, s.delegation.lineup)}</small>
+                <small>{consequence(o.id, s.delegation.lineup, fairTalks(s))}</small>
               </button>
             ))}</div>
           </div>

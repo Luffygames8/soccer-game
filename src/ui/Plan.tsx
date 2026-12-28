@@ -4,7 +4,7 @@ import { planned, retrainError, retrainRounds, staffPlan } from '../sim/plans';
 import type { Person } from '../sim/types';
 import { familyMean } from '../sim/ratings';
 import { Section, useGame } from './common';
-import { seasonLabel } from './view';
+import { dateLabel, seasonLabel } from './view';
 
 export const planName = (p: Person, f: Family | null) => (f ? PLAN_NAMES[p.role][f] ?? FAMILY_NAMES[f] : 'Balanced');
 const lower = (r: Role) => ROLE_NAMES[r].toLowerCase();
@@ -30,16 +30,17 @@ export function Progress({ person }: { person: Person }) {
 /** The focused skill group beside another the position uses, as whole levels then and now. */
 function Tradeoff({ person: p }: { person: Person }) {
   const { s } = useGame();
-  const then = p.skillStart?.season === s.season ? p.skillStart.means : null;
+  const since = p.skillStart?.season === s.season && p.skillStart.focus === p.focus ? p.skillStart : null;
+  const then = since?.means;
   if (!p.focus) return <p className="meta pad">Choose a focus to compare it with another part of their game.</p>;
-  if (!then) return <p className="meta pad">A before and after comparison appears after their next training.</p>;
+  if (!since || !then) return <p className="meta pad">A before and after comparison appears after their next training.</p>;
   const other = FAMILIES.filter((f) => f !== p.focus).sort((a, b) => ROLE_WEIGHTS[p.role][b] - ROLE_WEIGHTS[p.role][a])[0];
   return (
     <div className="pad" role="group" aria-label="Focus before and after">
       {[p.focus, other].map((f) => (
         <p key={f}><b>{planName(p, f)}</b> <span className="meta">{f === p.focus ? 'your focus' : 'trained less'}</span> · {then[FAMILIES.indexOf(f)]} → {Math.round(familyMean(p.skills, f))}</p>
       ))}
-      <p className="meta">Since before this season’s first training.</p>
+      <p className="meta">Measured from before their training on {dateLabel(since.day)}.</p>
     </div>
   );
 }

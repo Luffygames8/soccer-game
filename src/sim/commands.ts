@@ -7,7 +7,7 @@ import { newGame } from './generate';
 import { nextFixture, playRound, rollover, seasonComplete, startSeason, tick } from './season';
 import { assign, assignmentError, discover, dossier, followUpError, openingTrialists } from './scout';
 import { answerBid, move, promote, promoteError, endCover, register, registerError, releaseError, renew, renewError, signTrial, signTrialError, userBid, offerTrial, pauseError, queueTrial, queueTrialError, windowOpen } from './market';
-import { applyStaffPlan, planned, retrainError } from './plans';
+import { applyStaffPlan, planned, retrainError, seasonPlans } from './plans';
 import { FAMILIES, type Role } from './rules';
 import { decide } from './media';
 import { assess, clubsOf, inducted } from './legacy';
@@ -235,6 +235,11 @@ function run(s: GameState, c: Command): string | null {
     }
     case 'coach': return setPlaces(s, c.personIds);
     case 'delegate':
+      // Handed to the staff before the first match, their plans start today rather than at the opening.
+      if (c.key === 'training' && c.value && !s.delegation.training && planned(s)) {
+        s.delegation.training = true;
+        if (!s.fixtures.some((f) => f.season === s.season && f.result)) seasonPlans(s, s.day);
+      }
       s.delegation[c.key] = c.value;
       if (c.key === 'lineup' && c.value) s.lineup = autoLineup(s, s.userClub);
       // Handing coaching back lets the staff choose afresh; places already in training stay.

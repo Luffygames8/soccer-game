@@ -1,11 +1,12 @@
 // Regressions from the independent Phase 2C review on issue #1.
 import { expect, test } from 'vitest';
-import { createCareer, dispatch, must, playMatch, settle } from './helpers';
+import { createCareer, dispatch, fullSeasonEnd, must, playMatch, playSeason, settle } from './helpers';
 import { parseSave, serialize } from '../src/sim/save';
 import { members } from '../src/sim/squad';
-import { answerTalk, renewalRefusal, talkRound, wishOf } from '../src/sim/personality';
+import { answerTalk, moveRefusal, renewalRefusal, talkRound, wishOf } from '../src/sim/personality';
 import { familyMean, ovr } from '../src/sim/ratings';
-import { TALK } from '../src/sim/rules';
+import { COVERAGE, ROLE_LINE, TALK } from '../src/sim/rules';
+import { rebuildSquad } from '../src/sim/planning';
 import { academyRecognition, creditDay, graduates, timeline } from '../src/sim/careers';
 import type { GameState } from '../src/sim/types';
 
@@ -52,10 +53,19 @@ test('the growth given up matches the days trained, and stopping before the matc
   expect(stopped).toBeCloseTo(none, 4);
 });
 
-test('a plan the staff set at the opening counts for the whole first interval', () => {
-  const s = createCareer(1);
-  const after = playMatch(s);
-  for (const p of Object.values(after.people)) if (p.retrain) expect(p.retrain.from).toBe(0);
+test('staff position training starts at the opening, or on arrival if that is later', () => {
+  const learners = (x: GameState) => Object.values(x.people).filter((p) => p.retrain);
+  // Most opening squads need no one retrained, so find a career where the staff start someone.
+  let seed = 1;
+  while (seed < 60 && !learners(playMatch(createCareer(seed))).length) seed++;
+  const opening = learners(playMatch(createCareer(seed)));
+  expect(opening.length).toBeGreaterThan(0);
+  for (const p of opening) expect(p.retrain!.from).toBe(0);
+  // The same players, each recorded as arriving on day 10: they get only the days since.
+  const late = createCareer(seed);
+  for (const p of opening) late.transfers.push({ day: 10, personId: p.id, from: null, to: p.clubId, fee: 0 });
+  const after = playMatch(late);
+  for (const p of opening) expect(after.people[p.id].retrain!.from).toBe(10);
 });
 
 /** Academy minutes each player of a club gained over one round. */
@@ -123,12 +133,10 @@ test('one completed interval earns credit, and same-day re-signing keeps every e
   let { s, id } = signYouth(createCareer(1));
   s = release(playMatch(s), id);
   expect(creditDay(s, s.people[id])).not.toBeNull();
-  const again = dispatch(s, { type: 'signTrial', personId: id, to: 'academy' });
-  if (!again.error) {
-    const texts = timeline(again.state, again.state.people[id]).map((m) => m.text);
-    expect(texts.filter((t) => t.startsWith('Left'))).toHaveLength(1);
-    expect(texts.filter((t) => t.startsWith('Joined')).length).toBeGreaterThanOrEqual(2);
-  }
+  const again = must(s, { type: 'signTrial', personId: id, to: 'academy' });
+  const texts = timeline(again, again.people[id]).map((m) => m.text);
+  expect(texts.filter((t) => t.startsWith('Left'))).toHaveLength(1);
+  expect(texts.filter((t) => t.startsWith('Joined')).length).toBeGreaterThanOrEqual(2);
 });
 
 test('achievements from before the academy, and senior-only training, earn no credit', () => {
@@ -146,14 +154,22 @@ test('achievements from before the academy, and senior-only training, earn no cr
   expect(academyRecognition(after).honoured).toBe(base);
 });
 
-test('an older career keeps credit for a documented promotion, and gains none without one', () => {
-  const s = { ...createCareer(1), rules: 4 };
-  const [promoted, other] = members(s, s.userClub, 'academy');
-  s.milestones.push({ id: 'm-pro', day: s.day, personId: promoted.id, clubId: s.userClub, type: 'professional', text: 'First professional contract' });
-  const after = playMatch(s);
-  expect(creditDay(after, after.people[promoted.id])).not.toBeNull();
-  expect(creditDay(after, after.people[other.id])).toBeNull();
-  expect(after.people[other.id].schooled).toBeUndefined();
+test('an older save keeps credit for a documented promotion, and gains none without one', () => {
+  const old = createCareer(1);
+  const [promoted, other] = members(old, old.userClub, 'academy');
+  old.milestones.push({ id: 'm-pro', day: old.day, personId: promoted.id, clubId: old.userClub, type: 'professional', text: 'First professional contract' });
+  const s = parseSave(JSON.stringify({ ...JSON.parse(serialize(old)), schema: 13 }));
+  expect(creditDay(s, s.people[promoted.id])).toBe(old.day);
+  expect(creditDay(s, s.people[other.id])).toBeNull();
+});
+
+test('signing and promoting on the same day earns no credit', () => {
+  let { s, id } = signYouth(createCareer(1));
+  s.people[id].born = s.day - 17 * 364;
+  s = playMatch(must(s, { type: 'promote', personId: id }));
+  expect(creditDay(s, s.people[id])).toBeNull();
+  // The opening academy trained for that interval; this arrival is not among them.
+  expect(academyRecognition(s).graduates).toBe(academyRecognition(playMatch(createCareer(1))).graduates);
 });
 
 const talkStory = (s: GameState, id: string, kind: 'minutes' | 'promotion') => ({
@@ -211,4 +227,62 @@ test('a focus redistributes growth and adds none, at equal minutes', () => {
   const even = run(null), focused = run('A');
   expect(ovr(focused)).toBeCloseTo(ovr(even), 3);
   expect(familyMean(focused.skills, 'A')).toBeGreaterThan(familyMean(even.skills, 'A'));
+});
+
+test('an injured first keeper hands the whole match to the reserve', () => {
+  const s = academyOf(2, 10);
+  const [first, second] = members(s, s.userClub, 'academy').filter((p) => p.role === 'GK').sort((a, b) => ovr(b) - ovr(a));
+  first.injuredUntil = 400;
+  const { gained } = academyRound(s);
+  expect(gained.filter((x) => x.p.role === 'GK').map((x) => [x.p.id, x.minutes])).toEqual([[second.id, 90]]);
+});
+
+/** A computer club's ambitious regular, and a clearly weaker computer club. */
+function stepDown(s: GameState) {
+  const clubs = Object.values(s.clubs).filter((c) => c.id !== s.userClub).sort((a, b) => b.strength - a.strength);
+  const strong = clubs[0], weak = clubs.at(-1)!;
+  strong.strength = 80; weak.strength = 50;
+  const p = members(s, strong.id, 'senior').find((x) => wishOf(s.seed, x) === 'stage')!;
+  p.born = s.day - 24 * 364;
+  p.chances = { club: strong.id, minutes: Array(TALK.sustained).fill(90) };
+  return { p, strong: strong.id, weak: weak.id };
+}
+
+test('rules 10: only an established regular refuses a step down', () => {
+  const s = createCareer(1);
+  const { p, weak } = stepDown(s);
+  expect(moveRefusal(s, p, weak)).not.toBeNull();
+  p.chances!.minutes = p.chances!.minutes.slice(1);
+  expect(moveRefusal(s, p, weak)).toBeNull();
+});
+
+/** Make this player an expiring, unused, distrustful defender who is far better than anyone he could be replaced by. */
+function refuser(s: GameState) {
+  for (const club of Object.keys(s.clubs).filter((c) => c !== s.userClub)) {
+    const defenders = members(s, club, 'senior').filter((p) => ROLE_LINE[p.role] === 'DEF');
+    const p = defenders.find((x) => wishOf(s.seed, x) === 'stage' || wishOf(s.seed, x) === 'minutes');
+    if (!p || defenders.length <= COVERAGE.DEF) continue;
+    p.born = s.day - 24 * 364;
+    p.skills = p.skills.map(() => 90);
+    p.contract!.until = s.season;
+    p.trust = 0;
+    p.chances = { club, minutes: Array(TALK.sustained).fill(0) };
+    return { p, club };
+  }
+  throw new Error('no suitable defender');
+}
+
+test.each([1, 2, 3])('rules 10, seed %i: a player who walks out of a computer club is not signed straight back', (seed) => {
+  const s = playSeason(createCareer(seed));
+  const { p, club } = refuser(s);
+  expect(renewalRefusal(s, p)).not.toBeNull();
+  const after = fullSeasonEnd(s);
+  expect(after.people[p.id].clubId).not.toBe(club);
+});
+
+test('rules 10: a squad rebuild does not renew a refuser while anyone else can fill the place', () => {
+  const s = createCareer(1);
+  const { p, club } = refuser(s);
+  rebuildSquad(s, club, [p], 0, () => {});
+  expect(s.people[p.id].clubId).not.toBe(club);
 });

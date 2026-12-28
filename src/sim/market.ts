@@ -1,6 +1,6 @@
 import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, WAGE_PAUSE, SENIOR_MIN, WINDOWS, type Role, YEAR } from './rules';
 import { joinedAcademy } from './careers';
-import { fairTalks, moveRefusal, renewalRefusal } from './personality';
+import { fairTalks, moveRefusal, renewalRefusal, walkedOut } from './personality';
 import type { Bid, GameState, Person, Signing } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -87,6 +87,7 @@ export function move(s: GameState, p: Person, to: string | null, squad: Person['
     if (p.squad === 'academy') joinedAcademy(s, p, 'Was in');
     s.transfers.push({ day: s.day, personId: p.id, from, to, fee });
     delete p.chances;
+    delete p.skillStart;
     for (const pr of s.promises) if (pr.personId === p.id && pr.status === 'open') { pr.status = 'broken'; }
     // Any other deal for this player ends here, which releases whatever it was holding.
     for (const b of s.bids) if (b.personId === p.id && (b.status === 'open' || b.status === 'agreed')) {
@@ -544,7 +545,7 @@ function leagueWindow(s: GameState, league: string): void {
     const released = new Set(dayOfSeason(s) <= WINDOWS[0][1]
       ? s.transfers.filter((t) => t.from === buyer && !t.to && t.day === s.season * YEAR).map((t) => t.personId) : []);
     const candidates = Object.values(s.people)
-      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !p.temporary && !agreedDeal(s, p.id) && !released.has(p.id) && sameMarket(s, buyer, p) && !declines(s, p, buyer))
+      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !p.temporary && !agreedDeal(s, p.id) && !released.has(p.id) && !walkedOut(s, buyer, p.id) && sameMarket(s, buyer, p) && !declines(s, p, buyer))
       .map((p) => ({ p, v: valuation(s, buyer, p) }))
       .filter((x) => x.v.estimate >= need.level + 3 && x.v.standing >= club.minStanding)
       .sort((a, b) => b.v.estimate - a.v.estimate || a.p.id.localeCompare(b.p.id))

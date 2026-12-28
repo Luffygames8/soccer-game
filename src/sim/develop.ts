@@ -119,7 +119,9 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
     if (place && readiness > 0) place.started = true;
     const rate = moving ? spellRate(p) : 1;
     const before = ovr(p);
-    if (plans && club?.id === s.userClub && p.skillStart?.season !== s.season) p.skillStart = { season: s.season, means: FAMILIES.map((f) => Math.round(familyMean(p.skills, f))) };
+    if (plans && club?.id === s.userClub && (p.skillStart?.season !== s.season || p.skillStart.focus !== p.focus)) {
+      p.skillStart = { season: s.season, day: s.day, focus: p.focus, means: FAMILIES.map((f) => Math.round(familyMean(p.skills, f))) };
+    }
     const second = plans && club ? p.retrain?.role : undefined;
     // Only the days that were both fit and under the plan count, for progress and for what it costs.
     const fit = length - injured;

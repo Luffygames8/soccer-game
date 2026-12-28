@@ -1161,7 +1161,7 @@ async function developmentPlans(width, height) {
   await page.reload();
   await page.locator('.clubbar').waitFor();
   await open();
-  if (after.focus) check((await compared()) === shown, `${tag}: focus comparison changed on reload`);
+  if (after.focus === (await stored()).skillStart?.focus && after.focus) check((await compared()) === shown, `${tag}: focus comparison changed on reload`);
   const kept = await stored();
   check(!kept.planOwn && kept.retrain?.done === done && kept.focus === after.focus && Number(await bar.getAttribute('aria-valuenow')) === Math.floor(done * 100), `${tag}: plan lost on reload`);
   await plan.getByRole('button', { name: 'Stop position training' }).click();

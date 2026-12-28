@@ -22,24 +22,31 @@ export function graduates(s: GameState, clubId = s.userClub): Person[] {
   return [...ids].map((id) => s.people[id]);
 }
 
+const youthStart = (p: Person, clubId: string): number[] => (p.youth ?? []).filter((l) => l.clubId === clubId).map((l) => l.season * YEAR);
+
 /**
- * The day a player's time here first counted: a training interval completed in the academy, an academy match,
- * or the promotion on record from careers older than either. Null for a stay with none of them.
+ * The day a player's time here first counted: a training interval completed in the academy or an academy match.
+ * Null for a stay with neither.
  */
 export function creditDay(s: GameState, p: Person, clubId = s.userClub): number | null {
-  const exact = p.schooled?.[clubId];
-  const days = [
-    exact,
-    // A match line only names the season, so it serves where no day was kept.
-    ...(exact === undefined ? (p.youth ?? []).filter((l) => l.clubId === clubId).map((l) => l.season * YEAR) : []),
-    ...s.milestones.filter((m) => m.personId === p.id && m.clubId === clubId && m.type === 'professional').map((m) => m.day),
-  ].filter((d): d is number => d !== undefined);
-  return days.length ? Math.min(...days) : null;
+  // A match line only names the season, so it serves where no day was kept.
+  return p.schooled?.[clubId] ?? (youthStart(p, clubId).length ? Math.min(...youthStart(p, clubId)) : null);
 }
 
 /** Note the first academy training interval or match a player completes at a club. */
 export function attended(s: GameState, p: Person): void {
-  if (storied(s) && p.clubId && p.schooled?.[p.clubId] === undefined) (p.schooled ??= {})[p.clubId] = s.day;
+  if (storied(s) && p.clubId && p.schooled?.[p.clubId] === undefined) (p.schooled ??= {})[p.clubId] = Math.min(s.day, ...youthStart(p, p.clubId));
+}
+
+/**
+ * Careers moving to this record have no days of academy work kept, so a promotion on file stands for them.
+ * From then on a promotion alone proves nothing.
+ */
+export function honourPromotions(s: GameState): void {
+  for (const m of s.milestones) {
+    const p = m.type === 'professional' && m.clubId ? s.people[m.personId] : undefined;
+    if (p) (p.schooled ??= {})[m.clubId!] = Math.min(m.day, p.schooled[m.clubId!] ?? m.day);
+  }
 }
 
 export const appearances = (p: Person, clubId?: string): number => p.seasons.reduce((t, l) => t + (!clubId || l.clubId === clubId ? l.apps : 0), 0);

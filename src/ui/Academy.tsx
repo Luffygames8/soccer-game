@@ -223,6 +223,7 @@ function Alumni({ away }: { away: Person[] }) {
       mine.some((m) => m.type === 'induction') ? 'Hall of Fame' : ''].filter(Boolean).join(' · ');
   };
   const rest = away.length - SHOWN;
+  const BRIEF = 21; // days: the longest a training interval runs
   return (
     <>
       <Section title="Academy recognition">
@@ -240,7 +241,8 @@ function Alumni({ away }: { away: Person[] }) {
           const where = p.clubId ? s.clubs[p.clubId].name : p.squad === 'retired' ? 'Retired' : p.squad === 'departed' ? 'Left the game' : 'Unattached';
           return <PlayerRow key={p.id} person={p} sub={<>
             <span className="under">{where} · {playerAge(s, p)}</span>
-            {creditDay(s, p) === null && <span className="under">Brief stay: no completed training or academy match on record</span>}
+            {creditDay(s, p) === null && <span className="under">{(p.trainingDays[s.userClub] ?? 0) < BRIEF
+              ? 'Brief stay: no completed training or academy match' : 'No academy training or match on record from this period'}</span>}
             <span className="under">{apps} league {apps === 1 ? 'app' : 'apps'} · {goals} {goals === 1 ? 'goal' : 'goals'}</span>
             {won && <span className="under honours">{won}</span>}
             {last && <span className="under">Latest: {last.text}{last.day >= 0 ? ` (${dateLabel(last.day)})` : ''}</span>}

@@ -89,7 +89,8 @@ export function seasonPlans(s: GameState, from: number): void {
   for (const p of Object.values(s.people)) {
     if (!p.clubId || (p.squad !== 'senior' && p.squad !== 'academy') || p.temporary) continue;
     if (p.clubId === s.userClub && (p.planOwn || !s.delegation.training)) continue;
-    // Set at the opening, though this runs at the first match: the whole interval counts.
-    applyStaffPlan(s, p, from);
+    // Set at the opening, though this runs at the first match: the interval counts from then, or from arrival.
+    const arrived = s.transfers.reduce((day, t) => (t.personId === p.id && t.to === p.clubId && t.day > day ? t.day : day), from);
+    applyStaffPlan(s, p, arrived);
   }
 }

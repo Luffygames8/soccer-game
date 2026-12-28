@@ -66,6 +66,10 @@ export function renewalRefusal(s: GameState, p: Person): string | null {
   return proven(s, p) && minutesShare(s, p) < TALK.refuseShare ? 'They will not renew: too little football, and they no longer believe it will change' : null;
 }
 
+export const refusedKey = (season: number, clubId: string, personId: string): string => `refused:${season}:${clubId}:${personId}`;
+/** Did this player refuse to sign again for this club at the last season's end? */
+export const walkedOut = (s: GameState, clubId: string, personId: string): boolean => fairTalks(s) && !!s.done[refusedKey(s.season - 1, clubId, personId)];
+
 /** A regular who wants the highest level will not step down to a clearly weaker club. */
 export function moveRefusal(s: GameState, p: Person, buyer: string): string | null {
   if (!talksOn(s) || !p.clubId || wishOf(s.seed, p) !== 'stage' || age(p, s.day) > 29) return null;

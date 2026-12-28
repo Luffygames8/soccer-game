@@ -2,7 +2,7 @@
 
 **Branch** `claude/awesome-thompson-el0eox` · **Save schema** 13 · **Rules version** 9 · `main` untouched.
 
-## Phase 2C: academy and player development (awaiting review)
+## Phase 2C: academy and player development (corrections awaiting re-review)
 Built in five checkpoints on issue #1, then audited. A career saved before 2C finishes its season exactly as before (`tests/legacy-lane.test.ts`, hashes recorded from the schema-8 build: never re-record) and takes the new rules at its next rollover. Every new behaviour is gated on `s.rules`.
 
 | Rules | What it adds | Code |
@@ -15,7 +15,17 @@ Built in five checkpoints on issue #1, then audited. A career saved before 2C fi
 
 Hidden figures: spells, ambition, peak shift and traits are never shown; progress is shown in whole points; other clubs' academy players show no average mark.
 
-Open with the reviewer (defaults taken): retraining never changes the natural role; no intensity setting; academy standing has no effect; a focus changes which skills grow but not overall ability; a promotion promise can be farmed for trust; refusals are rare unless promises are broken; `moveRefusal` applies only to the manager's bids, and computer rebuilds do not apply renewal refusals.
+**Review of `a5b430b` (three medium findings, corrected).** `tests/phase2c-review.test.ts`.
+
+| Finding | Fix | SHA |
+|---|---|---|
+| Position training credited and charged for days before it was chosen | Only fit days under the plan count; staff plans set at the opening count from the opening | `3208813` |
+| An academy side could record more than 990 player-minutes; a reserve keeper never played | Spare players share a starter's minutes, a reserve keeper takes half a match in turn, a guest keeps goal if nobody can | `bec5b2c` |
+| Academy credit without training; a same-day departure missing from the timeline | Membership and earned credit are separate: credit needs a completed interval, a match or a recorded promotion, and counts only what followed. Every arrival and exit is listed. Schema 14 | `154a666` |
+
+**Balance decisions (`9e5c540`, rules 10, schema 15).** Existing careers take them at their next season. Chances are the last 14 club matches since joining that the player was fit for; a refusal or an established place needs at least 7. Computer clubs meet the same refusals in bids and rebuilds, except where the squad would otherwise not be legal. A promotion promise earns +2 then +6 trust, a minutes promise +4 then +12. The plan screen compares the focused skill group with another. Natural role, neutral focus, no intensity setting and descriptive academy standing are confirmed decisions.
+
+Refusals, 8 seeds × 20 seasons, `tests/phase2c-balance.longrun.ts` (rules 9 → rules 10): expiring players unwilling to renew 0 → 5 (2 left); paid moves to a clearly weaker club by ambitious players, regular or not, 60 → 18; short squads 0 → 0; emergency signings 2 → 2; clubs in debt 0 → 0. Passive careers make no promises, so talks are not measured here.
 
 Final checks: typecheck, 402 unit tests (1 opt-in measure skipped), build, both browser suites, all 13 long runs. Against the pre-2C build (seeds 21–28, 25 seasons, `tests/phase2c-career.longrun.ts`):
 
@@ -317,7 +327,7 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Wait for the reviewer's Phase 2C review on issue #1 and the owner's next playtest.
+1. Wait for the reviewer's re-review of the Phase 2C corrections and balance decisions on issue #1 and the owner's next playtest. No wider market, merge or release.
 2. No second league in regular careers, AI cross-border bids, more leagues, merge or release without a new handoff.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
 4. Not yet tried on a real phone.
