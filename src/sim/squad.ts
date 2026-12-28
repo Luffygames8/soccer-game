@@ -24,7 +24,8 @@ export function autoLineup(s: GameState, clubId: string, pool = available(s, clu
   const slots = FORMATIONS[s.clubs[clubId].formation];
   const xi: (string | null)[] = slots.map(() => null);
   const used = new Set<string>();
-  const owed = new Set(promised(s, clubId));
+  // Staff honour a promise of minutes too, while it is still short.
+  const owed = new Set([...promised(s, clubId), ...(s.pledges ?? []).filter((x) => x.clubId === clubId && x.kind === 'minutes' && x.status === 'open').map((x) => x.personId)]);
   const pairs: { i: number; p: Person; v: number }[] = [];
   slots.forEach((slot, i) => {
     for (const p of pool) {

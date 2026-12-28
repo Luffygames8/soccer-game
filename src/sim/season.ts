@@ -1,4 +1,5 @@
 import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
+import { closeTalks, renewalRefusal, talkRound } from './personality';
 import { closeYouthSeason, playYouthRound, pruneYouth, youthNudge } from './youth';
 import { quietSeasons, setback } from './spells';
 import { ACADEMY_PLACES, COVERAGE, FORMATIONS, LAST_DAY, MONEY, POOL, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, YEAR, type Line, type Role, RULES_VERSION, WAGE_PAUSE, FAMILY_SKILLS } from './rules';
@@ -208,6 +209,7 @@ export function playRound(s: GameState): void {
   }
   playYouthRound(s, round, injuredBefore);
   developRound(s, (id) => boostsFor(s, id), injuredBefore);
+  talkRound(s, round, injuredBefore);
   expireDecisions(s);
 }
 
@@ -381,7 +383,11 @@ export function rollover(s: GameState): void {
       const rise = wage - p.contract!.wage;
       const room = spendable(s, c, rise).wageRoom >= 0;
       // An extra body brought in to field a side is not renewed into a squad above the maximum.
-      if (!user && (needed || (ovr(p) >= bar && room && (seniorPlaces(s, c) <= SENIOR_MAX || !s.emergencies.some((e) => e.personId === p.id))))) {
+      // Someone who will not stay goes, unless the club cannot do without them.
+      if (!user && !needed && renewalRefusal(s, p)) {
+        move(s, p, null, 'free', 0);
+        if (c === s.userClub) s.inbox.push({ id: `in-exp-${p.id}-${s.season}`, day: s.day, title: `${fullName(p)} leaves`, body: 'They would not sign again.', rank: 2, link: `player:${p.id}` });
+      } else if (!user && (needed || (ovr(p) >= bar && room && (seniorPlaces(s, c) <= SENIOR_MAX || !s.emergencies.some((e) => e.personId === p.id))))) {
         // A rise waits if an agreed deal needs the money; staying on current terms costs it nothing.
         p.contract = { wage: room && !fundingError(s, c, rise) ? wage : p.contract!.wage, until: s.season + 1 + new Rng(s.seed, 'renew', p.id, s.season).int(0, 2) };
       } else {
@@ -433,6 +439,7 @@ export function rollover(s: GameState): void {
     if (c.id !== s.userClub) c.formation = new Rng(s.seed, 'shape', c.id, s.season).pick(Object.keys(FORMATIONS));
   }
   closeYouthSeason(s);
+  closeTalks(s);
   compact(s);
   s.season++;
   s.day = s.season * YEAR;
@@ -544,7 +551,7 @@ function compact(s: GameState): void {
   for (const k of Object.keys(s.done)) if (k.startsWith('txn:') || k.startsWith('story:s')) delete s.done[k];
   // A wage refusal in the last days of a season still has to be waited out.
   for (const k of Object.keys(s.cooldowns)) if (!(k.startsWith('wage:') && s.day - s.cooldowns[k] < WAGE_PAUSE)) delete s.cooldowns[k];
-  s.stories = capStories(s, s.stories.filter((x) => x.day >= cut - YEAR || x.type === 'award' || x.clubId === s.userClub));
+  s.stories = capStories(s, s.stories.filter((x) => (x.type !== 'talk' || x.day >= cut) && (x.day >= cut - YEAR || x.type === 'award' || x.clubId === s.userClub)));
   s.bids = s.bids.filter((b) => b.day >= cut || b.status === 'completed' || b.status === 'agreed');
   if (s.signings) s.signings = s.signings.filter((x) => x.day >= cut || x.status === 'queued');
   s.promises = s.promises.filter((x) => x.made >= cut - YEAR || x.status === 'open');

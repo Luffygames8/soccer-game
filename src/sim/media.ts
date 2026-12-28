@@ -1,4 +1,5 @@
 import { type Role, ROLE_LINE, WINDOWS, YEAR, SPONSOR_RANGE } from './rules';
+import { answerTalk } from './personality';
 import type { Fixture, GameState, Person, Region, Story } from './types';
 import { Rng, clamp, mean } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -196,6 +197,9 @@ export function matchStories(s: GameState, fx: Fixture): void {
 export function decide(s: GameState, storyId: string, choice: string): string | null {
   const story = s.stories.find((x) => x.id === storyId);
   if (!story?.decision || story.decision.chosen) return 'Already settled';
+  if (story.type === 'talk') return answerTalk(s, story, choice);
+  // Delegation and deadlines answer with 'staff'; anything else must be one of the options offered.
+  if (choice !== 'staff' && !story.decision.options.some((o) => o.id === choice)) return 'Not one of the answers';
   const p = s.people[story.personId!];
   story.decision.chosen = choice;
   if (choice === 'apologise') {

@@ -76,8 +76,9 @@ export function Match({ id }: { id: string }) {
 export function Feed() {
   const { s } = useGame();
   // Abroad, only players with a scouting file make your feed.
-  const stories = !s.leagues ? s.stories : s.stories.filter((x) => (x.personId && s.dossiers[x.personId])
-    || (x.clubId ? leagueOf(s, x.clubId) === DOMESTIC : !x.personId || marketOf(s.people[x.personId]) === DOMESTIC));
+  // A talk is between player and manager: it is not social media.
+  const stories = s.stories.filter((x) => x.type !== 'talk' && (!s.leagues || (x.personId && s.dossiers[x.personId])
+    || (x.clubId ? leagueOf(s, x.clubId) === DOMESTIC : !x.personId || marketOf(s.people[x.personId]) === DOMESTIC)));
   return (
     <>
       <Header title="Social feed" sub="Optional. Reading it changes nothing.">back</Header>
@@ -119,7 +120,7 @@ export function AwardPage({ id }: { id: string }) {
 export function Settings() {
   const { s, act, newCareer, loadState, go } = useGame();
   const [error, setError] = useState('');
-  const labels: Record<keyof Delegation, string> = { lineup: 'Team selection', interviews: 'Interviews', contracts: 'Renewals and graduates', training: 'Development plans each season', squad: 'Emergency squad cover', offers: 'Decline offers for my players', coaching: 'Individual coaching places' };
+  const labels: Record<keyof Delegation, string> = { lineup: 'Team selection', interviews: 'Interviews and player talks', contracts: 'Renewals and graduates', training: 'Development plans each season', squad: 'Emergency squad cover', offers: 'Decline offers for my players', coaching: 'Individual coaching places' };
   const download = () => {
     const url = URL.createObjectURL(new Blob([serialize(s)], { type: 'application/json' }));
     const link = Object.assign(document.createElement('a'), { href: url, download: `${TEST_WORLD ? 'two-league-test' : 'career'}-season-${s.season + 1}.json` });

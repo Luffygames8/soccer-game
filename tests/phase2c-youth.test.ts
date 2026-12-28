@@ -18,7 +18,8 @@ const SEEDS = [1, 2, 3];
 
 const career = (seed: number): GameState => {
   const s = createCareer(seed);
-  expect(s.rules).toBe(7);
+  // Pinned: what is under test arrived with rules 7, and later rules must not blur the comparisons with rules 6.
+  s.rules = 7;
   return s;
 };
 

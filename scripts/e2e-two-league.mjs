@@ -91,7 +91,7 @@ async function run(width, height, wholeSeason) {
     for (let i = 0; i < 12 && await paused.count(); i++) {
       await page.waitForTimeout(520);
       const interview = page.locator('.screen .card.urgent', { hasText: 'then staff handle it' });
-      if (await interview.count()) await interview.first().getByRole('button').first().click();
+      if (await interview.count()) await interview.first().locator('.options button').first().click();
       else await button('Decline all offers').click();
     }
     await page.waitForTimeout(520);

@@ -1,6 +1,6 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
-/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. A career moves up only at a season boundary. */
-export const RULES_VERSION = 7;
+/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. 8: player conversations. A career moves up only at a season boundary. */
+export const RULES_VERSION = 8;
 /** Rules 2 keeper effect: half of the old influence on shot volume now acts on each shot on target. */
 export const KEEPER = { average: 65, span: 20, conversion: 0.15, scale: 28 };
 /** The chance a shot of this quality would have against an average keeper, given it is on target. */
@@ -66,6 +66,13 @@ export const SPELL = { up: 0.08, down: 0.1, fast: 2.2, slow: 0.25, breakAge: 24,
 
 /** Academy matches: a trialist's ability, a substitute's minutes, goals a side between equals, matches needed to be judged, and the average mark. */
 export const YOUTH = { guest: 40, benchMinutes: 25, goals: 1.4, minApps: 7, average: 6.4 };
+
+/**
+ * Conversations. A promise of `minutes` over `rounds` matches; players ask after rounds `askRounds` (counted from
+ * nought), those with a `benched` share or less of the football. Renewal is refused under `refuseTrust` and
+ * `refuseShare`; a move is refused to a club `stepDown` strength weaker.
+ */
+export const TALK = { minutes: 270, rounds: 4, askRounds: [2, 7], benched: 0.4, refuseTrust: 45, refuseShare: 0.35, stepDown: 4 };
 
 export type Line = 'GK' | 'DEF' | 'MID' | 'FWD';
 export const ROLE_LINE: Record<Role, Line> = {

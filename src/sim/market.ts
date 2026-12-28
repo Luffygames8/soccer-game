@@ -1,4 +1,5 @@
 import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, WAGE_PAUSE, SENIOR_MIN, WINDOWS, type Role, YEAR } from './rules';
+import { moveRefusal, renewalRefusal } from './personality';
 import type { Bid, GameState, Person, Signing } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -240,6 +241,8 @@ export function renewError(s: GameState, p: Person): string | null {
   // A squad over the maximum comes down by departures, so match-day extras are not kept on.
   if (seniorPlaces(s, p.clubId) > SENIOR_MAX && s.emergencies.some((e) => e.personId === p.id)) return 'The squad is over its maximum';
   if (p.contract.until > s.season) return 'Their contract is not expiring this season';
+  const refused = renewalRefusal(s, p);
+  if (refused) return refused;
   const rise = roundWage(wageDemand(s, p)) - p.contract.wage;
   if (spendable(s, p.clubId, rise).wageRoom < 0) return 'No room under the weekly wage cap';
   return needsCover(s, p.clubId, p) ? null : fundingError(s, p.clubId, rise);
@@ -439,6 +442,11 @@ export function userBid(s: GameState, personId: string, fee: number, offered?: n
   const rival = members(s, s.userClub, 'senior').filter((x) => x.role === p.role).map(ovr);
   if (rival.length && Math.max(...rival) >= ovr(p) + 6) {
     newBid(s, s.userClub, p, fee, wage, 'The player declined: too little chance of playing').status = 'rejected';
+    return null;
+  }
+  const stepDown = moveRefusal(s, p, s.userClub);
+  if (stepDown) {
+    newBid(s, s.userClub, p, fee, wage, stepDown).status = 'rejected';
     return null;
   }
   if (wage < bidWage(s, p)) {

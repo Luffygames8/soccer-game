@@ -3,7 +3,7 @@ import type { GameState } from './types';
 import { FIXTURE_SCHEMA, SCHEMA } from './generate';
 import { isPrice } from './money';
 import { COACHING, SPONSOR_RANGE, PROJECTS } from './rules';
-import { APPROACH, FAMILIES, FORMATIONS, ROLES, ROUND_DAYS, RULES_VERSION, YEAR, type Role } from './rules';
+import { APPROACH, FAMILIES, FORMATIONS, ROLES, ROUND_DAYS, RULES_VERSION, YEAR, TALK, type Role } from './rules';
 
 export class SaveError extends Error {}
 /** Written by a newer version of the game: it must be left exactly as it is. */
@@ -254,6 +254,15 @@ function check(s: Obj): void {
       need(Array.isArray(f.personIds) && (f.personIds as unknown[]).every((id) => typeof id === 'string' && Object.hasOwn(s.people as Obj, id)), 'search result names');
     }
   }
+  if (s.pledges !== undefined) for (const row of list(s.pledges, 'promises to players')) {
+    const x = obj(row, 'promise to a player');
+    fields(x, 'promise to a player', ['made', 'roundsLeft', 'minutes'], ['id']);
+    person(x.personId, 'promise to a player');
+    // Players only ever ask the manager, and the counts only ever run down from the agreed terms.
+    need(x.clubId === s.userClub && Number.isInteger(x.minutes) && (x.minutes as number) >= 0 && (x.minutes as number) <= TALK.rounds * 120
+      && Number.isInteger(x.roundsLeft) && (x.roundsLeft as number) >= 0 && (x.roundsLeft as number) <= TALK.rounds, 'promise to a player');
+    need((x.kind === 'minutes' || x.kind === 'promotion') && ['open', 'kept', 'broken', 'void'].includes(x.status as string), 'promise to a player');
+  }
   if (s.youth !== undefined) {
     const y = obj(s.youth, 'academy season');
     need(Number.isInteger(y.season) && (y.season as number) >= 0 && (y.season as number) <= (s.season as number), 'academy season');
@@ -300,6 +309,7 @@ function check(s: Obj): void {
       fields(d, 'decision', ['deadline']);
       rows(d.options, 'decision');
       person(x.personId, 'decision'); club(x.clubId, 'decision');
+      if (x.type === 'talk') need(d.chosen === null || d.chosen === 'staff' || (d.options as Obj[]).some((o) => o.id === d.chosen), 'decision');
     }
   }
   for (const a of rows(s.awards, 'awards')) {

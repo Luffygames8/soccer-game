@@ -61,7 +61,8 @@ async function run(width, height, recruit) {
     await page.waitForTimeout(520);
     for (let i = 0; i < 12 && await paused.count(); i++) {
       const interview = page.locator('.screen .card.urgent', { hasText: 'then staff handle it' });
-      if (await interview.count()) { await interview.first().getByRole('button').first().click(); counts.interviews++; }
+      // A talk or an interview: take its first answer, which for a talk is the promise.
+      if (await interview.count()) { await interview.first().locator('.options button').first().click(); counts.interviews++; }
       else { await button('Decline all offers').click(); counts.declinedAll++; }
     }
   };
@@ -1122,10 +1123,144 @@ async function beforeCompetition(width, height) {
   await page.getByRole('tab', { name: 'Prospects' }).click();
   await page.locator('.screen button.row:has(.portrait)').first().click();
   check((await page.locator('.screen').textContent()).includes('starts next season'), `${tag}: player page lacks the next-season line`);
+  check(!(await page.locator('.screen').textContent()).includes('What they want'), `${tag}: wishes shown before rules 8`);
+  await context.close();
+}
+
+/** Play until a player asks for a word, make the promise, follow it on their page and keep it through a reload. */
+async function playerTalk(width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: true });
+  // A repeatable career, so the talk turns up in the same place every run.
+  await context.addInitScript(() => { crypto.getRandomValues = (a) => { a[0] = 2026 * 2; return a; }; });
+  const page = await context.newPage();
+  page.on('dialog', (d) => d.accept());
+  page.on('pageerror', (e) => failures.push(`${width} talk: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width} talk: console ${m.text()}`); });
+  const tag = `${width}-talk`;
+  const tab = (name) => page.locator('nav').getByRole('button', { name, exact: true }).click();
+  const button = (name) => page.getByRole('button', { name }).first();
+  const screen = page.locator('.screen');
+  const saved = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const req = indexedDB.open('football-annual', 1);
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction('career');
+      const current = tx.objectStore('career').get('current');
+      tx.oncomplete = () => { req.result.close(); resolve(JSON.parse(current.result)); };
+    };
+  }));
+  const layout = async (name) => {
+    const bad = await page.evaluate(() => {
+      const main = document.querySelector('.screen');
+      return {
+        overflow: main.scrollWidth > main.clientWidth,
+        clipped: [...main.querySelectorAll('button, .col, h1, h2, b, small')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline').map((e) => e.textContent.slice(0, 30)),
+        small: [...main.querySelectorAll('.card button, .row')].filter((e) => { const r = e.getBoundingClientRect(); return e.tagName === 'BUTTON' && (r.height < 44 || r.width < 44); }).map((e) => e.textContent.slice(0, 20)),
+      };
+    });
+    check(!bad.overflow, `${tag} ${name}: horizontal overflow`);
+    check(!bad.clipped.length, `${tag} ${name}: clipped ${bad.clipped.slice(0, 4).join(' | ')}`);
+    check(!bad.small.length, `${tag} ${name}: targets under 44px ${bad.small.slice(0, 4).join(' | ')}`);
+    await page.screenshot({ path: `${shots}/${tag}-${name}.png` });
+  };
+  const hidden = async (when) => check(!/ambition|professionalism|resilience|outspoken|loyalty|temperament|ceiling|undefined|NaN/i.test(await screen.innerText()), `${tag} ${when}: hidden detail or broken text`);
+  const play = async () => {
+    await tab('Home');
+    // Answers within half a second of Play are ignored as part of the same double tap.
+    await page.waitForTimeout(520);
+    if (await button('Decline all offers').count()) await button('Decline all offers').click();
+    await page.waitForTimeout(520);
+    await button('Play match').click();
+    await page.waitForTimeout(100);
+    await tab('Home');
+  };
+  const card = page.locator('.screen .card.talk');
+  const pledgeCard = page.locator('.screen .card.pledge');
+
+  await page.goto(url);
+  await button('Play match').waitFor();
+  for (let i = 0; i < 12 && !await card.count(); i++) await play();
+  if (!await card.count()) { failures.push(`${tag}: no talk appeared`); await context.close(); return; }
+  const story = (await saved()).stories.find((x) => x.type === 'talk' && !x.decision.chosen);
+  const person = (await saved()).people[story.personId];
+  const text = await card.innerText();
+  check(text.includes(story.body) && /Answer by S1 · W\d+: \d+ days left/.test(text), `${tag}: card lacks their words or deadline`);
+  check(await card.locator('.option').count() === 3 && (await card.locator('.option small').allTextContents()).every((t) => t.length > 10), `${tag}: options lack consequences`);
+  check(await button('Play match').isDisabled(), `${tag}: Play open with a talk about to lapse`);
+  await hidden('home');
+  await card.evaluate((el) => el.scrollIntoView());
+  await layout('card');
+
+  await card.locator('button.row').click();
+  await page.locator('.identity h2').waitFor();
+  check((await screen.innerText()).includes('What they want:') && await button('Answer on Home').count() === 1, `${tag}: player page lacks the wish or the waiting talk`);
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  const promise = card.locator('.option').first();
+  await promise.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  check(await promise.evaluate((e) => e === document.activeElement && getComputedStyle(e).outlineStyle !== 'none'), `${tag}: answer has no visible focus`);
+  await page.waitForTimeout(520);
+  await promise.press('Enter');
+  const after = await saved();
+  const pledge = after.pledges?.find((x) => x.personId === person.id);
+  check(after.pledges?.length === 1 && pledge.status === 'open', `${tag}: promise not saved once`);
+  check(await card.count() === 0 && await button('Play match').isEnabled(), `${tag}: talk still holding the calendar`);
+  await layout('answered');
+  const open = async () => {
+    await tab('Home');
+    await page.locator('.screen button.row[role="status"]').click();
+    await pledgeCard.waitFor();
+  };
+  await open();
+  const minutes = pledge.kind === 'minutes';
+  check((await pledgeCard.innerText()).includes(minutes ? '0 of 270 minutes · 4 matches left' : '4 matches left'), `${tag}: new promise reads wrong`);
+  await pledgeCard.scrollIntoViewIfNeeded();
+  await layout('promise-new');
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  await play();
+  const now = (await saved()).pledges.find((x) => x.id === pledge.id);
+  const show = async () => {
+    await tab(person.squad === 'academy' ? 'Academy' : 'Squad');
+    if (person.squad === 'academy') await page.getByRole('tab', { name: 'Prospects' }).click();
+    await page.locator('.screen .row:has(.portrait)', { hasText: `${person.first[0]}. ${person.last}` }).first().click();
+    // A starter's row opens the swap list first.
+    if (await button('Open profile').count()) await button('Open profile').click();
+  };
+  await show();
+  const progress = async (when) => {
+    if (now.status === 'open') {
+      const t = await pledgeCard.innerText();
+      check(t.includes(`${now.roundsLeft} match`) && (!minutes || (t.includes(`${now.minutes} of 270 minutes`) && await pledgeCard.getByRole('progressbar').getAttribute('aria-valuenow') === String(now.minutes))), `${tag} ${when}: progress differs from the save (${t})`);
+      await pledgeCard.scrollIntoViewIfNeeded();
+    } else check((await screen.innerText()).includes(now.status === 'kept' ? 'Kept' : 'Broken'), `${tag} ${when}: closed promise not listed`);
+    await hidden(when);
+  };
+  await progress('after a match');
+  await layout('promise-progress');
+  await page.reload();
+  await page.locator('.clubbar').waitFor();
+  check(JSON.stringify((await saved()).pledges.find((x) => x.id === pledge.id)) === JSON.stringify(now), `${tag}: reload changed the promise`);
+  await show();
+  await progress('after reload');
+
+  for (let i = 0; i < 6 && (await saved()).pledges.find((x) => x.id === pledge.id).status === 'open'; i++) await play();
+  const closed = (await saved()).pledges.find((x) => x.id === pledge.id);
+  check(closed.status === 'kept' || closed.status === 'broken', `${tag}: promise never closed (${closed.status})`);
+  await show();
+  const line = screen.locator('.timeline li', { hasText: closed.status === 'kept' ? '✓ Kept' : '✕ Broken' });
+  check(await line.count() === 1 && await pledgeCard.count() === 0, `${tag}: past promise not listed`);
+  await line.scrollIntoViewIfNeeded();
+  await layout(`promise-${closed.status}`);
+  console.log(`${tag}: ${pledge.kind} promise ${closed.status}`);
   await context.close();
 }
 
 await beforeCompetition(375, 812);
+await playerTalk(375, 812);
+await playerTalk(430, 932);
 await hiddenFigures(375, 812);
 await hiddenFigures(430, 932);
 await run(375, 812, true);

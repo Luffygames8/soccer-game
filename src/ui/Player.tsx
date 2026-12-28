@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, YOUTH } from '../sim/rules';
+import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, TALK, YOUTH } from '../sim/rules';
+import { talksOn, WISH_TEXT, wishOf } from '../sim/personality';
 import { youthLine, youthNudge, youthOn, youthRating } from '../sim/youth';
 import { gbp } from '../sim/money';
 import { tripDays } from '../sim/projects';
@@ -79,6 +80,34 @@ function FormNote({ person }: { person: Person }) {
     : nudge > 0.3 ? 'Academy form strengthens the case for promotion.'
       : nudge < -0.3 ? 'Academy form argues for waiting.'
         : 'Academy form: nothing decisive either way.'}</p>;
+}
+
+/** What one of your own players says they want, and any promise made to them. Never the traits behind it. */
+function Wants({ person }: { person: Person }) {
+  const { s, go } = useGame();
+  if (!talksOn(s)) return null;
+  const made = (s.pledges ?? []).filter((x) => x.personId === person.id && x.clubId === s.userClub);
+  const open = made.find((x) => x.status === 'open');
+  const past = made.filter((x) => x.status === 'kept' || x.status === 'broken').sort((a, b) => b.made - a.made);
+  const waiting = s.stories.some((x) => x.type === 'talk' && x.personId === person.id && x.decision && !x.decision.chosen);
+  const terms = (kind: string) => (kind === 'minutes' ? `${TALK.minutes} minutes in ${TALK.rounds} matches` : `promotion within ${TALK.rounds} matches`);
+  const left = (n: number) => `${n} ${n === 1 ? 'match' : 'matches'} left`;
+  return (
+    <Section title="Player's wishes">
+      <p className="pad"><b>What they want:</b> {WISH_TEXT[wishOf(s.seed, person)]}.</p>
+      {waiting && <div className="card urgent"><p><b>They are waiting for your answer.</b></p><button className="secondary wide" onClick={() => go({ name: 'home' })}>Answer on Home</button></div>}
+      {open && (
+        <div className="card pledge">
+          <p><b>Open promise: {terms(open.kind)}</b></p>
+          {open.kind === 'minutes' ? <>
+            <p>{open.minutes} of {TALK.minutes} minutes · {left(open.roundsLeft)}</p>
+            <div className="bar" role="progressbar" aria-label="Promised minutes played" aria-valuemin={0} aria-valuemax={TALK.minutes} aria-valuenow={Math.min(open.minutes, TALK.minutes)}><i style={{ width: `${Math.min(100, (open.minutes / TALK.minutes) * 100)}%` }} /></div>
+          </> : <p>{left(open.roundsLeft)} to promote them.</p>}
+        </div>
+      )}
+      {past.length > 0 && <ul className="timeline">{past.map((x) => <li key={x.id}><b>{x.status === 'kept' ? '✓ Kept' : '✕ Broken'}</b> {terms(x.kind)} · made {dateLabel(x.made)}</li>)}</ul>}
+    </Section>
+  );
 }
 
 /** The last five matches this player actually played, read from the stored results. */
@@ -315,6 +344,7 @@ export function Player({ id }: { id: string }) {
 
           {mine && (
             <>
+              <Wants person={p} />
               <Section title="Development">
                 <p className="pad">{debut !== undefined ? (debut < 0 ? 'Senior debut came before this career.' : `Senior debut ${dateLabel(debut)}.`) : 'No senior debut yet.'} Trust {Math.round(p.trust)} · Confidence {Math.round(p.confidence)}</p>
               </Section>

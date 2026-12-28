@@ -1,4 +1,4 @@
-import { FORMATIONS, LAST_DAY, YEAR } from '../sim/rules';
+import { FORMATIONS, LAST_DAY, TALK, YEAR } from '../sim/rules';
 import { blocking, expiringContracts } from '../sim/decisions';
 import { table } from '../sim/table';
 import { DOMESTIC, leagueOf } from '../sim/leagues';
@@ -6,7 +6,7 @@ import { nextFixture } from '../sim/season';
 import { lineupProblems } from '../sim/squad';
 import { gbp, spendable } from '../sim/money';
 import { Crest, Stadium } from './art';
-import { Section, Stats, useGame } from './common';
+import { PlayerRow, Section, Stats, useGame } from './common';
 import { dateLabel, ordinal, weekLabel } from './view';
 
 export function TableRows({ full, league }: { full?: boolean; league?: string }) {
@@ -33,6 +33,14 @@ export function TableRows({ full, league }: { full?: boolean; league?: string })
   );
 }
 
+/** What each answer to a player leads to, in words. The sizes of the effects are not the manager's to see. */
+function consequence(choice: string, staffPick: boolean) {
+  if (choice === 'pledge-minutes') return `Trust rises now, and falls sharply if broken. Matches missed injured do not count.${staffPick ? ' Your staff will pick them until it is met.' : ''}`;
+  if (choice === 'pledge-promotion') return 'Trust rises now. Promote them in time, or it falls sharply.';
+  if (choice === 'honest') return 'No promise. They may respect it or take it badly.';
+  return 'No promise, and nothing changes.';
+}
+
 export function Home() {
   const { s, act, go } = useGame();
   const club = s.clubs[s.userClub];
@@ -42,6 +50,8 @@ export function Home() {
   const problems = s.delegation.lineup ? [] : lineupProblems(s, s.userClub, s.lineup);
   const offers = s.bids.filter((b) => b.status === 'open' && b.seller === s.userClub);
   const decisions = s.stories.filter((x) => x.decision && !x.decision.chosen);
+  // What came of a talk answered today, so the card does not just vanish.
+  const talked = s.stories.filter((x) => x.type === 'talk' && x.day === s.day && x.decision?.chosen);
   const pausing = nextFixture(s) ? blocking(s, nextFixture(s)!.day) : blocking(s, s.season * YEAR + LAST_DAY);
   const expiring = expiringContracts(s);
   const queued = [
@@ -87,12 +97,36 @@ export function Home() {
           </div>
         </div>
       ))}
-      {decisions.map((d) => (
-        <div key={d.id} className="card urgent">
-          <p><b>{d.headline}</b></p>
-          <p className="meta">Answer by {dateLabel(d.decision!.deadline)}: {Math.max(0, d.decision!.deadline - s.day)} days left, then staff handle it.</p>
-          <div className="btn-row">{d.decision!.options.map((o) => <button key={o.id} className="secondary" onClick={() => act({ type: 'decide', storyId: d.id, choice: o.id })}>{o.label}</button>)}</div>
-        </div>
+      {decisions.map((d) => {
+        const due = <p className="meta">Answer by {dateLabel(d.decision!.deadline)}: {Math.max(0, d.decision!.deadline - s.day)} days left, then staff handle it.</p>;
+        const answer = (choice: string) => act({ type: 'decide', storyId: d.id, choice });
+        if (d.type !== 'talk') return (
+          <div key={d.id} className="card urgent">
+            <p><b>{d.headline}</b></p>
+            {due}
+            <div className="btn-row options">{d.decision!.options.map((o) => <button key={o.id} className="secondary" onClick={() => answer(o.id)}>{o.label}</button>)}</div>
+          </div>
+        );
+        const who = s.people[d.personId!];
+        return (
+          <div key={d.id} className="card urgent talk" role="group" aria-label={d.headline}>
+            <p><b>{d.headline}</b></p>
+            <PlayerRow person={who} sub={`${who.squad === 'academy' ? 'Academy' : 'Senior'} ${who.role} · open player`} cols={[<span aria-hidden="true">›</span>]} />
+            <p>{d.body}</p>
+            {due}
+            <div className="options">{d.decision!.options.map((o) => (
+              <button key={o.id} className="secondary option" onClick={() => answer(o.id)}>
+                <b>{o.id === 'pledge-minutes' ? `Promise ${TALK.minutes} minutes in ${TALK.rounds} matches` : o.label}</b>
+                <small>{consequence(o.id, s.delegation.lineup)}</small>
+              </button>
+            ))}</div>
+          </div>
+        );
+      })}
+      {talked.map((d) => (
+        <button key={d.id} className="row" role="status" onClick={() => go({ name: 'player', id: d.personId! })}>
+          <span className="who"><b>Talk with {s.people[d.personId!].first} {s.people[d.personId!].last}</b><small>{d.effects.join(' · ')}</small></span><span aria-hidden="true">›</span>
+        </button>
       ))}
 
       {queued.length > 0 && <p className="meta pad">Agreed, joining when the window opens: {queued.map((x) => `${s.people[x.personId].last} (${gbp(x.fee)})`).join(', ')}. Their fees and wages are set aside.</p>}

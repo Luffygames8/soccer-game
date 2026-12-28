@@ -228,6 +228,8 @@ export interface GameState {
   coaching?: CoachingPlace[];
   /** This season's academy results by senior fixture id. */
   youth?: { season: number; results: Record<string, [number, number]> };
+  /** Promises made to players in conversation. */
+  pledges?: { id: string; personId: string; clubId: string; kind: 'minutes' | 'promotion'; made: number; roundsLeft: number; minutes: number; status: 'open' | 'kept' | 'broken' | 'void' }[];
   youthHistory?: { season: number; league?: string; champion: string; userRank: number | null; best: string | null }[];
   /** Only in the two-league test world. */
   leagues?: League[];
