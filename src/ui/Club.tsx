@@ -11,7 +11,8 @@ import { Header, PlayerRow, Section, Stats, Tabs, useGame } from './common';
 import { dateLabel, ordinal, playerAge, seasonLabel } from './view';
 
 function HallOfFame() {
-  const { s, act, go } = useGame();
+  const { s, act, go, tab } = useGame();
+  const [, setAcademyView] = tab('academy', 'Prospects');
   const mine = s.inductions.filter((i) => i.clubId === s.userClub);
   const boosts = boostsFor(s, s.userClub);
   const retired = Object.values(s.people).filter((p) => p.squad === 'retired' && clubsOf(p).includes(s.userClub) && !inducted(s, p.id, s.userClub))
@@ -40,6 +41,7 @@ function HallOfFame() {
           </article>
         );
       })}
+      <button className="link pad" onClick={() => { setAcademyView('Alumni'); go({ name: 'academy' }); }}>Follow your academy graduates in Academy &gt; Alumni</button>
       {retired.length > 0 && (
         <Section title="Retired, not yet honoured">
           {retired.map(({ p, score }) => {

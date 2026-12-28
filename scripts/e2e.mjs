@@ -88,6 +88,77 @@ async function run(width, height, recruit) {
     }
     throw new Error(`${tag}: could not finish the season`);
   };
+  /** A player's illustrated timeline, then an academy release followed on the Alumni tab, both kept through a reload. */
+  const careerStories = async () => {
+    const sized = async (locator, what) => check(await locator.evaluateAll((els) => els.every((e) => e.getBoundingClientRect().height >= 44)), `${tag}: ${what} under 44px`);
+    const rows = page.locator('.screen button.row:has(.portrait)');
+    const called = (p) => `${p.first[0]}. ${p.last}`;
+    const storyOf = async (from, p) => {
+      await tab(from);
+      if (from === 'Academy') await page.getByRole('tab', { name: 'Prospects' }).click();
+      await rows.filter({ hasText: called(p) }).first().click();
+      // A starter's row opens the swap list first.
+      if (await button('Open profile').count()) await button('Open profile').click();
+      await page.getByRole('tab', { name: 'Career' }).click();
+      return page.locator('.screen section', { hasText: 'Career story' });
+    };
+    let s = await saved();
+    const debutant = Object.values(s.people).find((p) => p.clubId === s.userClub && p.squad === 'senior' && s.milestones.some((m) => m.personId === p.id && m.type === 'debut'));
+    if (debutant) {
+      const part = await storyOf('Squad', debutant);
+      check(await part.locator('li.key', { hasText: 'First-team debut' }).count() === 1, `${tag}: debut not marked as a key moment`);
+      check(await part.locator('h3').count() > 0 && await page.locator('.screen section', { hasText: 'Career totals' }).count() === 1, `${tag}: seasons or totals missing`);
+      const before = await part.textContent();
+      await part.locator('li.key').first().scrollIntoViewIfNeeded();
+      await layout('career-story');
+      await page.reload();
+      await page.locator('.clubbar').waitFor();
+      check(await (await storyOf('Squad', debutant)).textContent() === before, `${tag}: career story changed on reload`);
+    } else note('no debut recorded for a current senior, timeline key moment not checked');
+
+    s = await saved();
+    const kids = Object.values(s.people).filter((p) => p.clubId === s.userClub && p.squad === 'academy');
+    let gone;
+    for (const kid of kids) {
+      await tab('Academy');
+      await page.getByRole('tab', { name: 'Prospects' }).click();
+      await rows.filter({ hasText: called(kid) }).first().click();
+      await page.getByRole('tab', { name: 'Overview' }).click();
+      if (await button('Release').isDisabled()) continue;
+      await button('Release').click();
+      await page.waitForTimeout(400);
+      if ((await saved()).people[kid.id].clubId !== s.userClub) { gone = kid; break; }
+    }
+    if (!gone) { failures.push(`${tag}: no academy player could be released for the alumni check`); return; }
+    const alumniTab = async () => {
+      await tab('Academy');
+      await page.getByRole('tab', { name: 'Alumni' }).click();
+      return page.locator('.screen section', { hasText: 'Alumni' }).last();
+    };
+    let list = await alumniTab();
+    const panel = page.locator('.screen .recognition');
+    check(await panel.count() === 1 && (await panel.textContent()).includes('no gameplay bonus'), `${tag}: recognition panel missing`);
+    check(await list.locator('button.row', { hasText: called(gone) }).count() === 1 || await list.getByText(/And \d+ more/).count() === 1, `${tag}: released player not among alumni`);
+    check(await list.locator('button.row').count() <= 30, `${tag}: alumni list not capped`);
+    await sized(list.locator('button.row'), 'alumni rows');
+    const text = await list.textContent();
+    await layout('alumni');
+    await page.reload();
+    await page.locator('.clubbar').waitFor();
+    list = await alumniTab();
+    check(await list.textContent() === text, `${tag}: alumni changed on reload`);
+    await list.locator('button.row').first().click();
+    await page.getByRole('tab', { name: 'Career' }).click();
+    check(await page.locator('.screen ol.story li').count() > 0, `${tag}: alumnus has no career story`);
+    await layout('alumnus-story');
+    await tab('Club');
+    await page.getByRole('tab', { name: 'Legacy' }).click();
+    const link = button('Follow your academy graduates');
+    await sized(link, 'alumni link');
+    await link.click();
+    check(await page.locator('.screen .recognition').count() === 1, `${tag}: Club link did not open Alumni`);
+    await page.getByRole('tab', { name: 'Prospects' }).click();
+  };
   const reloadTwiceUnchanged = async (when) => {
     const before = await records();
     check(!!before.current && !!before.backup, `${tag} ${when}: missing current or backup record`);
@@ -515,6 +586,8 @@ async function run(width, height, recruit) {
     const row = page.locator('.screen .row', { hasText: signed.split(' ').pop() }).first();
     check(await row.count() > 0, `${tag}: signing gone in season two`);
   }
+
+  await careerStories();
 
   // Offline reload from cache.
   await page.reload();

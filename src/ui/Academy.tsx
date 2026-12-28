@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CoachingPlace, Person } from '../sim/types';
-import { COACHING, YOUTH } from '../sim/rules';
+import { CAREER, COACHING, YOUTH } from '../sim/rules';
 import { planned } from '../sim/plans';
 import { percent, planName, Progress, seasonChange } from './Plan';
 import { candidates, coachingDelegated, firstTraining, hasPlaces, placesOf } from '../sim/coaching';
@@ -9,9 +9,11 @@ import { members } from '../sim/squad';
 import { ovr } from '../sim/ratings';
 import { promoteError } from '../sim/market';
 import { DOMESTIC, leagueOf } from '../sim/leagues';
+import { academyRecognition, alumni, appearances, goalsScored } from '../sim/careers';
 import { youthLeaders, youthLine, youthOn, youthRating, youthTable } from '../sim/youth';
 import { Portrait, Stadium } from './art';
 import { Header, PlayerRow, Section, Stats, Tabs, useGame } from './common';
+import { story } from './Story';
 import { ability, name, playerAge, seasonLabel, shortName, dateLabel } from './view';
 
 /** The two named places. The sim does not record who picked each one, only who is choosing now. */
@@ -204,6 +206,51 @@ function Competition() {
   );
 }
 
+const SHOWN = 30;
+
+/** Where former academy players are now, and what the academy has to show for itself. A record only. */
+function Alumni({ away }: { away: Person[] }) {
+  const { s } = useGame();
+  const r = academyRecognition(s);
+  const honours = (id: string) => {
+    const mine = s.milestones.filter((m) => m.personId === id);
+    const count = (types: string[], one: string, many: string) => {
+      const n = mine.filter((m) => types.includes(m.type)).length;
+      return n ? `${n} ${n === 1 ? one : many}` : '';
+    };
+    return [count(['award', 'award-youth', 'academy-honour'], 'award', 'awards'), count(['title'], 'league title', 'league titles'),
+      mine.some((m) => m.type === 'induction') ? 'Hall of Fame' : ''].filter(Boolean).join(' · ');
+  };
+  const rest = away.length - SHOWN;
+  return (
+    <>
+      <Section title="Academy recognition">
+        <div className="card recognition">
+          <p><b className="verdict">{r.tier}</b></p>
+          <Stats items={[[r.graduates, 'Graduates'], [r.debuts, 'Played senior'], [r.regulars, `${CAREER.regular}+ apps`], [r.honoured, 'Award winners']]} />
+          <p className="meta">Counts everyone from your academy, here or away. It is a record only, with no gameplay bonus.</p>
+        </div>
+      </Section>
+      <Section title="Alumni">
+        {away.slice(0, SHOWN).map((p) => {
+          const apps = appearances(p), goals = goalsScored(p);
+          const won = honours(p.id);
+          const last = story(s, p).at(-1);
+          const where = p.clubId ? s.clubs[p.clubId].name : p.squad === 'retired' ? 'Retired' : p.squad === 'departed' ? 'Left the game' : 'Unattached';
+          return <PlayerRow key={p.id} person={p} sub={<>
+            <span className="under">{where} · {playerAge(s, p)}</span>
+            <span className="under">{apps} league {apps === 1 ? 'app' : 'apps'} · {goals} {goals === 1 ? 'goal' : 'goals'}</span>
+            {won && <span className="under honours">{won}</span>}
+            {last && <span className="under">Latest: {last.text}{last.day >= 0 ? ` (${dateLabel(last.day)})` : ''}</span>}
+          </>} />;
+        })}
+        {rest > 0 && <p className="meta pad">And {rest} more, with fewer appearances.</p>}
+        {!away.length && <p className="empty">Graduates who move on will be followed here.</p>}
+      </Section>
+    </>
+  );
+}
+
 export function Academy() {
   const { s, go, tab } = useGame();
   const [view, setView] = tab('academy', 'Prospects');
@@ -211,12 +258,12 @@ export function Academy() {
   const seniors = members(s, s.userClub, 'senior');
   const bar = [...seniors].sort((a, b) => ovr(b) - ovr(a))[17];
   const ready = kids.filter((p) => bar && ovr(p) >= ovr(bar) - 4);
-  const alumni = Object.values(s.people).filter((p) => (p.trainingDays[s.userClub] ?? 0) > 0 && p.clubId !== s.userClub && s.transfers.some((t) => t.personId === p.id && t.from === s.userClub));
+  const away = alumni(s);
   return (
     <>
       <Header title="Academy" />
       <Stadium club={s.clubs[s.userClub]} training />
-      <Stats items={[[`${kids.length}/12`, 'Players'], [ready.length, 'Ready'], [alumni.length, 'Alumni away']]} />
+      <Stats items={[[`${kids.length}/12`, 'Players'], [ready.length, 'Ready'], [away.length, 'Alumni away']]} />
       <Tabs value={view} onChange={setView} items={['Prospects', 'Training', 'Competition', 'Alumni']} />
       {view === 'Prospects' && <>
         <Coaching />
@@ -228,10 +275,7 @@ export function Academy() {
       </>}
       {view === 'Training' && <Training kids={kids} />}
       {view === 'Competition' && <Competition />}
-      {view === 'Alumni' && <>
-        {alumni.map((p) => <PlayerRow key={p.id} person={p} sub={p.clubId ? s.clubs[p.clubId].short : p.squad === 'retired' ? 'Retired' : 'Unattached'} cols={[playerAge(s, p)]} />)}
-        {!alumni.length && <p className="empty">Graduates who move on will be followed here.</p>}
-      </>}
+      {view === 'Alumni' && <Alumni away={away} />}
     </>
   );
 }

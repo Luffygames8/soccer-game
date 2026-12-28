@@ -12,7 +12,7 @@ import { pendingDecisions } from '../src/sim/decisions';
 import { decide } from '../src/sim/media';
 import { minutesShare, moveRefusal, renewalRefusal, talkRound, talksOn, wishOf } from '../src/sim/personality';
 import { promote, promoteError, renewError } from '../src/sim/market';
-import { COVERAGE, ROLE_LINE, ROUND_DAYS, SENIOR_MAX, SENIOR_MIN, TALK, YEAR } from '../src/sim/rules';
+import { COVERAGE, ROLE_LINE, ROUND_DAYS, SENIOR_MAX, SENIOR_MIN, TALK, YEAR, RULES_VERSION } from '../src/sim/rules';
 import { parseSave, serialize, SaveError } from '../src/sim/save';
 import { ovr } from '../src/sim/ratings';
 import { members } from '../src/sim/squad';
@@ -624,7 +624,7 @@ describe('rules 7 has none of it', () => {
     }
     // The rules move to the current version at this rollover, so talks start the season after (STATUS: rules change at rollover).
     s = endSeason(s, null);
-    expect(s.rules).toBe(8);
+    expect(s.rules).toBe(RULES_VERSION);
     expect(talksOn(s)).toBe(true);
   });
 

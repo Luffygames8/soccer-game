@@ -1,4 +1,5 @@
 import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
+import { graduateReport, joinedAcademy, matchMoments } from './careers';
 import { closeTalks, renewalRefusal, talkRound } from './personality';
 import { closeYouthSeason, playYouthRound, pruneYouth, youthNudge } from './youth';
 import { quietSeasons, setback } from './spells';
@@ -147,6 +148,7 @@ function recordMatch(s: GameState, f: Fixture): void {
       p.debut[m.clubId] = s.day;
       addMilestone(s, p.id, m.clubId, 'debut', `First-team debut against ${s.clubs[f.home === m.clubId ? f.away : f.home].short}`);
     }
+    matchMoments(s, p, m.clubId, m);
   }
 }
 
@@ -440,6 +442,7 @@ export function rollover(s: GameState): void {
   }
   closeYouthSeason(s);
   closeTalks(s);
+  graduateReport(s);
   compact(s);
   s.season++;
   s.day = s.season * YEAR;
@@ -469,6 +472,7 @@ export function rollover(s: GameState): void {
       p.clubId = c; p.squad = 'academy'; p.discoveredBy = c;
       s.people[id] = p;
       if (c === s.userClub) intake++;
+      joinedAcademy(s, p);
     }
   }
   fillPool(s, 0, taken);

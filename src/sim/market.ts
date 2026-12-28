@@ -1,4 +1,5 @@
 import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, WAGE_PAUSE, SENIOR_MIN, WINDOWS, type Role, YEAR } from './rules';
+import { joinedAcademy } from './careers';
 import { moveRefusal, renewalRefusal } from './personality';
 import type { Bid, GameState, Person, Signing } from './types';
 import { Rng, clamp } from './rng';
@@ -82,6 +83,8 @@ function cancelled(s: GameState, p: Person, dealId: string): void {
 export function move(s: GameState, p: Person, to: string | null, squad: Person['squad'], fee: number): void {
   const from = p.clubId;
   if (from !== to) {
+    // The opening squad's youngsters have no arrival on record: note where they came from as they leave.
+    if (p.squad === 'academy') joinedAcademy(s, p, 'Came through');
     s.transfers.push({ day: s.day, personId: p.id, from, to, fee });
     for (const pr of s.promises) if (pr.personId === p.id && pr.status === 'open') { pr.status = 'broken'; }
     // Any other deal for this player ends here, which releases whatever it was holding.
@@ -170,6 +173,7 @@ export function signTrial(s: GameState, clubId: string, personId: string, to: 's
   p.contract = to === 'senior' ? { wage, until: s.season + 2 } : null;
   p.discoveredBy ??= clubId;
   addMilestone(s, p.id, clubId, 'signed', `Joined ${s.clubs[clubId].name}${to === 'academy' ? ' academy' : ''}`);
+  if (to === 'academy') joinedAcademy(s, p);
 }
 
 /** Why a senior trial signing cannot be agreed now for the next window, or null. */

@@ -15,6 +15,7 @@ import { ovr } from '../sim/ratings';
 import type { Person } from '../sim/types';
 import { Portrait } from './art';
 import { DevelopmentPlan } from './Plan';
+import { CareerStory } from './Story';
 import { Header, Section, Stats, Tabs, useGame } from './common';
 import { ability, dateLabel, moneyEstimate, name, playerAge, seasonLabel } from './view';
 
@@ -138,13 +139,10 @@ function LastFive({ person }: { person: Person }) {
 function Career({ person }: { person: Person }) {
   const { s } = useGame();
   const abroad = !sameMarket(s, s.userClub, person);
-  const milestones = s.milestones.filter((m) => m.personId === person.id).sort((a, b) => a.day - b.day);
   const lines = [...person.seasons].sort((a, b) => b.season - a.season);
   const moves = s.transfers.filter((t) => t.personId === person.id);
   // Clubs' own sales are priced at the seller's true threshold, so only deals the manager was party to show a fee.
   const ours = (t: { from: string | null; to: string | null }) => t.from === s.userClub || t.to === s.userClub;
-  const told = (m: { day: number; type: string; text: string }) =>
-    m.type === 'transfer' && !moves.some((t) => t.day === m.day && ours(t)) ? m.text.replace(/ for £.*$/, ' · fee undisclosed') : m.text;
   const report = s.dossiers[person.id]?.observations;
   // Your own club's places only. Anything small reads the same, so no figure hints at room to grow.
   const coaching = (s.coaching ?? []).filter((x) => x.personId === person.id && x.clubId === s.userClub && x.started).sort((a, b) => b.season - a.season);
@@ -164,10 +162,7 @@ function Career({ person }: { person: Person }) {
         {!lines.length && <p className="empty">No senior appearances yet.</p>}
       </Section>
       <AcademyRecord person={person} />
-      <Section title="Milestones">
-        <ul className="timeline">{milestones.map((m) => <li key={m.id}><b>{dateLabel(m.day)}</b> {told(m)}</li>)}</ul>
-        {!milestones.length && <p className="empty">Nothing recorded yet.</p>}
-      </Section>
+      <CareerStory s={s} person={person} />
       {moves.length > 0 && <Section title="Moves"><ul className="timeline">{moves.map((t, i) => <li key={i}><b>{dateLabel(t.day)}</b> {t.from ? s.clubs[t.from].short : 'Unattached'} → {t.to ? s.clubs[t.to].short : 'Unattached'}{t.fee && !abroad ? (ours(t) ? ` · ${gbp(t.fee)}` : ' · fee undisclosed') : ''}</li>)}</ul></Section>}
       {report && report.length > 0 && (
         <Section title="Scouting file, original first">
