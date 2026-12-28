@@ -1,8 +1,35 @@
 # Status
 
-**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 8 · **Rules version** 4 · `main` untouched.
+**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 13 · **Rules version** 9 · `main` untouched.
 
-## State
+## Phase 2C: academy and player development (awaiting review)
+Built in five checkpoints on issue #1, then audited. A career saved before 2C finishes its season exactly as before (`tests/legacy-lane.test.ts`, hashes recorded from the schema-8 build: never re-record) and takes the new rules at its next rollover. Every new behaviour is gated on `s.rules`.
+
+| Rules | What it adds | Code |
+|---|---|---|
+| 5 | Position-named training focuses (move growth, add none); second-position training (a quarter of growth forgone, −1 in own position meanwhile); staff plans each season | `plans.ts` |
+| 6 | Breakthroughs and stalls drawn each half season (×2.2 / ×0.25 growth); 45+ day injuries cost some pace and strength; peak a year early or late | `spells.ts` |
+| 7 | Academy results from the senior fixtures, table, records, player of the season; form tips a close promotion by at most 1 ability; no growth, money or injuries | `youth.ts` |
+| 8 | Stated wishes; at most two talks a season; promises of 240 minutes or promotion; renewal and step-down refusals | `personality.ts` |
+| 9 | One career timeline, arrival, first goal and milestones, alumni, academy standing (a label only) | `careers.ts` |
+
+Hidden figures: spells, ambition, peak shift and traits are never shown; progress is shown in whole points; other clubs' academy players show no average mark.
+
+Open with the reviewer (defaults taken): retraining never changes the natural role; no intensity setting; academy standing has no effect; a focus changes which skills grow but not overall ability; a promotion promise can be farmed for trust; refusals are rare unless promises are broken; `moveRefusal` applies only to the manager's bids, and computer rebuilds do not apply renewal refusals.
+
+Final checks: typecheck, 402 unit tests (1 opt-in measure skipped), build, both browser suites, all 13 long runs. Against the pre-2C build (seeds 21–28, 25 seasons, `tests/phase2c-career.longrun.ts`):
+
+| | Before 2C | 2C |
+|---|---|---|
+| Senior median ability | 70.2 | 69.8 |
+| Best player | 88.7 | 89.9 |
+| Players at 80+, mean per season | 11.9 | 12.2 |
+| Youngster's season gain, mean / spread | 2.87 / 1.03 | 2.96 / 1.45 |
+| Save size, year 25 | 3.42 MB | 3.56 MB |
+
+**2C specialists** (requested aliases per their definitions; observed models unverified): football-architect (plan), mobile-ui-developer (screens and browser paths), testing-specialist (tests), code-auditor (integrated audit: three medium and four low findings; the lead fixed all but the computer-club refusal gap, listed above). The lead wrote the sim.
+
+## State (before 2C)
 Phase 1.1 (corrections and balance) answers the independent review of `c84f9ded` on issue #1, plus an internal audit of the fixes. The independent re-review of `5c7d066` found two more medium issues, fixed below; that patch has not yet been re-reviewed.
 
 | Check | Command | Result |
@@ -283,15 +310,15 @@ See "What a manager learns". Reports saved before the fix keep independent skill
 - Keyed random draws (seed + subsystem + id) replace stored stream positions.
 - Injuries: 1.2% per appearance (+2% when tired), 8–60 days. Chosen here; `07` sets no rate.
 - Transfer plea probability is chosen here; `08` gives the effects only.
-- Training focus has no delegation switch: "Balanced" is the delegated choice.
+- The delegation setting "Development plans each season" covers training; a plan you set yourself is left alone.
 
 ## Specialists
 For the two changes above the project agents were registered and used by name: football-architect (design review), mobile-ui-developer (projects screen and browser path), code-auditor (audit; both its findings fixed). Earlier in Phase 1.1:
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Nothing to build. The final integrated Phase 2B review on issue #1 (27 December 2026, at `0d0fc14`) found no blocking issues, accepted the last-match exception to the wage pause, and asked to stop with the wider market closed. No merge or release was requested.
-2. Wait for a new design handoff before opening a second league in regular careers, AI cross-border bids or more leagues.
+1. Wait for the reviewer's Phase 2C review on issue #1 and the owner's next playtest.
+2. No second league in regular careers, AI cross-border bids, more leagues, merge or release without a new handoff.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
 4. Not yet tried on a real phone.
 
