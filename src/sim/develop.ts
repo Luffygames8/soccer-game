@@ -80,7 +80,7 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
     fillPlaces(s, id);
   }
   const plans = planned(s);
-  if (plans && start <= s.season * YEAR) seasonPlans(s);
+  if (plans && start <= s.season * YEAR) seasonPlans(s, start);
   // Minutes in each position at this round's matches, for position training.
   const played = new Map<string, { role: Role; minutes: number }>();
   if (plans) for (const f of s.fixtures) if (f.day === s.day && f.result) for (const m of f.result.players) played.set(m.personId, { role: m.role, minutes: m.minutes });
@@ -117,11 +117,14 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
     const rate = moving ? spellRate(p) : 1;
     const before = ovr(p);
     const second = plans && club ? p.retrain?.role : undefined;
-    // Time spent learning a position is time not spent improving: that share of the round's growth is forgone.
-    applyGrowth(p, (second ? gain * (1 - RETRAIN.share) : gain) * rate, club && p.squad === 'academy' ? boosts[club.id] : {});
-    if (second) {
+    // Only the days that were both fit and under the plan count, for progress and for what it costs.
+    const fit = length - injured;
+    const training = second ? clamp(s.day - Math.max(start + injured, p.retrain!.from), 0, fit) : 0;
+    // Time spent learning a position is time not spent improving: that share of the growth is forgone.
+    applyGrowth(p, gain * (fit ? 1 - RETRAIN.share * (training / fit) : 1) * rate, club && p.squad === 'academy' ? boosts[club.id] : {});
+    if (training) {
       const there = played.get(p.id);
-      learn(s, p, readiness, there?.role === second ? there.minutes : 0);
+      learn(s, p, training / length, there && there.role === second ? there.minutes : 0);
     }
     if (place) {
       const extra = Math.min((ovr(p) - before) * COACHING.bonus, COACHING.cap - coached(s, p.id));

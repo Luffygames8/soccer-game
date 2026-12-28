@@ -103,7 +103,7 @@ describe('position training', () => {
     const rounds = (role: Role, minutes: number) => {
       const s = firstRound();
       const p = learner(s);
-      p.retrain = { role, done: 0, from: s.day };
+      p.retrain = { role, done: 0, from: 0 };
       let n = 0;
       while (p.retrain && n < 100) { learn(s, p, 1, minutes); n++; }
       return n;
@@ -118,7 +118,7 @@ describe('position training', () => {
   test('a half-fit round counts half a round; an injured round does not progress', () => {
     const s = firstRound();
     const p = learner(s);
-    p.retrain = { role: 'AM', done: 0, from: s.day };
+    p.retrain = { role: 'AM', done: 0, from: 0 };
     learn(s, p, 0, 0);
     expect(p.retrain!.done).toBe(0);
     learn(s, p, 0.5, 0);
@@ -141,7 +141,7 @@ describe('position training', () => {
   test('a part-injured interval counts the fit part only', () => {
     const s = firstRound();
     const p = learner(s);
-    p.retrain = { role: 'AM', done: 0, from: s.day };
+    p.retrain = { role: 'AM', done: 0, from: 0 };
     p.planOwn = true;
     developRound(s, NO_BOOST, { [p.id]: 10 }); // injured for 10 of the 21 days in the interval
     expect(s.people[p.id].retrain!.done).toBeCloseTo((11 / 21) / RETRAIN.near, 9);
@@ -151,6 +151,7 @@ describe('position training', () => {
     let s = firstRound();
     const p = learner(s);
     s = dispatch(s, { type: 'retrain', personId: p.id, role: 'AM' }).state;
+    s.people[p.id].retrain!.from = 0; // in place for the whole interval these rounds repeat
     expect(s.people[p.id].retrain?.role).toBe('AM');
     for (let round = 1; round <= 14; round++) {
       developRound(s, NO_BOOST, {});
@@ -171,6 +172,7 @@ describe('position training', () => {
     let s = firstRound();
     const p = learner(s);
     s = dispatch(s, { type: 'retrain', personId: p.id, role: 'AM' }).state;
+    s.people[p.id].retrain!.from = 0; // in place for the whole interval these rounds repeat
     expect(familiarity(s.people[p.id], s.people[p.id].role)).toBe(1);
     for (let round = 0; round < 14; round++) developRound(s, NO_BOOST, {});
     expect(familiarity(s.people[p.id], s.people[p.id].role)).toBe(0);
@@ -217,7 +219,7 @@ function naturalGainRatio(role: Role, second: Role): number {
     const q = s.people[p.id];
     q.role = role; q.secondary = []; q.skills = varied(); q.ceiling = 95; q.focus = null; q.planOwn = true; delete q.retrain;
   }
-  withMove.people[p.id].retrain = { role: second, done: 0, from: withMove.day };
+  withMove.people[p.id].retrain = { role: second, done: 0, from: 0 };
   const before = roleScore(withMove.people[p.id].skills, role);
   developRound(withMove, NO_BOOST, {});
   developRound(without, NO_BOOST, {});
@@ -348,7 +350,7 @@ describe('progress does not depend on personality or reputation', () => {
     const p = pick(s1);
     for (const s of [s1, s2]) {
       const q = s.people[p.id];
-      q.retrain = { role: 'AM', done: 0, from: s.day };
+      q.retrain = { role: 'AM', done: 0, from: 0 };
       q.planOwn = true;
     }
     s1.people[p.id].traits.professionalism = 0;
@@ -381,7 +383,7 @@ describe('season start plans', () => {
     s.people[staffed.id].focus = 'K';
     delete s.people[staffed.id].planOwn;
     s.season++; s.day = s.season * YEAR;
-    seasonPlans(s);
+    seasonPlans(s, s.day);
     expect(s.people[chosen.id].focus).toBe('C');
     expect(s.people[chosen.id].planOwn).toBe(true);
     expect(s.people[staffed.id].focus).toBe(staffPlan(s, s.people[staffed.id]).focus);
@@ -393,7 +395,7 @@ describe('season start plans', () => {
     s.delegation.training = false;
     s.people[p.id].focus = 'K';
     delete s.people[p.id].planOwn;
-    seasonPlans(s);
+    seasonPlans(s, s.day);
     expect(s.people[p.id].focus).toBe('K');
     expect(s.people[p.id].retrain).toBeUndefined();
   });

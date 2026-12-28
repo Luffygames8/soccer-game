@@ -77,18 +77,19 @@ export function staffPlan(s: GameState, p: Person): StaffPlan {
   return { focus, retrain, why };
 }
 
-export function applyStaffPlan(s: GameState, p: Person): void {
+export function applyStaffPlan(s: GameState, p: Person, from = s.day): void {
   const plan = staffPlan(s, p);
   p.focus = plan.focus;
-  if (plan.retrain && !p.retrain && !retrainError(s, p, plan.retrain)) p.retrain = { role: plan.retrain, done: 0, from: s.day };
+  if (plan.retrain && !p.retrain && !retrainError(s, p, plan.retrain)) p.retrain = { role: plan.retrain, done: 0, from };
   delete p.planOwn;
 }
 
 /** At the start of a season the staff set plans for computer clubs, and for the manager's unless they chose. */
-export function seasonPlans(s: GameState): void {
+export function seasonPlans(s: GameState, from: number): void {
   for (const p of Object.values(s.people)) {
     if (!p.clubId || (p.squad !== 'senior' && p.squad !== 'academy') || p.temporary) continue;
     if (p.clubId === s.userClub && (p.planOwn || !s.delegation.training)) continue;
-    applyStaffPlan(s, p);
+    // Set at the opening, though this runs at the first match: the whole interval counts.
+    applyStaffPlan(s, p, from);
   }
 }
