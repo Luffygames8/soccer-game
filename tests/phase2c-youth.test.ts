@@ -161,15 +161,15 @@ describe('results reconcile with the table and the players', () => {
             const dAssists = l.assists - (prev?.assists ?? 0);
             const dMinutes = l.minutes - (prev?.minutes ?? 0);
             expect(dApps).toBe(1);
-            expect([25, 90]).toContain(dMinutes);
-            if (dMinutes === 90) starters++;
+            expect([25, 45, 65, 90]).toContain(dMinutes);
+            starters += dMinutes;
             expect(dGoals).toBeLessThanOrEqual(goals);
             if (dAssists > dGoals) playerAssistsAboveGoals++;
             sideGoals += dGoals; sideAssists += dAssists;
           }
           expect(sideGoals).toBeLessThanOrEqual(goals);
           expect(sideAssists).toBeLessThanOrEqual(goals);
-          expect(starters).toBeLessThanOrEqual(11);
+          expect(starters).toBeLessThanOrEqual(990);
           if (sideGoals < goals) guestGoalSides++;
         }
       }

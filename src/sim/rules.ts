@@ -65,7 +65,7 @@ export const RETRAIN = { share: 0.25, penalty: 1, near: 14, far: 28, maxSecondar
 export const SPELL = { up: 0.08, down: 0.1, fast: 2.2, slow: 0.25, breakAge: 24, stallAge: 27, visible: 1, quiet: 1, longInjury: 45 };
 
 /** Academy matches: a trialist's ability, a substitute's minutes, goals a side between equals, matches needed to be judged, and the average mark. */
-export const YOUTH = { guest: 40, benchMinutes: 25, goals: 1.4, minApps: 7, average: 6.4 };
+export const YOUTH = { guest: 40, benchMinutes: 25, keeperMinutes: 45, goals: 1.4, minApps: 7, average: 6.4 };
 
 /**
  * Conversations. A promise of `minutes` over `rounds` matches; players ask after rounds `askRounds` (counted from

@@ -20,31 +20,40 @@ export function youthLine(p: Person, season: number): YouthLine | undefined {
 }
 export const youthRating = (l: YouthLine): number => l.ratingSum / Math.max(1, l.apps);
 
-interface Turnout { p: Person | null; ability: number; minutes: number }
+interface Turnout { p: Person | null; role: Person['role']; ability: number; minutes: number }
 
-/** Every fit academy player plays; the best eleven start and the rest come on late. Trialists fill any gap. */
-function side(s: GameState, clubId: string, injuredBefore: Record<string, number>): Turnout[] {
+const turnout = (p: Person | null, role: Person['role'], minutes: number): Turnout => ({ p, role, minutes, ability: p ? ovr(p) : YOUTH.guest });
+
+/**
+ * Eleven places of ninety minutes each. A reserve keeper shares the goal, taking turns if there are several,
+ * and each spare outfield player comes on for one of the weaker starters. Guests fill any gap.
+ */
+function side(s: GameState, clubId: string, round: number, injuredBefore: Record<string, number>): Turnout[] {
   const fit = members(s, clubId, 'academy').filter((p) => (injuredBefore[p.id] ?? p.injuredUntil) <= s.day)
     .sort((a, b) => ovr(b) - ovr(a) || a.id.localeCompare(b.id));
-  const keeper = fit.find((p) => p.role === 'GK');
+  const [keeper, ...reserves] = fit.filter((p) => p.role === 'GK');
   const outfield = fit.filter((p) => p.role !== 'GK');
-  const starters = [...(keeper ? [keeper] : []), ...outfield].slice(0, 11);
-  const out: Turnout[] = starters.map((p) => ({ p, ability: ovr(p), minutes: 90 }));
-  for (const p of outfield.filter((x) => !starters.includes(x))) out.push({ p, ability: ovr(p), minutes: YOUTH.benchMinutes });
-  while (out.length < 11) out.push({ p: null, ability: YOUTH.guest, minutes: 90 });
+  const starters = outfield.slice(0, 10);
+  const bench = outfield.slice(10);
+  const reserve = reserves.length ? reserves[round % reserves.length] : undefined;
+  const out: Turnout[] = [turnout(keeper ?? null, 'GK', reserve ? 90 - YOUTH.keeperMinutes : 90)];
+  if (reserve) out.push(turnout(reserve, 'GK', YOUTH.keeperMinutes));
+  starters.forEach((p, i) => out.push(turnout(p, p.role, i >= starters.length - bench.length ? 90 - YOUTH.benchMinutes : 90)));
+  for (const p of bench) out.push(turnout(p, p.role, YOUTH.benchMinutes));
+  for (let i = starters.length; i < 10; i++) out.push(turnout(null, 'CM', 90));
   return out;
 }
 
-const strength = (team: Turnout[]): number => team.slice(0, 11).reduce((t, x) => t + x.ability, 0) / 11;
+const strength = (team: Turnout[]): number => team.reduce((t, x) => t + x.ability * x.minutes, 0) / (11 * 90);
 
 function playOne(s: GameState, f: Fixture, injuredBefore: Record<string, number>): [number, number] {
-  const teams = [f.home, f.away].map((c) => side(s, c, injuredBefore));
+  const teams = [f.home, f.away].map((c) => side(s, c, f.round, injuredBefore));
   const power = teams.map(strength);
   const rng = new Rng(s.seed, 'youth', f.id);
   const score = [0, 1].map((i) => rng.poisson(clamp(YOUTH.goals * Math.exp((power[i] - power[1 - i] + (i ? 0 : 1)) / 14), 0.3, 4))) as [number, number];
   teams.forEach((team, i) => {
     const pick = (family: number[], line: Record<string, number>, not?: Turnout) =>
-      rng.weighted(team.filter((x) => x !== not), (x) => (x.p ? (line[ROLE_LINE[x.p.role]] * (family.reduce((t, k) => t + x.p!.skills[k], 0) / family.length) * x.minutes) / 90 : line.MID * YOUTH.guest));
+      rng.weighted(team.filter((x) => x !== not), (x) => (line[ROLE_LINE[x.role]] * (x.p ? family.reduce((t, k) => t + x.p!.skills[k], 0) / family.length : YOUTH.guest) * x.minutes) / 90);
     const goals = new Map<Turnout, number>(), assists = new Map<Turnout, number>();
     for (let g = 0; g < score[i]; g++) {
       const scorer = pick(FAMILY_SKILLS.A, { GK: 0, DEF: 0.3, MID: 1, FWD: 2 });

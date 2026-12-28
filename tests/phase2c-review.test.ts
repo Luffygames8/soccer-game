@@ -53,3 +53,41 @@ test('a plan the staff set at the opening counts for the whole first interval', 
   const after = playMatch(s);
   for (const p of Object.values(after.people)) if (p.retrain) expect(p.retrain.from).toBe(0);
 });
+
+/** Academy minutes each player of a club gained over one round. */
+function academyRound(s: GameState) {
+  const lines = (x: GameState) => Object.fromEntries(Object.values(x.people).flatMap((p) => (p.youth ?? []).filter((l) => l.clubId === x.userClub && l.season === x.season).map((l) => [p.id, l])));
+  const next = playMatch(s);
+  const before = lines(s), after = lines(next);
+  const gained = Object.entries(after).map(([id, l]) => ({ p: next.people[id], minutes: l.minutes - (before[id]?.minutes ?? 0), apps: l.apps - (before[id]?.apps ?? 0) })).filter((x) => x.apps);
+  return { next, gained };
+}
+
+/** A career whose academy holds exactly these: that many keepers and outfield players, taken from anywhere young. */
+function academyOf(keepers: number, outfield: number): GameState {
+  const s = createCareer(1);
+  for (const p of members(s, s.userClub, 'academy')) { p.clubId = null; p.squad = 'free'; }
+  const spare = Object.values(s.people).filter((p) => p.squad === 'pool' || p.squad === 'free' || (p.squad === 'academy' && p.clubId !== s.userClub));
+  for (const [list, n] of [[spare.filter((p) => p.role === 'GK'), keepers], [spare.filter((p) => p.role !== 'GK'), outfield]] as const) {
+    expect(list.length).toBeGreaterThanOrEqual(n);
+    for (const p of list.slice(0, n)) { p.clubId = s.userClub; p.squad = 'academy'; p.injuredUntil = 0; }
+  }
+  return s;
+}
+
+test.each([[1, 11], [3, 9], [0, 12], [0, 5], [2, 10], [1, 0]])('an academy with %i keepers and %i others plays exactly its minutes', (keepers, outfield) => {
+  let s = academyOf(keepers, outfield);
+  const played = new Set<string>();
+  for (let round = 0; round < 3; round++) {
+    const { next, gained } = academyRound(s);
+    s = parseSave(serialize(next));
+    const goalMinutes = gained.filter((x) => x.p.role === 'GK').reduce((t, x) => t + x.minutes, 0);
+    const outMinutes = gained.filter((x) => x.p.role !== 'GK').reduce((t, x) => t + x.minutes, 0);
+    // One goal for ninety minutes and ten outfield places; guests make up what the squad cannot.
+    expect(goalMinutes).toBe(keepers ? 90 : 0);
+    expect(outMinutes).toBe(Math.min(outfield, 10) * 90);
+    for (const x of gained) { expect(x.apps).toBe(1); played.add(x.p.id); }
+  }
+  // Everyone gets on within three matches, reserve keepers included.
+  expect(played.size).toBe(keepers + outfield);
+});
