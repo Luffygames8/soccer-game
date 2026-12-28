@@ -36,8 +36,23 @@ export function wishOf(seed: number, p: Person): Wish {
   return (['minutes', 'improve', 'settle'] as const)[Math.floor(roll * 3)];
 }
 
-/** Share of this season's league minutes, at the player's club. */
+/** Rules 10: chances are counted match by match, computer clubs hear refusals too, and promises are weighed. */
+export const fairTalks = (s: GameState): boolean => s.rules >= 10;
+
+/** Matches the player could have played in since joining, newest last. */
+const chances = (p: Person): number[] => (p.chances && p.chances.club === p.clubId ? p.chances.minutes : []);
+/** Long enough at the club, and fit for enough of it, for how much they play to mean something. */
+const proven = (s: GameState, p: Person): boolean => !fairTalks(s) || chances(p).length >= TALK.sustained;
+
+/**
+ * Share of the minutes on offer. From rules 10 that is the recent matches since joining that they were fit for;
+ * before, every league match of this season.
+ */
 export function minutesShare(s: GameState, p: Person): number {
+  if (fairTalks(s)) {
+    const recent = chances(p);
+    return recent.length ? recent.reduce((t, m) => t + m, 0) / (recent.length * 90) : 0;
+  }
   const played = s.fixtures.filter((f) => f.season === s.season && f.result && (f.home === p.clubId || f.away === p.clubId)).length;
   const line = p.seasons.find((l) => l.season === s.season && l.clubId === p.clubId);
   return played ? (line?.minutes ?? 0) / (played * 90) : 0;
@@ -48,13 +63,13 @@ export function renewalRefusal(s: GameState, p: Person): string | null {
   if (!talksOn(s) || !p.clubId || age(p, s.day) > 29 || p.trust >= TALK.refuseTrust) return null;
   const wish = wishOf(s.seed, p);
   if (wish !== 'stage' && wish !== 'minutes') return null;
-  return minutesShare(s, p) < TALK.refuseShare ? 'They will not renew: too little football, and they no longer believe it will change' : null;
+  return proven(s, p) && minutesShare(s, p) < TALK.refuseShare ? 'They will not renew: too little football, and they no longer believe it will change' : null;
 }
 
 /** A regular who wants the highest level will not step down to a clearly weaker club. */
 export function moveRefusal(s: GameState, p: Person, buyer: string): string | null {
   if (!talksOn(s) || !p.clubId || wishOf(s.seed, p) !== 'stage' || age(p, s.day) > 29) return null;
-  return s.clubs[buyer].strength <= s.clubs[p.clubId].strength - TALK.stepDown && minutesShare(s, p) >= 0.5
+  return s.clubs[buyer].strength <= s.clubs[p.clubId].strength - TALK.stepDown && proven(s, p) && minutesShare(s, p) >= 0.5
     ? 'The player declined: they see it as a step down' : null;
 }
 
@@ -70,6 +85,7 @@ function asker(s: GameState): Ask | null {
   const seniors = members(s, s.userClub, 'senior').filter((p) => !p.temporary && p.injuredUntil <= s.day);
   for (const p of seniors) {
     const share = minutesShare(s, p);
+    if (fairTalks(s) && !chances(p).length) continue;
     if (age(p, s.day) > 30 || share >= TALK.benched || wishOf(s.seed, p) === 'settle') continue;
     asks.push({ p, kind: 'minutes', weight: ambitionOf(s.seed, p.id) * (1 - share) + p.frustration });
   }
@@ -119,17 +135,20 @@ export function answerTalk(s: GameState, story: Story, choice: string): string |
   else if (p.clubId === s.userClub) {
     const kind: Kind = choice === 'pledge-promotion' ? 'promotion' : 'minutes';
     (s.pledges ??= []).push({ id: story.id, personId: p.id, clubId: s.userClub, kind, made: s.day, roundsLeft: TALK.rounds, minutes: 0, status: 'open' });
-    p.trust = clamp(p.trust + 4, 0, 100);
+    p.trust = clamp(p.trust + pledgeTrust(s, kind).made, 0, 100);
     p.frustration = clamp(p.frustration - 15, 0, 100);
     story.effects.push('Promise made: trust up');
   }
   return null;
 }
 
+/** A promotion is often one already planned, so from rules 10 promising it buys less than promising minutes. */
+const pledgeTrust = (s: GameState, kind: Kind) => (fairTalks(s) && kind === 'promotion' ? TALK.promotionTrust : TALK.minutesTrust);
+
 function close(s: GameState, pledge: NonNullable<GameState['pledges']>[number], kept: boolean): void {
   const p = s.people[pledge.personId];
   pledge.status = kept ? 'kept' : 'broken';
-  p.trust = clamp(p.trust + (kept ? 12 : -20), 0, 100);
+  p.trust = clamp(p.trust + (kept ? pledgeTrust(s, pledge.kind).kept : -20), 0, 100);
   p.frustration = clamp(p.frustration + (kept ? -10 : 30), 0, 100);
   p.attachment[pledge.clubId] = clamp((p.attachment[pledge.clubId] ?? 0) + (kept ? 3 : -5), 0, 100);
   if (kept) addMilestone(s, p.id, pledge.clubId, 'trust', 'The manager kept their word to them', `trust:${pledge.id}`);
@@ -141,9 +160,21 @@ function close(s: GameState, pledge: NonNullable<GameState['pledges']>[number], 
   }
 }
 
+/** One entry for each senior player fit to have played in their club's match this round. */
+function countChances(s: GameState, round: Fixture[], injuredBefore: Record<string, number>): void {
+  const matches = new Map(round.flatMap((f) => [[f.home, f], [f.away, f]] as const));
+  const played = new Map(round.flatMap((f) => f.result?.players ?? []).map((m) => [m.personId, m.minutes]));
+  for (const p of Object.values(s.people)) {
+    const f = p.clubId && p.squad === 'senior' && !p.temporary ? matches.get(p.clubId) : undefined;
+    if (!f?.result || (injuredBefore[p.id] ?? p.injuredUntil) > f.day) continue;
+    p.chances = { club: p.clubId!, minutes: [...chances(p), played.get(p.id) ?? 0].slice(-TALK.window) };
+  }
+}
+
 /** After a round's matches: count towards open promises, then let someone new ask. */
 export function talkRound(s: GameState, round: Fixture[], injuredBefore: Record<string, number>): void {
   if (!talksOn(s)) return;
+  if (fairTalks(s)) countChances(s, round, injuredBefore);
   const mine = round.find((f) => f.home === s.userClub || f.away === s.userClub);
   for (const pledge of s.pledges ?? []) {
     if (pledge.status !== 'open') continue;

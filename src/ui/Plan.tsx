@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
-import { FAMILY_NAMES, PLAN_NAMES, RETRAIN, ROLE_NAMES, ROLES, type Family, type Role } from '../sim/rules';
+import { FAMILIES, FAMILY_NAMES, PLAN_NAMES, RETRAIN, ROLE_NAMES, ROLE_WEIGHTS, ROLES, type Family, type Role } from '../sim/rules';
 import { planned, retrainError, retrainRounds, staffPlan } from '../sim/plans';
 import type { Person } from '../sim/types';
+import { familyMean } from '../sim/ratings';
 import { Section, useGame } from './common';
 import { seasonLabel } from './view';
 
@@ -23,6 +24,23 @@ export function Progress({ person }: { person: Person }) {
     <span className="bar plan-bar" role="progressbar" aria-label={`Learning ${lower(role)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent(person)}>
       <i style={{ width: `${percent(person)}%` }} />
     </span>
+  );
+}
+
+/** The focused skill group beside another the position uses, as whole levels then and now. */
+function Tradeoff({ person: p }: { person: Person }) {
+  const { s } = useGame();
+  const then = p.skillStart?.season === s.season ? p.skillStart.means : null;
+  if (!p.focus) return <p className="meta pad">Choose a focus to compare it with another part of their game.</p>;
+  if (!then) return <p className="meta pad">A before and after comparison appears after their next training.</p>;
+  const other = FAMILIES.filter((f) => f !== p.focus).sort((a, b) => ROLE_WEIGHTS[p.role][b] - ROLE_WEIGHTS[p.role][a])[0];
+  return (
+    <div className="pad" role="group" aria-label="Focus before and after">
+      {[p.focus, other].map((f) => (
+        <p key={f}><b>{planName(p, f)}</b> <span className="meta">{f === p.focus ? 'your focus' : 'trained less'}</span> · {then[FAMILIES.indexOf(f)]} → {Math.round(familyMean(p.skills, f))}</p>
+      ))}
+      <p className="meta">Since before this season’s first training.</p>
+    </div>
   );
 }
 
@@ -92,6 +110,7 @@ export function DevelopmentPlan({ person: p }: { person: Person }) {
           </button>
         ))}
       </div>
+      <Tradeoff person={p} />
 
       <h3 className="sub-head">Second position</h3>
       <div ref={second} tabIndex={-1} role="group" aria-label="Second position">

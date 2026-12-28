@@ -436,6 +436,7 @@ describe('promises: kept once, broken once, voided, injury and rounds', () => {
 
   test('CONTROLLED: a promotion promise is kept when the player reaches the senior squad', () => {
     const s = clone(createCareer(1));
+    s.rules = 9; // the values and measure before rules 10
     const a = academy(s);
     a.trust = 50; a.frustration = 40; a.attachment[s.userClub] = 20;
     const pledge = openPledge(s, a, 'promotion');
@@ -491,6 +492,7 @@ describe('promises: kept once, broken once, voided, injury and rounds', () => {
 describe('answer effects: exact and clamped', () => {
   test('CONTROLLED: a promise made gives trust +4 and frustration -15; staff change nothing', () => {
     const s = clone(createCareer(1));
+    s.rules = 9; // the values and measure before rules 10
     const p = senior(s);
     p.trust = 50; p.frustration = 40;
     const story = talkFor(s, p, 'promotion');
@@ -641,6 +643,7 @@ describe('refusals: renewal only for the stated conditions, moves only for stage
   test('renewal refusal follows wish, trust, age and minutes exactly, for every first-team player (CONTROLLED trust and age)', () => {
     for (const seed of SEEDS) {
       const s = createCareer(seed);
+      s.rules = 9; // the values and measure before rules 10
       const seen = new Set<string>();
       for (const p of members(s, s.userClub, 'senior')) {
         p.born = -(24 * YEAR + 5);
@@ -662,6 +665,7 @@ describe('refusals: renewal only for the stated conditions, moves only for stage
 
   test('minutes share boundary: exactly 0.35 is not refused, just under is (CONTROLLED minutes)', () => {
     const s = clone(createCareer(1));
+    s.rules = 9; // the values and measure before rules 10
     const p = members(s, s.userClub, 'senior').find((x) => ['stage', 'minutes'].includes(wishOf(s.seed, x)))!;
     expect(p, 'a player who would refuse to renew, in seed 1').toBeTruthy();
     p.born = -(24 * YEAR + 5); p.trust = 10;
@@ -678,6 +682,7 @@ describe('refusals: renewal only for the stated conditions, moves only for stage
 
   test('CONTROLLED: renewError gives the refusal only for the stated conditions', () => {
     const s = createCareer(1);
+    s.rules = 9; // the values and measure before rules 10
     for (const p of members(s, s.userClub, 'senior')) {
       p.born = -(24 * YEAR + 5);
       p.trust = 10;
@@ -691,6 +696,7 @@ describe('refusals: renewal only for the stated conditions, moves only for stage
 
   test('CONTROLLED: a move is refused only to a stage player, and only to a clearly weaker buyer', () => {
     let s = clone(playMatch(createCareer(1), null));
+    s.rules = 9; // the values and measure before rules 10
     const buyer = otherClub(s);
     s.clubs[buyer].strength = 0;
     let refused = 0;
@@ -785,6 +791,7 @@ describe('save round trip and damaged promises', () => {
 describe('farming: a promise to a player who would be promoted anyway', () => {
   test('CONTROLLED: a promotion kept from trust 96 ends at 100, never above', () => {
     const s = clone(createCareer(1));
+    s.rules = 9; // the values and measure before rules 10
     const a = academy(s);
     a.trust = 96;
     const story = talkFor(s, a, 'promotion');

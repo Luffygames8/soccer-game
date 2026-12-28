@@ -1138,6 +1138,11 @@ async function developmentPlans(width, height) {
   check(done > 0 && Number(await bar.getAttribute('aria-valuenow')) === Math.floor(done * 100), `${tag}: progress not shown after a round (${done})`);
   check(await plan.locator('.growth').count() === 1, `${tag}: no progress history after a round`);
   await layout('history', plan.getByRole('heading', { name: 'Progress' }));
+  const compare = plan.getByRole('group', { name: 'Focus before and after' });
+  const compared = async () => (await compare.count()) ? compare.textContent() : '';
+  const shown = await compared();
+  check((shown.match(/\d+ → \d+/g) ?? []).length === 2 && !/\d\.\d/.test(shown) && shown.includes('your focus') && shown.includes('trained less'), `${tag}: focus comparison not shown in whole levels (${shown})`);
+  await layout('focus-compare', compare);
   await tab('Academy');
   await page.getByRole('tab', { name: 'Training' }).click();
   check((await page.locator('.screen').textContent()).includes('Learning '), `${tag}: academy list lacks position training`);
@@ -1156,6 +1161,7 @@ async function developmentPlans(width, height) {
   await page.reload();
   await page.locator('.clubbar').waitFor();
   await open();
+  if (after.focus) check((await compared()) === shown, `${tag}: focus comparison changed on reload`);
   const kept = await stored();
   check(!kept.planOwn && kept.retrain?.done === done && kept.focus === after.focus && Number(await bar.getAttribute('aria-valuenow')) === Math.floor(done * 100), `${tag}: plan lost on reload`);
   await plan.getByRole('button', { name: 'Stop position training' }).click();

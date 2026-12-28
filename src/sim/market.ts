@@ -1,6 +1,6 @@
 import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, WAGE_PAUSE, SENIOR_MIN, WINDOWS, type Role, YEAR } from './rules';
 import { joinedAcademy } from './careers';
-import { moveRefusal, renewalRefusal } from './personality';
+import { fairTalks, moveRefusal, renewalRefusal } from './personality';
 import type { Bid, GameState, Person, Signing } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -86,6 +86,7 @@ export function move(s: GameState, p: Person, to: string | null, squad: Person['
     // The opening squad's youngsters have no arrival on record: note their membership as they leave.
     if (p.squad === 'academy') joinedAcademy(s, p, 'Was in');
     s.transfers.push({ day: s.day, personId: p.id, from, to, fee });
+    delete p.chances;
     for (const pr of s.promises) if (pr.personId === p.id && pr.status === 'open') { pr.status = 'broken'; }
     // Any other deal for this player ends here, which releases whatever it was holding.
     for (const b of s.bids) if (b.personId === p.id && (b.status === 'open' || b.status === 'agreed')) {
@@ -364,6 +365,9 @@ export function offerLimit(s: GameState, clubId: string, wage: number): number {
   return windowOpen(s) ? now : Math.max(0, Math.min(now, fundedOutlay(s, clubId, wage)));
 }
 
+/** From rules 10 a computer club's approach meets the same refusal as the manager's. */
+const declines = (s: GameState, p: Person, buyer: string): boolean => fairTalks(s) && moveRefusal(s, p, buyer) !== null;
+
 /** What a player under contract elsewhere wants over an unattached one. */
 export const MOVE_PREMIUM = 1.1;
 /** The weekly wage a player asks of the manager's club. Binding if a bid at it is accepted. */
@@ -511,7 +515,7 @@ export function approachUser(s: GameState): void {
       const growth = age(p, s.day) <= 21 ? 8 : age(p, s.day) >= 30 ? -6 : 0;
       const weight = club.policy === 'academy' ? 2 : club.policy === 'challenger' ? 0.5 : 1;
       return { p, v, fit: v.estimate - incumbent + growth * weight };
-    }).filter((x) => x.fit > 2 && x.v.standing >= club.minStanding && !s.bids.some((b) => b.personId === x.p.id && b.status === 'open'))
+    }).filter((x) => x.fit > 2 && x.v.standing >= club.minStanding && !declines(s, x.p, buyer) && !s.bids.some((b) => b.personId === x.p.id && b.status === 'open'))
       .sort((a, b) => b.fit - a.fit);
     const pick = options[0];
     if (!pick) continue;
@@ -540,7 +544,7 @@ function leagueWindow(s: GameState, league: string): void {
     const released = new Set(dayOfSeason(s) <= WINDOWS[0][1]
       ? s.transfers.filter((t) => t.from === buyer && !t.to && t.day === s.season * YEAR).map((t) => t.personId) : []);
     const candidates = Object.values(s.people)
-      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !p.temporary && !agreedDeal(s, p.id) && !released.has(p.id) && sameMarket(s, buyer, p))
+      .filter((p) => p.role === need.role && p.clubId !== buyer && p.clubId !== s.userClub && (p.squad === 'senior' || p.squad === 'free') && !p.temporary && !agreedDeal(s, p.id) && !released.has(p.id) && sameMarket(s, buyer, p) && !declines(s, p, buyer))
       .map((p) => ({ p, v: valuation(s, buyer, p) }))
       .filter((x) => x.v.estimate >= need.level + 3 && x.v.standing >= club.minStanding)
       .sort((a, b) => b.v.estimate - a.v.estimate || a.p.id.localeCompare(b.p.id))

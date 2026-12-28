@@ -6,7 +6,7 @@ import { learn, planned, seasonPlans } from './plans';
 import { dynamic, spellRate, startSpell, timingShift } from './spells';
 import type { GameState, Person } from './types';
 import { Rng, clamp } from './rng';
-import { age, ovr, roleScore } from './ratings';
+import { age, familyMean, ovr, roleScore } from './ratings';
 
 const base = (years: number): number =>
   years <= 15 ? 3 : years <= 18 ? 4 : years <= 21 ? 3.2 : years <= 24 ? 2 : years <= 27 ? 0.9 : years <= 30 ? 0.35 : 0.15;
@@ -119,6 +119,7 @@ export function developRound(s: GameState, legacyBoost: (clubId: string) => Reco
     if (place && readiness > 0) place.started = true;
     const rate = moving ? spellRate(p) : 1;
     const before = ovr(p);
+    if (plans && club?.id === s.userClub && p.skillStart?.season !== s.season) p.skillStart = { season: s.season, means: FAMILIES.map((f) => Math.round(familyMean(p.skills, f))) };
     const second = plans && club ? p.retrain?.role : undefined;
     // Only the days that were both fit and under the plan count, for progress and for what it costs.
     const fit = length - injured;

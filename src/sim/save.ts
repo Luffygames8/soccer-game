@@ -156,6 +156,18 @@ function check(s: Obj): void {
       need((x.k === 1 || x.k === -1) && (x.half === 0 || x.half === 1), `${what} development`);
     }
     if (p.growthLog !== undefined) for (const row of list(p.growthLog, `${what} progress`)) need(Array.isArray(row) && row.length === 3 && row.every((x) => num(x)), `${what} progress`);
+    if (p.skillStart !== undefined) {
+      const x = obj(p.skillStart, `${what} skills at the start`);
+      fields(x, `${what} skills at the start`, ['season']);
+      const means = list(x.means, `${what} skills at the start`);
+      need(means.length === FAMILIES.length && means.every((m) => num(m)), `${what} skills at the start`);
+    }
+    if (p.chances !== undefined) {
+      const x = obj(p.chances, `${what} chances`);
+      club(x.club, `${what} chances`);
+      const minutes = list(x.minutes, `${what} chances`);
+      need(minutes.length <= TALK.window && minutes.every((m) => Number.isInteger(m) && (m as number) >= 0 && (m as number) <= 120), `${what} chances`);
+    }
     if (p.temporary !== undefined) need(p.temporary === true && p.squad === 'senior', `${what} temporary cover`);
     for (const k of ['reach', 'approval']) fields(obj(p[k], what), what, ['home', 'neutral', 'foreign']);
     fields(obj(p.traits, what), what, ['professionalism', 'impulsiveness', 'outspokenness', 'media', 'empathy', 'resilience']);

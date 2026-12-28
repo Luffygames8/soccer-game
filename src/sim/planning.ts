@@ -3,6 +3,7 @@
  * carried out as they are decided, by what a player costs over a year (development fee plus 52 weeks
  * of wages), never by the weekly wage alone.
  */
+import { fairTalks, renewalRefusal } from './personality';
 import { COVERAGE, MONEY, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, type Line } from './rules';
 import type { GameState, Person } from './types';
 import { Rng } from './rng';
@@ -85,12 +86,15 @@ export function rebuildSquad(s: GameState, clubId: string, expiring: Person[], b
     p.contract = { wage: kept, until: s.season + new Rng(s.seed, 'renew', p.id, s.season - 1).int(0, 2) };
   };
 
+  // From rules 10 a player who will not sign again is kept only where no one else can make the squad legal.
+  const refuses = (p: Person) => fairTalks(s) && renewalRefusal(s, { ...p, clubId, squad: wasSquad.get(p.id)! }) !== null;
+
   // One count for everyone: those registered and those agreed to arrive, within the maximum.
   const room = () => SENIOR_MAX - seniorPlaces(s, clubId);
 
   for (const p of [...held.values()]) {
     // Never take a place that a gap in another line will need.
-    if (room() - 1 < gapPlaces([...squad(), p])) continue;
+    if (refuses(p) || room() - 1 < gapPlaces([...squad(), p])) continue;
     const wage = weeklyWage(s, p);
     if (ovr(p) < bar || bill() + wage > sustainableWages(s, clubId)) continue;
     const other = cheapest(ROLE_LINE[p.role], Math.max(EMERGENCY_STANDARD, ovr(p) - COMPARABLE));
@@ -100,11 +104,13 @@ export function rebuildSquad(s: GameState, clubId: string, expiring: Person[], b
     const counts = lineCounts(squad());
     const short = (Object.keys(COVERAGE) as Line[]).find((l) => counts[l] < COVERAGE[l]) ?? null;
     if ((!short && squad().length >= SENIOR_MIN) || room() <= 0) break;
-    const own = [...held.values()].filter((p) => ovr(p) >= EMERGENCY_STANDARD && (!short || ROLE_LINE[p.role] === short))
-      .sort((a, b) => weeklyWage(s, a) - weeklyWage(s, b) || a.id.localeCompare(b.id))[0];
+    const fit = [...held.values()].filter((p) => ovr(p) >= EMERGENCY_STANDARD && (!short || ROLE_LINE[p.role] === short))
+      .sort((a, b) => weeklyWage(s, a) - weeklyWage(s, b) || a.id.localeCompare(b.id));
+    const own = fit.find((p) => !refuses(p));
     const other = cheapest(short, EMERGENCY_STANDARD);
     if (own && (!other || 52 * weeklyWage(s, own) <= yearCost(other))) renew(own);
     else if (other) sign(other);
+    else if (fit.length) renew(fit[0]);
     else emergency(short ?? (Object.keys(COVERAGE) as Line[]).sort((a, b) => counts[a] / COVERAGE[a] - counts[b] / COVERAGE[b])[0]);
   }
   for (const p of [...held.values()]) release(p);

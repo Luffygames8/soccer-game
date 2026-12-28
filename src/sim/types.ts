@@ -40,6 +40,10 @@ export interface Person {
   spell?: { k: 1 | -1; season: number; half: 0 | 1; start: number };
   /** Ability x10 at the first and latest training of each season spent at the manager's club. */
   growthLog?: [season: number, start: number, latest: number][];
+  /** Rounded skill-group levels before this season's first training at the manager's club. */
+  skillStart?: { season: number; means: number[] };
+  /** Minutes in each recent club match they were fit for since joining, newest last. */
+  chances?: { club: string; minutes: number[] };
   contract: { wage: number; until: number } | null;
   fitness: number; injuredUntil: number; confidence: number; frustration: number; trust: number;
   focus: keyof typeof import('./rules').FAMILY_NAMES | null;

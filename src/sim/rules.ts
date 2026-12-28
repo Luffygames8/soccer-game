@@ -1,6 +1,6 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
 /** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. 8: player conversations. 9: career stories. A career moves up only at a season boundary. */
-export const RULES_VERSION = 9;
+export const RULES_VERSION = 10;
 /** Rules 2 keeper effect: half of the old influence on shot volume now acts on each shot on target. */
 export const KEEPER = { average: 65, span: 20, conversion: 0.15, scale: 28 };
 /** The chance a shot of this quality would have against an average keeper, given it is on target. */
@@ -72,7 +72,9 @@ export const YOUTH = { guest: 40, benchMinutes: 25, keeperMinutes: 45, goals: 1.
  * nought), those with a `benched` share or less of the football. Renewal is refused under `refuseTrust` and
  * `refuseShare`; a move is refused to a club `stepDown` strength weaker.
  */
-export const TALK = { minutes: 240, rounds: 4, askRounds: [2, 7], benched: 0.4, refuseTrust: 45, refuseShare: 0.35, stepDown: 4 };
+export const TALK = { minutes: 240, rounds: 4, askRounds: [2, 7], benched: 0.4, refuseTrust: 45, refuseShare: 0.35, stepDown: 4,
+  // Rules 10: matches kept, and the fewest that can show a lack of opportunity or an established place.
+  window: 14, sustained: 7, minutesTrust: { made: 4, kept: 12 }, promotionTrust: { made: 2, kept: 6 } };
 
 /** Career moments worth a record, and what counts towards an academy's standing. */
 export const CAREER = { apps: [100, 200, 300], goals: [50, 100], regular: 50, respected: 5, renowned: 15 };

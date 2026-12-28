@@ -36,7 +36,7 @@ export function TableRows({ full, league }: { full?: boolean; league?: string })
 /** What each answer to a player leads to, in words. The sizes of the effects are not the manager's to see. */
 function consequence(choice: string, staffPick: boolean) {
   if (choice === 'pledge-minutes') return `Trust rises now, and falls sharply if broken. Matches missed injured do not count.${staffPick ? ' Your staff will pick them until it is met.' : ''}`;
-  if (choice === 'pledge-promotion') return 'Trust rises now. Promote them in time, or it falls sharply.';
+  if (choice === 'pledge-promotion') return 'Trust rises a little now, and more when you do it. Miss it and it falls sharply.';
   if (choice === 'honest') return 'No promise. They may respect it or take it badly.';
   return 'No promise, and nothing changes.';
 }

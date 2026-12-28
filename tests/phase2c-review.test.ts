@@ -3,6 +3,9 @@ import { expect, test } from 'vitest';
 import { createCareer, dispatch, must, playMatch, settle } from './helpers';
 import { parseSave, serialize } from '../src/sim/save';
 import { members } from '../src/sim/squad';
+import { answerTalk, renewalRefusal, talkRound, wishOf } from '../src/sim/personality';
+import { familyMean, ovr } from '../src/sim/ratings';
+import { TALK } from '../src/sim/rules';
 import { academyRecognition, creditDay, graduates, timeline } from '../src/sim/careers';
 import type { GameState } from '../src/sim/types';
 
@@ -151,4 +154,61 @@ test('an older career keeps credit for a documented promotion, and gains none wi
   expect(creditDay(after, after.people[promoted.id])).not.toBeNull();
   expect(creditDay(after, after.people[other.id])).toBeNull();
   expect(after.people[other.id].schooled).toBeUndefined();
+});
+
+const talkStory = (s: GameState, id: string, kind: 'minutes' | 'promotion') => ({
+  id: `t-${kind}`, day: s.day, type: 'talk' as const, personId: id, clubId: s.userClub, verified: true, headline: 'x', body: 'x', reactions: [], effects: [],
+  decision: { options: [{ id: `pledge-${kind}`, label: 'x' }, { id: 'staff', label: 'x' }], deadline: s.day + 20, chosen: null },
+});
+
+test.each([['minutes', 4], ['promotion', 2]] as const)('rules 10: a %s promise earns +%i when made', (kind, made) => {
+  const s = createCareer(1);
+  const p = kind === 'minutes' ? members(s, s.userClub, 'senior')[0] : members(s, s.userClub, 'academy')[0];
+  p.trust = 50;
+  expect(answerTalk(s, talkStory(s, p.id, kind), `pledge-${kind}`)).toBeNull();
+  expect(p.trust).toBe(50 + made);
+});
+
+test('rules 10: a kept promotion earns +6', () => {
+  const s = createCareer(1);
+  const p = members(s, s.userClub, 'academy')[0];
+  p.trust = 50; p.squad = 'senior';
+  s.pledges = [{ id: 'x', personId: p.id, clubId: s.userClub, kind: 'promotion', made: 0, roundsLeft: 4, minutes: 0, status: 'open' }];
+  talkRound(s, [], {});
+  expect(s.pledges[0].status).toBe('kept');
+  expect(p.trust).toBe(56);
+});
+
+test('rules 10: chances count matches since joining that the player was fit for', () => {
+  let s = createCareer(1);
+  const [a, b] = members(s, s.userClub, 'senior');
+  s.people[b.id].injuredUntil = 400;
+  s = playMatch(s);
+  expect(s.people[a.id].chances!.minutes).toHaveLength(1);
+  expect(s.people[b.id].chances).toBeUndefined();
+  s = parseSave(serialize(playMatch(s)));
+  expect(s.people[a.id].chances!.minutes).toHaveLength(2);
+});
+
+test('rules 10: refusal needs seven chances, little football and lost trust', () => {
+  const s = createCareer(1);
+  const p = members(s, s.userClub, 'senior').find((x) => wishOf(s.seed, x) === 'minutes' || wishOf(s.seed, x) === 'stage')!;
+  p.born = s.day - 24 * 364;
+  const set = (n: number, m: number, trust: number) => { p.chances = { club: s.userClub, minutes: Array(n).fill(m) }; p.trust = trust; return renewalRefusal(s, p); };
+  expect(set(TALK.sustained - 1, 0, 0)).toBeNull();
+  expect(set(TALK.sustained, 0, 0)).not.toBeNull();
+  expect(set(TALK.sustained, 0, TALK.refuseTrust)).toBeNull();
+  expect(set(TALK.sustained, 90, 0)).toBeNull();
+  // A record from another club says nothing here.
+  p.chances = { club: 'elsewhere', minutes: Array(10).fill(0) }; p.trust = 0;
+  expect(renewalRefusal(s, p)).toBeNull();
+});
+
+test('a focus redistributes growth and adds none, at equal minutes', () => {
+  const base = createCareer(1);
+  const p = members(base, base.userClub, 'academy').find((x) => x.role === 'CB' || x.role === 'CM')!;
+  const run = (focus: 'A' | null) => playMatch(must(base, { type: 'focus', personId: p.id, focus })).people[p.id];
+  const even = run(null), focused = run('A');
+  expect(ovr(focused)).toBeCloseTo(ovr(even), 3);
+  expect(familyMean(focused.skills, 'A')).toBeGreaterThan(familyMean(even.skills, 'A'));
 });
