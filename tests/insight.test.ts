@@ -11,7 +11,7 @@ import { nextFixture, tick } from '../src/sim/season';
 import { parseSave, serialize } from '../src/sim/save';
 import { bidWage, registered, renewError, sellerFloor } from '../src/sim/market';
 import { members } from '../src/sim/squad';
-import { dayOfSeason, payroll, post, spendable } from '../src/sim/money';
+import { commitments, dayOfSeason, payroll, post, spendable } from '../src/sim/money';
 import { YEAR } from '../src/sim/rules';
 import type { GameState } from '../src/sim/types';
 
@@ -389,13 +389,22 @@ describe('finance outlook', () => {
     s = playMatch(s);
     expect(scoutingPace(s)!.cost).toBeNull();
     for (let i = 0; i < 4; i++) s = playMatch(s);
+    const cash = s.clubs[s.userClub].cash, room = spendable(s, s.userClub), owed = commitments(s, s.userClub), ledger = structuredClone(s.txns);
     const pace = pure(s, scoutingPace)!;
     const recent = fees(s).filter((t) => t.day > s.day - 84);
     expect(pace.weeks).toBe(12);
     expect(pace.trips).toBeGreaterThanOrEqual(3);
     // What the ledger shows, less what came back, over the weeks left.
     expect(pace.cost).toBe(Math.round((-recent.reduce((t, x) => t + x.amount, 0) / 12) * outlook(s).weeksLeft));
-    expect(scoutingPace(parseSave(serialize(s)))).toEqual(pace);
+    const again = parseSave(serialize(s));
+    expect(scoutingPace(again)).toEqual(pace);
+    // Reading the guess, before or after a reload, moves no money and sets none aside.
+    for (const x of [s, again]) {
+      expect(x.clubs[x.userClub].cash).toBe(cash);
+      expect(spendable(x, x.userClub)).toEqual(room);
+      expect(commitments(x, x.userClub)).toEqual(owed);
+      expect(x.txns).toEqual(ledger);
+    }
     // Handing it back ends the guess and leaves the forecast, and so everything spendable, as it was.
     const off = must(s, { type: 'delegate', key: 'scouting', value: false });
     expect(scoutingPace(off)).toBeNull();
