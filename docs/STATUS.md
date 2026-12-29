@@ -50,6 +50,8 @@ No tuning was done on these. Fewer offers to the manager and fewer moves between
 - The phone check now measures `.screen`, which hides its own sideways overflow, pins the career seed and catches console errors.
 - The StatsBomb benchmark left CI, because this repository is public.
 
+After the review of `c5d5d6e`: the phone check fails clipped or covered controls, opens Projects in landscape and buys the desk through a reload; the benchmark accepts only a complete 2022 group stage.
+
 Limits: phone checks are emulation and cover only Home and Club Projects; `diff.mjs` has no stored baselines; the benchmark compares ten first seasons with 48 tournament matches and supports no tuning.
 
 ## Phase 2C: academy and player development

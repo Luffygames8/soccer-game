@@ -51,3 +51,4 @@ try {
   writeFileSync(out+'/properties.json',JSON.stringify(options))
 } finally {await vite.close()}
 await import('./images.mjs')
+await import('./inputs.mjs')

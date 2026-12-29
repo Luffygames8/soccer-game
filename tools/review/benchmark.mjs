@@ -2,15 +2,14 @@
 import {createServer} from 'vite'
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
+import {groupStage} from './reference.mjs'
 const source='https://raw.githubusercontent.com/hudl/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/data/matches/43/106.json'
 const data=process.argv[2]?JSON.parse(readFileSync(process.argv[2],'utf8')):
   await fetch(source,{signal:AbortSignal.timeout(30000)}).then(r=>{
     if(!r.ok)throw Error('StatsBomb download failed '+r.status)
     return r.json()
   })
-const group=data.filter(m=>m.competition_stage.id===10)
-assert.equal(group.length,48)
-assert.equal(new Set(group.map(m=>m.match_id)).size,48)
+const group=groupStage(data)
 function metrics(scores){
   let goals=0,draws=0,blank=0
   for(const [h,a] of scores){
