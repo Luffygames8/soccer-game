@@ -1,7 +1,7 @@
 import { agreedDeal } from './market';
 import { members } from './squad';
 import { deskCovers, project, tripDays } from './projects';
-import { EYE, PROJECTS, ROLE_LINE, SCOUT_EYE, TRACK, WATCH } from './rules';
+import { EYE, PROJECTS, ROLE_LINE, ROUND_DAYS, SCOUT_EYE, TRACK, WATCH } from './rules';
 import { FAMILY_SKILLS, MONEY, ROLE_WEIGHTS, FAMILIES, SKILLS, YEAR } from './rules';
 import { NAMES, REGIONS } from './data';
 import type { Assignment, Call, Dossier, GameState, Observation, Person } from './types';
@@ -278,6 +278,9 @@ export function reopen(s: GameState, personId: string): string | null {
 function nextVisit(s: GameState, p: Person, from = s.day): number | null {
   const soonest = from + tripDays(s, s.userClub, watchedIn(s, p));
   if (p.squad !== 'senior') return soonest;
+  // Next season's fixtures are not drawn yet, but every club plays on every round day.
+  const season = Math.floor(from / YEAR);
+  if (season > s.season) { const round = ROUND_DAYS.find((d) => season * YEAR + d + 1 >= soonest); return round === undefined ? null : season * YEAR + round + 1; }
   const days = s.fixtures.filter((f) => f.season === s.season && !f.result && (f.home === p.clubId || f.away === p.clubId) && f.day + 1 >= soonest).map((f) => f.day);
   return days.length ? Math.min(...days) + 1 : null;
 }
@@ -322,7 +325,7 @@ function briefNews(s: GameState, p: Person, scout: string, more: number | null):
 }
 
 export function completeAssignments(s: GameState): void {
-  if (watching(s)) endLostBriefs(s);
+  if (watching(s)) { noteReached(s); endLostBriefs(s); }
   const onward: Assignment[] = [];
   for (const a of s.assignments.filter((x) => x.due <= s.day)) {
     const scout = s.scouts.find((x) => x.id === a.scoutId)!;
@@ -411,10 +414,13 @@ export type Outcome = 'made' | 'not' | 'open';
 export type Settled = 'level' | 'regular' | 'left' | 'time';
 export interface PastCall { personId: string; day: number; call: 'sign' | 'pass'; outcome: Outcome; by?: Settled }
 
-/** Whether they played a regular's league minutes in any one season from this one on, counting every club they had in it. */
+/** Whether, by the start of `season`, a youngster advised on in season `from` has had their chance. After that the call stands. */
+const timeUp = (p: Person, from: number, season: number): boolean => season - from >= TRACK.seasons && age(p, season * YEAR) >= TRACK.age;
+
+/** Whether they played a regular's league minutes in any one season from the advice until time was up, counting every club they had in it. */
 export function wasRegular(p: Person, from: number): boolean {
   const total = new Map<number, number>();
-  for (const l of p.seasons) if (l.season >= from) total.set(l.season, (total.get(l.season) ?? 0) + l.minutes);
+  for (const l of p.seasons) if (l.season >= from && !timeUp(p, from, l.season)) total.set(l.season, (total.get(l.season) ?? 0) + l.minutes);
   return [...total.values()].some((minutes) => minutes >= TRACK.regular);
 }
 
@@ -424,12 +430,19 @@ export function wasRegular(p: Person, from: number): boolean {
  */
 function outcome(s: GameState, p: Person, o: Observation): Pick<PastCall, 'outcome' | 'by'> {
   const season = Math.floor(o.day / YEAR);
-  // Progress seen at the manager's club counts from the season after the advice, or while they are still there.
-  if ((p.clubId === s.userClub && ovr(p) >= o.bar!) || p.growthLog?.some(([year, , latest]) => year > season && latest / 10 >= o.bar!)) return { outcome: 'made', by: 'level' };
+  if (o.reached || (p.clubId === s.userClub && ovr(p) >= o.bar! && (o.pro || !timeUp(p, season, s.season)))) return { outcome: 'made', by: 'level' };
   if (o.pro) return { outcome: 'open' };
   if (wasRegular(p, season)) return { outcome: 'made', by: 'regular' };
   if (p.squad === 'retired' || p.squad === 'departed') return { outcome: 'not', by: 'left' };
-  return s.season - season >= TRACK.seasons && age(p, s.day) >= TRACK.age ? { outcome: 'not', by: 'time' } : { outcome: 'open' };
+  return timeUp(p, season, s.season) ? { outcome: 'not', by: 'time' } : { outcome: 'open' };
+}
+
+/** Keep a note, the day it is first seen, that one of the manager's players has reached the level a scout judged them against. */
+function noteReached(s: GameState): void {
+  for (const p of Object.values(s.people)) {
+    const d = p.clubId === s.userClub ? s.dossiers[p.id] : undefined;
+    for (const o of d?.observations ?? []) if (o.bar !== undefined && !o.reached && ovr(p) >= o.bar && (o.pro || !timeUp(p, Math.floor(o.day / YEAR), s.season))) o.reached = true;
+  }
 }
 
 /**

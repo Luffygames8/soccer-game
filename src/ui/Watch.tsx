@@ -87,7 +87,7 @@ export function ScoutRows({ person, where }: { person: Person; where: string }) 
           </div>
         );
       })}
-      {first && !noWatch && !assignmentError(s, first.id, id, null) && <p className="meta">Every visit would take until about {dateLabel(watchEnds(s, person))}. Another club may sign them first.</p>}
+      {first && !noWatch && !assignmentError(s, first.id, id, null) && <p className="meta">A watch would end by about {dateLabel(watchEnds(s, person))}. Another club may sign them first.</p>}
       {first && !fee && <p className="meta">No fee, scout days only.</p>}
       {first && noWatch && <p className="meta">{noWatch}.</p>}
     </div>

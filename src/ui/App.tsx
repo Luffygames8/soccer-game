@@ -93,6 +93,7 @@ export function App() {
   };
   const back = () => {
     if (stack.length < 2) return;
+    lastFollow.current = 0;
     restore.current = scrolls.current[stack.length - 2] ?? 0;
     setStack(stack.slice(0, -1));
   };

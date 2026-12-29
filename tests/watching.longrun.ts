@@ -127,7 +127,7 @@ test('pools: identical prospects and scout days', () => {
     }
   }
   for (const habit of habits) {
-    const t = { worlds: 0, pool: 0, good: 0, reported: 0, signed: 0, signedGood: 0, falsePass: 0, missedUnseen: 0, lostFirst: 0, lostGood: 0, undecided: 0, noPlace: 0, regulars: 0, minutes: 0, scoutDays: 0 };
+    const t = { worlds: 0, pool: 0, good: 0, reported: 0, signed: 0, signedGood: 0, falsePass: 0, missedUnseen: 0, lostFirst: 0, lostGood: 0, undecided: 0, refused: 0, refusedGood: 0, takenUnseen: 0, regulars: 0, minutes: 0, scoutDays: 0 };
     for (const base of bases) {
       let s = structuredClone(base);
       const weakest = Object.values(s.people).filter((p) => p.clubId === s.userClub && p.squad === 'academy').sort((a, b) => ownPotential(s, a)[1] - ownPotential(s, b)[1] || a.id.localeCompare(b.id));
@@ -145,7 +145,7 @@ test('pools: identical prospects and scout days', () => {
           // Close: the range still covers the bar, so another look could change the answer.
           if (habit === 'watch if close' && seen.length === 1 && s.day < end && !settled(s, s.people[id]) && seen[0].potential[0] < seen[0].bar! && seen[0].potential[1] >= seen[0].bar!) {
             const free = s.scouts.find((x) => x.name === seen[0].scout && !s.assignments.some((a) => a.scoutId === x.id));
-            if (free) { s = must(s, { type: 'scout', scoutId: free.id, personId: id, region: null, watch: true }); continue; }
+            if (free) { s = must(s, { type: 'scout', scoutId: free.id, personId: id, region: null, watch: true }); s.assignments.at(-1)!.visit = 2; continue; } // three visits in all
           }
           const last = seen.at(-1)!;
           if (last.call === 'again') doubt.add(id);
@@ -175,8 +175,9 @@ test('pools: identical prospects and scout days', () => {
         t.reported += +(visits(id).length > 0);
         if (how === 'signed') { t.signed++; t.signedGood += +fine; }
         if (how === 'passed') t.falsePass += +fine;
-        if (how === 'blocked') t.noPlace++;
+        if (how === 'blocked') { t.refused++; t.refusedGood += +fine; }
         if (how === 'lost') { t.lostFirst++; t.lostGood += +fine; }
+        if (!how && s.people[id].squad !== 'pool') t.takenUnseen++;
         if (!how && fine) t.missedUnseen++;
       }
       t.undecided += doubt.size;
@@ -184,6 +185,7 @@ test('pools: identical prospects and scout days', () => {
       while (s.season < season + FOLLOW) { while (nextFixture(s)) s = playMatch(s); s = fullSeasonEnd(s); }
       for (const id of got) { t.regulars += +wasRegular(s.people[id], season); t.minutes += s.people[id].seasons.reduce((n, l) => n + l.minutes, 0); }
     }
+    expect(t.signedGood + t.falsePass + t.refusedGood + t.lostGood + t.missedUnseen).toBe(t.good);
     rows.push({ habit, ...t });
   }
   save(`pools-${process.env.HABIT ?? 'all'}`, rows);
