@@ -4,7 +4,8 @@
 import { expect, test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCareer, dispatch, fullSeasonEnd, must, playMatch, settle } from './helpers';
-import { bar, judgmentOf, lean, ownPotential, settled, wasRegular } from '../src/sim/scout';
+import { HABITS, runHabit, visitsTo } from './pool-habits';
+import { bar, judgmentOf, lean, wasRegular } from '../src/sim/scout';
 import { nextFixture, tick } from '../src/sim/season';
 import { serialize } from '../src/sim/save';
 import { age } from '../src/sim/ratings';
@@ -109,85 +110,50 @@ test('careers: one look at each prospect, watching them, or leaving it to the st
 });
 
 /**
- * The same names, the same two scouts and the same number of days, decided three ways. Each world is copied from one
- * career, with the same four academy places cleared, so only the habit differs. Followed for four more seasons.
- *   HABIT=watch npm run longrun -- watching -t pools
+ * The same names, the same two scouts and the same number of days, decided three ways, with one academy place to give or
+ * with four cleared. Each world is copied from one career, so only the habit differs. Followed for four more seasons.
+ *   HABIT='watch each' ROOM='one place' npm run longrun -- watching -t pools
  */
 test('pools: identical prospects and scout days', () => {
-  const DAYS = 84, FOLLOW = 4, PLACES = 4;
-  const rows: Record<string, unknown>[] = [];
-  const habits = (['one look', 'watch', 'watch if close'] as const).filter((x) => !process.env.HABIT || x === process.env.HABIT);
-  const bases: GameState[] = [];
+  const FOLLOW = 4, rows: Record<string, unknown>[] = [];
+  const habits = HABITS.filter((x) => !process.env.HABIT || x === process.env.HABIT);
+  const rooms = (['one place', 'four cleared'] as const).filter((x) => !process.env.ROOM || x === process.env.ROOM);
   for (const seed of SEEDS) {
     let s = createCareer(seed);
     for (let year = 0; year < 5; year++) {
-      if (year % 2 === 0) bases.push(s);
+      if (year % 2 === 0) for (const room of rooms) for (const habit of habits) rows.push({ seed, year, room, habit, ...measure(s, room, habit) });
       while (nextFixture(s)) s = playMatch(s);
       s = fullSeasonEnd(s);
     }
   }
-  for (const habit of habits) {
-    const t = { worlds: 0, pool: 0, good: 0, reported: 0, signed: 0, signedGood: 0, falsePass: 0, missedUnseen: 0, lostFirst: 0, lostGood: 0, undecided: 0, refused: 0, refusedGood: 0, takenUnseen: 0, regulars: 0, minutes: 0, scoutDays: 0 };
-    for (const base of bases) {
-      let s = structuredClone(base);
-      const weakest = Object.values(s.people).filter((p) => p.clubId === s.userClub && p.squad === 'academy').sort((a, b) => ownPotential(s, a)[1] - ownPotential(s, b)[1] || a.id.localeCompare(b.id));
-      for (const p of weakest.slice(0, PLACES)) { const r = dispatch(s, { type: 'release', personId: p.id }); if (!r.error) s = r.state; }
-      const names = Object.values(base.people).filter((p) => p.squad === 'pool' && age(p, base.day) <= 18).map((p) => p.id).sort();
-      const good = new Set(names.filter((id) => base.people[id].ceiling >= bar(base, base.people[id])));
-      const end = s.day + DAYS, done = new Map<string, 'signed' | 'passed' | 'lost' | 'blocked'>(), doubt = new Set<string>();
-      const visits = (id: string) => (s.dossiers[id]?.observations ?? []).filter((o) => o.call);
-      const act = () => {
-        for (const id of names) {
-          const seen = visits(id);
-          if (done.has(id) || !(seen.length || s.assignments.some((a) => a.personId === id))) continue;
-          if (s.people[id].squad !== 'pool') { done.set(id, 'lost'); continue; }
-          if (!seen.length || s.assignments.some((a) => a.personId === id)) continue;
-          // Close: the range still covers the bar, so another look could change the answer.
-          if (habit === 'watch if close' && seen.length === 1 && s.day < end && !settled(s, s.people[id]) && seen[0].potential[0] < seen[0].bar! && seen[0].potential[1] >= seen[0].bar!) {
-            const free = s.scouts.find((x) => x.name === seen[0].scout && !s.assignments.some((a) => a.scoutId === x.id));
-            if (free) { s = must(s, { type: 'scout', scoutId: free.id, personId: id, region: null, watch: true }); s.assignments.at(-1)!.visit = 2; continue; } // three visits in all
-          }
-          const last = seen.at(-1)!;
-          if (last.call === 'again') doubt.add(id);
-          if (lean(last) === 'pass') { done.set(id, 'passed'); continue; }
-          const r = dispatch(s, { type: 'signTrial', personId: id, to: 'academy' });
-          if (r.error) done.set(id, 'blocked'); else { s = r.state; done.set(id, 'signed'); }
-        }
-        if (s.day >= end) return;
-        for (const sc of s.scouts) {
-          if (s.assignments.some((a) => a.scoutId === sc.id)) continue;
-          const next = names.find((id) => s.people[id].squad === 'pool' && !done.has(id) && !visits(id).length && !s.assignments.some((a) => a.personId === id));
-          if (next) s = must(s, { type: 'scout', scoutId: sc.id, personId: next, region: null, watch: habit === 'watch' });
-        }
-      };
-      for (act(); s.day < end || s.assignments.length; act()) {
-        const out = s.assignments.length, from = s.day;
-        // Time is up: whoever is still out comes home unheard.
-        if (s.day >= end) { s = { ...s, assignments: [] }; continue; }
-        if (nextFixture(s)?.day === s.day) s = playMatch(settle(s));
-        else tick(s);
-        t.scoutDays += out * (s.day - from);
-      }
-      t.worlds++; t.pool += names.length; t.good += good.size;
-      const got = [...done].filter(([, how]) => how === 'signed').map(([id]) => id);
-      for (const id of names) {
-        const how = done.get(id), fine = good.has(id);
-        t.reported += +(visits(id).length > 0);
-        if (how === 'signed') { t.signed++; t.signedGood += +fine; }
-        if (how === 'passed') t.falsePass += +fine;
-        if (how === 'blocked') { t.refused++; t.refusedGood += +fine; }
-        if (how === 'lost') { t.lostFirst++; t.lostGood += +fine; }
-        if (!how && s.people[id].squad !== 'pool') t.takenUnseen++;
-        if (!how && fine) t.missedUnseen++;
-      }
-      t.undecided += doubt.size;
-      const season = s.season;
-      while (s.season < season + FOLLOW) { while (nextFixture(s)) s = playMatch(s); s = fullSeasonEnd(s); }
-      for (const id of got) { t.regulars += +wasRegular(s.people[id], season); t.minutes += s.people[id].seasons.reduce((n, l) => n + l.minutes, 0); }
-    }
-    expect(t.signedGood + t.falsePass + t.refusedGood + t.lostGood + t.missedUnseen).toBe(t.good);
-    rows.push({ habit, ...t });
+  function measure(base: GameState, room: (typeof rooms)[number], habit: (typeof habits)[number]) {
+    const run = runHabit(base, habit, room);
+    let s = run.state;
+    const { fate, good, names, open } = run;
+    const seen = (id: string) => visitsTo(s, id).some((o) => o.day <= run.end);
+    const ids = (how: string) => names.filter((id) => fate.get(id) === how);
+    const fine = (list: string[]) => list.filter((id) => good.has(id)).length;
+    const signed = ids('signed'), passed = ids('passed'), lost = ids('lost'), rest = names.filter((id) => !fate.has(id));
+    const before = (list: string[]) => list.filter((id) => open.decided.has(id));
+    const t = {
+      pool: names.length, good: good.size, places: run.places, signed: signed.length, signedGood: fine(signed), unfilled: run.places - signed.length,
+      // While a place was still open.
+      openReported: open.reported, openFalsePass: fine(before(passed)), openLost: before(lost).length, openLostGood: fine(before(lost)), openDays: open.scoutDays,
+      // Over the whole twelve weeks.
+      reported: names.filter(seen).length, falsePass: fine(passed), lost: lost.length, lostGood: fine(lost),
+      noPlace: ids('no place').length, noPlaceGood: fine(ids('no place')), refused: ids('refused').length, refusedGood: fine(ids('refused')),
+      // Unknowns, kept apart from mistakes.
+      undecided: run.undecided.size, undecidedSigned: signed.filter((id) => run.undecided.has(id)).length, undecidedFalsePass: fine(passed.filter((id) => run.undecided.has(id))),
+      unseen: rest.filter((id) => !seen(id)).length, unseenGood: fine(rest.filter((id) => !seen(id))), unfinished: rest.filter(seen).length, unfinishedGood: fine(rest.filter(seen)),
+      takenUnseen: rest.filter((id) => !seen(id) && s.people[id].squad !== 'pool').length,
+      followed: run.followed.length, scoutDays: run.scoutDays, regulars: 0, minutes: 0,
+    };
+    expect(t.signedGood + t.falsePass + t.lostGood + t.noPlaceGood + t.refusedGood + t.unseenGood + t.unfinishedGood).toBe(t.good);
+    const season = s.season;
+    while (s.season < season + FOLLOW) { while (nextFixture(s)) s = playMatch(s); s = fullSeasonEnd(s); }
+    for (const id of signed) { t.regulars += +wasRegular(s.people[id], season); t.minutes += s.people[id].seasons.reduce((n, l) => n + l.minutes, 0); }
+    return t;
   }
-  save(`pools-${process.env.HABIT ?? 'all'}`, rows);
+  save(`pools-${[process.env.ROOM, process.env.HABIT, process.env.SEEDS].filter(Boolean).join('-').replace(/[ ,]/g, '_') || 'all'}`, rows);
   expect(rows.length).toBeGreaterThan(0);
 });
