@@ -3,6 +3,7 @@
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { createServer, preview } from 'vite';
+import { patient } from './patient.mjs';
 
 // 4174 belongs to the phone check.
 const port = Number(process.env.E2E_PORT ?? 4177);
@@ -49,7 +50,7 @@ async function run(width, height, wholeSeason) {
       return a;
     };
   }, width);
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   let asked = '';
   page.on('dialog', (d) => { asked = d.message(); void d.accept(); });
   page.on('pageerror', (e) => failures.push(`${width}: ${e.message}`));

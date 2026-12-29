@@ -16,7 +16,8 @@ await sim.close()
 const server=await preview({logLevel:'error',preview:{host,port,strictPort:true,open:false}})
 const problems=[], visited={}
 // Faults already reported and waiting for a screen change. They are printed on every run, and an entry that no
-// longer happens fails the check until it is removed, so the list can only shrink.
+// longer happens fails the check until it is removed, so the list can only
+// shrink. `sometimes` marks one that depends on the browser build.
 const known=JSON.parse(readFileSync('tools/review/known-faults.json','utf8')).map(k=>({...k,seen:0}))
 const waiting=new Set()
 
@@ -276,7 +277,7 @@ try{
     const browser=await engine.launch(engine===chromium&&process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})
     try{await Promise.all(PHONES.map(p=>tour(browser,engine.name(),p)))}finally{await browser.close()}
   }
-  for(const k of known)if(!k.seen)problems.push(`known fault no longer happens, remove it from known-faults.json: ${k.screen} ${k.fault}`)
+  for(const k of known)if(!k.seen&&!k.sometimes)problems.push(`known fault no longer happens, remove it from known-faults.json: ${k.screen} ${k.fault}`)
 }finally{
   const report={problems:[...new Set(problems)],waiting:[...waiting],visited}
   writeFileSync(out+'/tour.json',JSON.stringify(report,null,2))

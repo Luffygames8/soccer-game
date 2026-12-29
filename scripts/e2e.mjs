@@ -3,6 +3,7 @@
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { createServer, preview } from 'vite';
+import { patient } from './patient.mjs';
 
 // Each browser suite has its own port, and E2E_PORT moves it, so suites can run side by side.
 const port = Number(process.env.E2E_PORT ?? 4173);
@@ -24,7 +25,7 @@ async function run(width, height, recruit) {
   // Clubs bid on their own days, so the career is pinned to one where one offer is due before round 1
   // and no second club bids before kick-off. (A second bid rightly pauses Play again.)
   await context.addInitScript(() => { crypto.getRandomValues = (a) => { a[0] = 5 * 2; return a; }; });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   let asked = '';
   page.on('dialog', (d) => { asked = d.message(); d.accept(); });
   page.on('pageerror', (e) => failures.push(`${width}: ${e.message}`));
@@ -165,6 +166,7 @@ async function run(width, height, recruit) {
     await page.getByRole('tab', { name: 'Prospects' }).click();
   };
   const reloadTwiceUnchanged = async (when) => {
+    await page.settled();
     const before = await records();
     check(!!before.current && !!before.backup, `${tag} ${when}: missing current or backup record`);
     for (let i = 1; i <= 2; i++) {
@@ -626,7 +628,7 @@ async function scoutingTrial(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
   // A career where no computer club bids before the first match, so the report is what stops Play.
   await context.addInitScript(() => { crypto.getRandomValues = (a) => { a[0] = 2 * 2; return a; }; });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   page.on('dialog', (d) => d.accept());
   page.on('pageerror', (e) => failures.push(`${width} scouting: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width} scouting: console ${m.text()}`); });
@@ -770,7 +772,7 @@ async function scoutingTrial(width, height) {
  */
 async function hiddenFigures(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   const asked = [];
   let answer = true;
   page.on('dialog', (d) => { asked.push(d.message()); if (answer) d.accept(); else d.dismiss(); });
@@ -1075,7 +1077,7 @@ async function hiddenFigures(width, height) {
 /** A development plan set, followed through a match, handed back to the staff and kept through a reload. */
 async function developmentPlans(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   page.on('dialog', (d) => d.accept());
   page.on('pageerror', (e) => failures.push(`${width} plans: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width} plans: console ${m.text()}`); });
@@ -1211,7 +1213,7 @@ async function developmentPlans(width, height) {
 /** A career still on rules 6, made by importing a re-stamped save: the competition waits for the next season. */
 async function beforeCompetition(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   page.on('dialog', (d) => d.accept());
   page.on('pageerror', (e) => failures.push(`${width} rules6: ${e.message}`));
   const tag = `${width}-rules6`;
@@ -1248,7 +1250,7 @@ async function playerTalk(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true });
   // A repeatable career, so the talk turns up in the same place every run.
   await context.addInitScript(() => { crypto.getRandomValues = (a) => { a[0] = 2026 * 2; return a; }; });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   page.on('dialog', (d) => d.accept());
   page.on('pageerror', (e) => failures.push(`${width} talk: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width} talk: console ${m.text()}`); });

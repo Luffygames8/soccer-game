@@ -26,9 +26,11 @@ const opening = (s: GameState) => Object.fromEntries(Object.values(s.clubs).map(
   c.cash - (s.ledgerCarry[c.id] ?? 0) - sum(s.txns.filter((t) => t.clubId === c.id).map((t) => t.amount))]));
 
 interface Season {
-  champion: string; topPoints: number; medianAbility: number; best: number; age: number; wages: number; cash: number; lowest: number;
+  champion: string; topPoints: number; medianAbility: number; best: number; age: number; wages: number; cash: number;
+  /** Lowest cash among computer clubs, and the cash of the manager's club, whose offers are always declined here. */
+  lowestComputer: number; own: number;
   recurring: number; fees: number; paidMoves: number; under22: number; youngGain: number; promoted: number; debuts: number;
-  trust: number; stories: number; eligible: number; retired: number; retireAge: number; keepers: number; gaps: number; emergencies: number;
+  trust: number; stories: number; nominees: number; retired: number; retireAge: number; keepers: number; gaps: number; emergencies: number;
   bytes: number; people: number; seasonMs: number; rolloverMs: number;
 }
 
@@ -90,14 +92,14 @@ test.each(SEEDS)(`seed %i, ${YEARS} seasons`, { timeout: 3_600_000 }, (seed) => 
     seasons.push({
       champion: last.champion, topPoints: last.table[0].points, medianAbility: median(seniors.map(ovr)), best: Math.max(...seniors.map(ovr)),
       age: mean(seniors.map((p) => ages.get(p.id)!)), wages: sum(seniors.map((p) => p.contract!.wage)) / 1e2 / s.fixtureClubs.length,
-      cash: median(cash), lowest: Math.min(...cash),
+      cash: median(cash), lowestComputer: Math.min(...s.fixtureClubs.filter((c) => c !== s.userClub).map((c) => s.clubs[c].cash / 1e8)), own: s.clubs[s.userClub].cash / 1e8,
       recurring: sum(now.filter((t) => isRecurring(t.kind)).map((t) => t.amount)) / 1e8 / s.fixtureClubs.length,
       fees: paid.length ? mean(paid.map((b) => b.fee / 1e8)) : 0, paidMoves: paid.length,
       under22: sum(minutes.filter((m) => ages.get(m.personId)! <= 22).map((m) => m.minutes)) / sum(minutes.map((m) => m.minutes)),
       youngGain: mean(young.map((p) => { const g = p.growthLog!.find((x) => x[0] === year)!; return (g[2] - g[1]) / 10; })),
       promoted: milestones.filter((m) => m.type === 'professional').length, debuts: milestones.filter((m) => m.type === 'debut').length,
       trust: mean(members(s, s.userClub, 'senior').map((p) => p.trust)), stories,
-      eligible: award?.candidates.length ?? 0, retired: retired.length, retireAge: mean(retired.map((p) => ages.get(p.id)!)),
+      nominees: award?.candidates.length ?? 0, retired: retired.length, retireAge: mean(retired.map((p) => ages.get(p.id)!)),
       keepers: Math.max(...s.fixtureClubs.map((c) => members(s, c, 'senior').filter((p) => p.role === 'GK').length)),
       gaps, emergencies: s.emergencies.length - before.emergencies,
       bytes: text.length, people: Object.keys(s.people).length, seasonMs, rolloverMs,
