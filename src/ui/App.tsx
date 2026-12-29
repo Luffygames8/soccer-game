@@ -121,8 +121,8 @@ export function App() {
   if (!state) return <main className="screen"><p className="empty">Opening your career…</p></main>;
 
   const go = (r: Route) => {
-    // Second tap of a double tap on Play: a card that has just appeared must not whisk the manager off to a player.
-    if (r.name === 'player' && route.name === 'home' && Date.now() - lastSlow.current < 500) return;
+    // Second tap of a double tap on Play: a card or a match report row that has just appeared must not whisk the manager off.
+    if (r.name === 'player' && (route.name === 'home' || route.name === 'match') && Date.now() - lastSlow.current < 500) return;
     const next = TABS.some(([t]) => t === r.name) ? [r] : [...stack, r];
     // Tapping the tab you are on returns to its top without adding a step to go back through.
     if (next.length > 1 || stack.length > 1 || stack[0].name !== r.name) {

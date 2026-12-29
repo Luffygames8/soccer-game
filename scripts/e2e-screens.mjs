@@ -287,10 +287,29 @@ async function renewals() {
   await context.close();
 }
 
+/** The second tap of a double tap on Play lands on the match report, whose rows are buttons. */
+async function twiceOnPlay() {
+  // A career whose first Play is not paused by an offer.
+  const plays = (s) => dispatch(s, { type: 'play' }).state.fixtures.some((f) => f.result && [f.home, f.away].includes(s.userClub));
+  let seed = 1;
+  while (seed < 20 && !plays(createCareer(seed))) seed++;
+  const { context, page, tag, button } = await open(createCareer(seed), { width: 390, height: 844 });
+  await button('Play match').click();
+  const full = page.getByRole('heading', { name: 'Full time' });
+  await full.waitFor();
+  const row = page.locator('.screen button.row').first();
+  await row.evaluate((b) => b.click());
+  await page.waitForTimeout(600);
+  check(await full.count() === 1, `${tag}: a double tap on Play went past the match report`);
+  await row.click();
+  check(await page.locator('.identity').count() === 1, `${tag}: a player could not be opened from the match report`);
+  await context.close();
+}
+
 try {
   await Promise.all([
     walk({ width: 320, height: 568 }), walk({ width: 390, height: 844 }), walk({ width: 390, height: 844, text: 150 }), walk({ width: 844, height: 390 }),
-    paths(), haggling(), renewals(),
+    paths(), haggling(), renewals(), twiceOnPlay(),
   ]);
 } catch (e) { failures.push(e.message); }
 await browser.close();
