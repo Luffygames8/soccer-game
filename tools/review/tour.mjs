@@ -84,11 +84,18 @@ async function tour(browser,engine,[phone,width,height]){
     await start(made.honoured.text)
     const s=await career()
     await look('home-late')
-    await button('Full table').tap();await look('table');await back()
+    await button('Full table').tap();await look('table')
+    await button(/^League history/).tap()
+    for(const v of ['Honours','Records','Legends']){await view(v);await look('world-'+v)}
+    await view('Honours')
+    await main.locator('.club-link').first().tap();await look('club-history');await back()
+    await back();await back()
+    if(await button(/^Match preview/).count()){await button(/^Match preview/).tap();await look('preview');await back()}
     await button('Social feed').tap();await look('feed')
     await tab('Squad')
     for(const v of ['Lineup','Fitness','Stats']){await view(v);await look('squad-'+v)}
     await view('Lineup')
+    await button(/^Dressing room/).tap();await look('dressing');await back()
     await main.locator('.row:has(.portrait)').first().tap()
     await look('squad-swap')
     await button('Open profile').tap()

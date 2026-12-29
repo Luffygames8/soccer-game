@@ -13,7 +13,8 @@ assert.ok(Number.isSafeInteger(seed),'FC_SEED must be a whole number')
 assert.ok(Number.isSafeInteger(numRuns)&&numRuns>0,'FC_RUNS must be a positive whole number')
 const vite=await createServer({configFile:false,logLevel:'error',server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:'custom'})
 const KINDS=['play','advance','endSeason','declineOffers','answerBid','decide','scout','followUp','shortlist','pauseReports','signTrial','bid','promote','release','renew',
-  'register','promise','focus','retrain','staffPlan','project','coach','tactics','autoLineup','lineup','delegate','nominate']
+  'register','promise','focus','retrain','staffPlan','project','coach','tactics','autoLineup','lineup','delegate','nominate',
+  'plan','captain','recall','pass','reopen']
 const load=file=>vite.ssrLoadModule(file)
 try{
   const {createCareer,dispatch}=await load('/src/sim/commands.ts')
@@ -100,6 +101,14 @@ try{
     {weight:3,arbitrary:command('decide',{storyId:talk,choice:from(s=>s.stories.flatMap(x=>x.decision?.options.map(o=>o.id)??[]).concat('staff'))})},
     {weight:3,arbitrary:command('scout',{scoutId:scout,personId:fc.constant(null),region:fc.constantFrom(...REGIONS)})},
     {weight:2,arbitrary:command('scout',{scoutId:scout,personId:who('trial','rival','any'),region:fc.constant(null)})},
+    // Rules 12: watches, calling a scout home, and passing on a player or taking them up again.
+    {weight:3,arbitrary:command('scout',{scoutId:scout,personId:who('trial','rival','known'),region:fc.constant(null),watch:fc.constant(true)})},
+    {weight:2,arbitrary:command('recall',{scoutId:scout})},
+    {weight:2,arbitrary:command('pass',{personId:who('known','known','any')})},
+    {weight:2,arbitrary:command('reopen',{personId:from(s=>{const d=Object.values(s.dossiers).filter(x=>x.passed!==undefined);return d.length?d.map(x=>x.personId):['none']})})},
+    // Match orders and the armband.
+    {weight:2,arbitrary:command('plan',{when:fc.constantFrom('behind','ahead'),approach:fc.constantFrom(null,'balanced','attack','defend')})},
+    {weight:3,arbitrary:command('captain',{personId:who('senior','senior','any')})},
     {weight:4,arbitrary:n.map(i=>s=>{const f=at(s.finds?.length?s.finds:[{id:'none',personIds:['none']}],i);return {type:'followUp',findId:f.id,personId:at(f.personIds,i)}})},
     {weight:1,arbitrary:command('shortlist',{personId:who('known','any')})},
     {weight:1,arbitrary:command('pauseReports',{value:fc.boolean()})},
@@ -118,7 +127,7 @@ try{
     {weight:2,arbitrary:command('tactics',{formation:fc.constantFrom(...Object.keys(FORMATIONS),'none'),approach:fc.constantFrom('balanced','attack','defend')})},
     {weight:1,arbitrary:command('autoLineup')},
     {weight:2,arbitrary:fc.array(fc.option(who('senior'),{freq:8}),{minLength:11,maxLength:11}).map(ids=>s=>({type:'lineup',xi:ids.map(f=>f&&f(s))}))},
-    {weight:2,arbitrary:command('delegate',{key:fc.constantFrom('lineup','interviews','contracts','training','squad','offers','coaching'),value:fc.boolean()})},
+    {weight:2,arbitrary:command('delegate',{key:fc.constantFrom('lineup','interviews','contracts','training','squad','offers','coaching','scouting'),value:fc.boolean()})},
     {weight:5,arbitrary:command('nominate',{personId:who('retired','retired','any')})},
   )
 
