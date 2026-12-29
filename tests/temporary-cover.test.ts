@@ -281,7 +281,7 @@ test('a save taken mid-cover reloads with the flag and continues exactly as an u
   const [temp] = temps(s1, u);
   const text = serialize(s1);
   expect(JSON.parse(text).schema).toBe(SCHEMA);
-  expect(SCHEMA).toBe(17);
+  expect(SCHEMA).toBe(18);
   expect(JSON.parse(text).people[temp.id].temporary).toBe(true);
   const reloaded = parseSave(text);
   expect(temps(reloaded, u).map((p) => p.id)).toEqual([temp.id]);

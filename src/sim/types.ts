@@ -152,6 +152,8 @@ export interface Txn { key: string; day: number; clubId: string; amount: number;
 export interface Bid {
   id: string; day: number; deadline: number; personId: string; buyer: string; seller: string;
   fee: number; wage: number; countered: boolean;
+  /** The offer is the least a serious one can be and the buyer has no real room above it: no counter. From rules 13. */
+  firm?: boolean;
   status: 'open' | 'agreed' | 'completed' | 'rejected' | 'withdrawn' | 'expired';
   reason: string; dossier: { estimate: number; appeal: number; standing: number; market: number };
   /** Order of agreement. Earlier deals settle first and keep their claim on the money. */

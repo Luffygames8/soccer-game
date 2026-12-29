@@ -530,6 +530,16 @@ export function userBid(s: GameState, personId: string, fee: number, offered?: n
   return agree(s, newBid(s, s.userClub, p, fee, wage, 'Terms agreed'));
 }
 
+/** Rules 13: offers leave room to counter, and every voluntary spend by a computer club keeps to one limit. */
+export const feeRules = (s: GameState): boolean => s.rules >= 13;
+
+/**
+ * Whether a development cost is more than a computer club may choose to spend. Signings needed to field a legal
+ * squad do not ask. The manager's own spending is the manager's choice.
+ */
+export const beyondLimit = (s: GameState, clubId: string, p: Person, wage: number): boolean =>
+  feeRules(s) && clubId !== s.userClub && (p.cost ?? 0) > 0 && p.cost! > buyerLimit(s, clubId, wage);
+
 export function answerBid(s: GameState, bidId: string, answer: 'accept' | 'decline' | 'counter', counter?: number): string | null {
   const b = s.bids.find((x) => x.id === bidId);
   if (!b || b.status !== 'open' || b.seller !== s.userClub) return 'This offer is no longer open';
@@ -537,10 +547,19 @@ export function answerBid(s: GameState, bidId: string, answer: 'accept' | 'decli
   // The "new bid" note has done its job once the offer is answered.
   const answered = () => { s.inbox = s.inbox.filter((x) => x.id !== `in-bid-${b.id.slice(1)}`); };
   if (b.countered && answer === 'counter') return 'You have already countered once';
+  if (answer === 'counter' && b.firm) return 'This offer is firm';
   if (answer === 'counter' && (!isPrice(counter) || counter <= b.fee)) return 'A counter must be higher than the offer';
   answered();
   if (answer === 'decline') { b.status = 'rejected'; b.reason = 'You declined'; transferPlea(s, p, b.buyer); return null; }
-  if (answer === 'accept') return agree(s, b);
+  if (answer === 'accept') {
+    // The buyer may have spent the money since it offered.
+    if (feeRules(s) && b.fee > buyerLimit(s, b.buyer, b.wage)) {
+      b.status = 'withdrawn';
+      b.reason = `${s.clubs[b.buyer].short} can no longer afford it`;
+      return null;
+    }
+    return agree(s, b);
+  }
   b.countered = true;
   const max = Math.min(valuation(s, b.buyer, p).value, buyerLimit(s, b.buyer, b.wage));
   if (counter! <= max) {

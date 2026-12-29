@@ -14,7 +14,7 @@ import { makeFixtures, table, type Row } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge, localTip, staffScouting } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
-import { agreedDeal, needsCover, releaseError, wouldRefuse, pauseError, seniorPlaces, completeQueued, expireBids, move, promote, promoteError, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
+import { agreedDeal, beyondLimit, needsCover, releaseError, wouldRefuse, pauseError, seniorPlaces, completeQueued, expireBids, move, promote, promoteError, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
 import { leftForManager, sight } from './evidence';
 import { aiWindow, approachUser, recruitDay, rivalSignings } from './recruit';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
@@ -277,7 +277,8 @@ function coverSquad(s: GameState, clubId: string): void {
     // must stay pure (no writes, no dice), or skipping the rest would change results.
     const graduates = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18).sort(best);
     const frees = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
-      && !leftForManager(s, clubId, p, sameMarket(s, s.userClub, p)) && !gone.has(p.id)).sort(best);
+      && !leftForManager(s, clubId, p, sameMarket(s, s.userClub, p)) && !gone.has(p.id)
+      && (illegal || !beyondLimit(s, clubId, p, roundWage(wageDemand(s, p))))).sort(best);
     const pick = (paused: boolean) => [graduates.find((p) => waiting(p) === paused && !promoteError(s, p)),
       frees.find((p) => waiting(p) === paused && !signTrialError(s, clubId, p, 'senior'))] as const;
     let [graduate, free] = pick(false);

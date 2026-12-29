@@ -1,5 +1,5 @@
 /** Computer clubs' own market business: approaches for the manager's players, deals among themselves and trialists. */
-import { COVERAGE, PHILOSOPHY, POOL, RECRUIT, ROLE_LINE, ROLES, SENIOR_MAX, WINDOWS, type Role, YEAR } from './rules';
+import { COVERAGE, PHILOSOPHY, POOL, RECRUIT, ROLE_LINE, ROLES, SENIOR_MAX, WINDOWS, type Role, YEAR, OPENING } from './rules';
 import type { GameState, Interest, Person } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -12,7 +12,7 @@ import { rivalRules } from './personality';
 import { stretched } from './planning';
 import { clubsIn, keyTail, leagueIds, sameMarket } from './leagues';
 import {
-  agreedDeal, buyerLimit, completeSale, declines, move, newBid, priceAt, registered, roundWage, sellError, sellerFloor,
+  agreedDeal, beyondLimit, buyerLimit, feeRules, completeSale, declines, move, newBid, priceAt, registered, roundWage, sellError, sellerFloor,
   seniorPlaces, signTrial, signTrialError, valuation, wageAt, wageDemand, windowOpen,
 } from './market';
 
@@ -131,7 +131,8 @@ function trialDays(s: GameState): void {
     const keen = s.fixtureClubs.filter((c) => c !== s.userClub && sameMarket(s, c, p))
       .map((c) => ({ c, pull: PHILOSOPHY[s.clubs[c].policy].youth + rng.uniform(0, 0.4) }))
       .sort((a, b) => b.pull - a.pull || a.c.localeCompare(b.c));
-    const taker = keen.find((x) => !signTrialError(s, x.c, p, to))?.c;
+    const asks = to === 'senior' ? roundWage(wageDemand(s, p)) : 0;
+    const taker = keen.find((x) => !signTrialError(s, x.c, p, to) && !beyondLimit(s, x.c, p, asks))?.c;
     if (!taker) continue;
     signTrial(s, taker, p.id, to);
     if (s.dossiers[p.id]) s.inbox.push({ id: `in-rival-${p.id}`, day: s.day, title: `${fullName(p)} signed elsewhere`, body: `${s.clubs[taker].name} moved first. Your report stays on file.`, rank: 2, link: `scout:${p.id}` });
@@ -245,7 +246,7 @@ function approach(s: GameState, clubId: string, { person: p, judgement: j }: Tar
   if (!p.clubId) {
     // A youngster who aged out of the pool still carries his development cost. It is paid once, as the manager pays it.
     const cost = p.cost ?? 0;
-    if (cost > m.fee) return 'price';
+    if (cost > m.fee || beyondLimit(s, clubId, p, wage)) return 'price';
     if (cost) {
       spend(s, clubId, cost, `trial:${p.id}:${s.day}`, 'transfer', `Development cost for ${fullName(p)}`);
       club.board -= cost;
@@ -260,10 +261,21 @@ function approach(s: GameState, clubId: string, { person: p, judgement: j }: Tar
   const reason = `${club.short} want ${need.reason === 'prospect' ? 'a young' : 'a'} ${need.role}`;
   if (p.clubId === s.userClub) {
     if (offersLeft <= 0 || s.bids.some((b) => b.personId === p.id && b.buyer === clubId && b.status === 'open')) return 'unavailable';
-    const fee = Math.min(value, limit);
+    const ceiling = Math.min(value, limit);
+    const token = priceAt(s, p, j.level) * 0.75;
     // The offer is the buyer's own figure. A token one is not made.
-    if (fee < priceAt(s, p, j.level) * 0.75) return 'price';
-    newBid(s, clubId, p, fee, wage, reason);
+    if (ceiling < token) return 'price';
+    let fee = ceiling, firm = false;
+    if (feeRules(s)) {
+      const share = new Rng(s.seed, 'opening', s.season, s.day, clubId, p.id).uniform(...OPENING);
+      const open = Math.floor((ceiling * share) / 1000) * 1000;
+      const least = Math.min(ceiling, Math.ceil(token));
+      fee = Math.max(open, least);
+      // Held up by the least a serious offer can be: the buyer has no real room above it.
+      firm = least >= open;
+    }
+    const offer = newBid(s, clubId, p, fee, wage, reason);
+    if (firm) offer.firm = true;
     s.inbox.push({ id: `in-bid-${s.serial}`, day: s.day, title: `${club.short} bid ${gbp(fee)}`, body: `For ${fullName(p)}. You have 10 days to answer before it lapses.`, rank: 1, link: `player:${p.id}` });
     return 'bid';
   }

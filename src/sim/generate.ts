@@ -9,7 +9,7 @@ import { ovr, roleScore } from './ratings';
 import { DOMESTIC, keyTail, leagueOf, marketOf } from './leagues';
 import { IBERIA, IBERIA_CLUBS, IBERIAN_NAMES, type IberianNat } from './iberia';
 
-export const SCHEMA = 17;
+export const SCHEMA = 18;
 /** The two-league test world is disposable: it opens only in the exact build family that made it. */
 export const FIXTURE_SCHEMA = 2000 + SCHEMA;
 

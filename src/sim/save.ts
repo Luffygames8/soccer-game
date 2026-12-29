@@ -260,6 +260,7 @@ function check(s: Obj): void {
     person(b.personId, 'bid'); club(b.buyer, 'bid'); club(b.seller, 'bid');
     need(['open', 'agreed', 'completed', 'rejected', 'withdrawn', 'expired'].includes(b.status as string), 'bid status');
     obj(b.dossier, 'bid');
+    need(b.firm === undefined || typeof b.firm === 'boolean', 'bid');
     // A settlement key that already exists would make one side of the deal pay nothing.
     if (b.status === 'open' || b.status === 'agreed') need(!settled(`fee:${b.id}`) && !settled(`sale:${b.id}`), 'bid already paid');
     bidIds.push(b.id);

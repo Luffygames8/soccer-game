@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { FORMATIONS, LAST_DAY, TALK, YEAR } from '../sim/rules';
+import { ASK, FORMATIONS, LAST_DAY, TALK, YEAR } from '../sim/rules';
 import { fairTalks } from '../sim/personality';
 import { blocking, expiringContracts } from '../sim/decisions';
 import { table } from '../sim/table';
 import { DOMESTIC, leagueOf } from '../sim/leagues';
 import { nextFixture } from '../sim/season';
-import { windowOpen } from '../sim/market';
+import { feeRules, windowOpen } from '../sim/market';
 import { lineupProblems } from '../sim/squad';
 import { gbp, spendable } from '../sim/money';
 import { Crest, Stadium } from './art';
@@ -94,9 +94,12 @@ export function Home() {
   /** A sale cannot be taken back, so one stray tap must not make it. */
   const sell = (b: (typeof offers)[number]) => {
     const p = s.people[b.personId];
-    if (window.confirm(`Sell ${p.first} ${p.last} to ${s.clubs[b.buyer].short} for ${gbp(b.fee)}?\n\nThey leave ${leaves}. This cannot be undone.`)) act({ type: 'answerBid', bidId: b.id, answer: 'accept' });
+    if (!window.confirm(`Sell ${p.first} ${p.last} to ${s.clubs[b.buyer].short} for ${gbp(b.fee)}?\n\nThey leave ${leaves}. This cannot be undone.`)) return;
+    const now = act({ type: 'answerBid', bidId: b.id, answer: 'accept' })?.bids.find((x) => x.id === b.id);
+    // The buyer can no longer pay: say so, or the card would just vanish.
+    if (now?.status === 'withdrawn') setAnswered(`${p.first} ${p.last} stays. ${now.reason}.`);
   };
-  const higher = (b: (typeof offers)[number]) => Math.round((b.fee * 1.15) / 100_000) * 100_000;
+  const higher = (b: (typeof offers)[number]) => (feeRules(s) ? Math.ceil((b.fee * ASK) / 10_000) * 10_000 : Math.round((b.fee * 1.15) / 100_000) * 100_000);
   const ask = (b: (typeof offers)[number]) => {
     const p = s.people[b.personId], club = s.clubs[b.buyer].short;
     if (window.confirm(`Ask ${club} for ${gbp(higher(b))} for ${p.first} ${p.last}?\n\nIf they agree, the sale is made and ${p.last} leaves ${leaves}. If not, the offer is gone.`)) {
@@ -118,14 +121,14 @@ export function Home() {
       {offers.map((b) => (
         <div key={b.id} className="card urgent">
           <p><b>{s.clubs[b.buyer].short} offer {gbp(b.fee)}</b> for {s.people[b.personId].first} {s.people[b.personId].last}. Answer by {dateLabel(b.deadline)}: {daysLeft(s, b.deadline)}, then it lapses.</p>
-          <p className="meta">{b.reason}</p>
+          <p className="meta">{b.reason}{b.firm && '. A firm offer: they will not pay more'}</p>
           <PlayerRow person={s.people[b.personId]} sub={`${s.people[b.personId].role} · age ${playerAge(s, s.people[b.personId])} · open player`} cols={[<span aria-hidden="true">›</span>]} />
           <div className="btn-row">
             <button className="secondary" onClick={() => sell(b)}>Accept</button>
-            {!b.countered && <button className="secondary" onClick={() => ask(b)}>Ask {gbp(higher(b))}</button>}
+            {!b.countered && <button className="secondary" disabled={b.firm} onClick={() => ask(b)}>Ask {gbp(higher(b))}</button>}
             <button className="secondary" onClick={() => act({ type: 'answerBid', bidId: b.id, answer: 'decline' })}>Decline</button>
           </div>
-          {!b.countered && <p className="meta">Asking for more settles it: they pay and sign the player, or walk away.</p>}
+          {!b.countered && !b.firm && <p className="meta">Asking for more settles it: they pay and sign the player, or walk away.</p>}
         </div>
       ))}
       {decisions.map((d) => {

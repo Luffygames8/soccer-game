@@ -1,6 +1,10 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
-/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. 8: player conversations. 9: career stories. 11: rival recruitment. 12: watching briefs. A career moves up only at a season boundary. */
-export const RULES_VERSION = 12;
+/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. 8: player conversations. 9: career stories. 11: rival recruitment. 12: watching briefs. 13: offers open below the ceiling, and computer clubs hold development costs to their fee limit. A career moves up only at a season boundary. */
+export const RULES_VERSION = 13;
+/** Rules 13: a computer club opens its offer for the manager's player at this share of the most it would pay. */
+export const OPENING = [0.9, 0.95] as const;
+/** What the manager asks for when countering: above the offer by this share, so it can succeed or fail. */
+export const ASK = 1.08;
 /** Rules 2 keeper effect: half of the old influence on shot volume now acts on each shot on target. */
 export const KEEPER = { average: 65, span: 20, conversion: 0.15, scale: 28 };
 /** The chance a shot of this quality would have against an average keeper, given it is on target. */
