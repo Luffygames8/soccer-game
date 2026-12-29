@@ -129,7 +129,7 @@ const WHAT: Record<keyof Delegation, string> = {
 };
 
 export function Settings() {
-  const { s, act, newCareer, loadState, go } = useGame();
+  const { s, act, newCareer, loadState } = useGame();
   const [error, setError] = useState('');
   const labels: Record<keyof Delegation, string> = { lineup: 'Team selection', interviews: 'Interviews and player talks', contracts: 'Renewals and graduates', training: 'Development plans each season', squad: 'Emergency squad cover', offers: 'Decline offers for my players', coaching: 'Individual coaching places' };
   const download = () => {
@@ -169,7 +169,7 @@ export function Settings() {
                   : 'That file is a two-league test world, which opens only inside the test world. Your current career is unchanged.');
                 return;
               }
-              if (window.confirm(TEST_WORLD ? 'Replace the test world with this file?' : 'Replace the current career with this file?')) { loadState(next); go({ name: 'home' }); }
+              if (window.confirm(TEST_WORLD ? 'Replace the test world with this file?' : 'Replace the current career with this file?')) loadState(next);
               setError('');
             } catch (err) { setError(`${(err as Error).message}. Your current ${TEST_WORLD ? 'test world' : 'career'} is unchanged.`); }
           }} /></label>
@@ -177,7 +177,6 @@ export function Settings() {
           <button className="secondary" onClick={() => {
             if (!window.confirm(TEST_WORLD ? 'Start a new test world? Export first if you want to keep this one.' : 'Start a new career? Export first if you want to keep this one.')) return;
             newCareer();
-            if (TEST_WORLD) go({ name: 'home' });
           }}>{TEST_WORLD ? 'New test world' : 'New career'}</button>
         </div>
       </Section>
@@ -185,7 +184,7 @@ export function Settings() {
         <Section title="Review tools">
           <div className="actions">
             <p className="meta">Opens a labelled test career with a veteran about to retire. It is not saved; reload to return to your career.</p>
-            <button className="secondary" onClick={() => { loadState(veteranCareer()); go({ name: 'home' }); }}>Preview test fixture</button>
+            <button className="secondary" onClick={() => loadState(veteranCareer())}>Preview test fixture</button>
             <p className="meta">A test world with a second league, saved apart from your career.</p>
             <button className="secondary" onClick={openTestWorld}>Open two-league test world</button>
           </div>

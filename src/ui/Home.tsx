@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { FORMATIONS, LAST_DAY, TALK, YEAR } from '../sim/rules';
 import { fairTalks } from '../sim/personality';
 import { blocking, expiringContracts } from '../sim/decisions';
@@ -86,7 +87,10 @@ export function Home() {
     }
   };
 
-  const leaves = windowOpen(s) ? 'now' : 'when the window opens';
+  const leaves = windowOpen(s) ? 'now' : 'when the window opens, if the deal still stands then';
+  /** What came of asking for more, so the card does not just vanish. */
+  const [answered, setAnswered] = useState('');
+  const sales = s.bids.filter((b) => b.status === 'agreed' && b.seller === s.userClub);
   /** A sale cannot be taken back, so one stray tap must not make it. */
   const sell = (b: (typeof offers)[number]) => {
     const p = s.people[b.personId];
@@ -95,7 +99,11 @@ export function Home() {
   const higher = (b: (typeof offers)[number]) => Math.round((b.fee * 1.15) / 100_000) * 100_000;
   const ask = (b: (typeof offers)[number]) => {
     const p = s.people[b.personId], club = s.clubs[b.buyer].short;
-    if (window.confirm(`Ask ${club} for ${gbp(higher(b))} for ${p.first} ${p.last}?\n\nIf they agree, the sale is made and ${p.last} leaves ${leaves}. If not, the offer is gone.`)) act({ type: 'answerBid', bidId: b.id, answer: 'counter', counter: higher(b) });
+    if (window.confirm(`Ask ${club} for ${gbp(higher(b))} for ${p.first} ${p.last}?\n\nIf they agree, the sale is made and ${p.last} leaves ${leaves}. If not, the offer is gone.`)) {
+      const next = act({ type: 'answerBid', bidId: b.id, answer: 'counter', counter: higher(b) });
+      const now = next?.bids.find((x) => x.id === b.id);
+      if (now) setAnswered(now.status === 'withdrawn' ? `${p.first} ${p.last} stays. ${now.reason}.` : `${club} agreed to pay ${gbp(now.fee)} for ${p.first} ${p.last}.`);
+    }
   };
 
   return (
@@ -152,6 +160,8 @@ export function Home() {
         </button>
       ))}
 
+      {answered && <p className="note" role="status">{answered}</p>}
+      {sales.length > 0 && <p className="meta pad">Agreed sales, to complete when the window opens: {sales.map((b) => `${s.people[b.personId].last} to ${s.clubs[b.buyer].short} (${gbp(b.fee)})`).join(', ')}.</p>}
       {queued.length > 0 && <p className="meta pad">Agreed, joining when the window opens: {queued.map((x) => `${s.people[x.personId].last} (${gbp(x.fee)})`).join(', ')}. Their fees and wages are set aside.</p>}
 
       {arrivals.map((t) => (

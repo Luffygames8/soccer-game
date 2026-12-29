@@ -184,11 +184,68 @@ async function paths() {
   check(kids.length > 0 && !kids.some((p) => shown.includes(`${p.first[0]}. ${p.last}Age`)), `${tag}: a rival's academy is listed`);
   check(await page.getByRole('heading', { name: 'Senior squad' }).count() === 1 && !/OVR|Ability|Potential/.test(shown), `${tag}: rival page wrong or shows ability`);
 
+  // The phone's own back button steps through screens, keeps the place in a list, and never lands on another career.
+  await nav('Squad');
+  await tab('Lineup');
+  const reserve = page.locator('.screen section button.row').last();
+  await reserve.scrollIntoViewIfNeeded();
+  const place = await page.evaluate(() => document.querySelector('.screen').scrollTop);
+  await reserve.click();
+  await page.locator('.identity').waitFor();
+  await button('Compare players').click();
+  await page.getByRole('heading', { name: 'Compare' }).waitFor();
+  await page.evaluate(() => history.back());
+  await page.locator('.identity').waitFor();
+  await page.evaluate(() => history.back());
+  await page.getByRole('heading', { name: 'Squad', exact: true }).waitFor();
+  check(place > 0 && Math.abs(await page.evaluate(() => document.querySelector('.screen').scrollTop) - place) < 2, `${tag}: going back lost the place in the squad list`);
+  await nav('Home');
+  await page.evaluate(() => history.back());
+  await page.getByRole('heading', { name: 'Squad', exact: true }).waitFor();
+  await nav('Club');
+  await button('Settings').click();
+  await button('New career').click();
+  await page.locator('.clubbar').waitFor();
+  await page.evaluate(() => history.back());
+  await page.waitForTimeout(200);
+  check(await page.locator('.clubbar').count() === 1, `${tag}: going back reached a screen of the replaced career`);
+
   // Arrow keys move between tabs.
   await nav('Club');
   await tab('Legacy');
   await page.keyboard.press('ArrowRight');
   check(await page.getByRole('tab', { name: 'Records', selected: true }).evaluate((e) => e === document.activeElement), `${tag}: arrow keys do not move between tabs`);
+  await context.close();
+}
+
+/** Asking for more always says what came of it, and a double tap on Back goes back once. */
+async function haggling() {
+  const { context, page, tag, saved, nav, button } = await open(busy, { width: 390, height: 844 });
+  page.on('dialog', (d) => d.accept());
+  const offer = busy.bids.find((b) => b.status === 'open' && b.seller === busy.userClub);
+  const last = busy.people[offer.personId].last;
+  await page.locator('.screen .card.urgent', { hasText: ' offer £' }).first().getByRole('button', { name: /^Ask £/ }).click();
+  await page.waitForTimeout(300);
+  const status = (await saved()).bids.find((b) => b.id === offer.id).status;
+  const said = await page.locator('.screen .note[role="status"]').textContent();
+  check(status !== 'open' && said.includes(last) && said.includes(status === 'withdrawn' ? 'stays' : 'agreed to pay'), `${tag}: no word on what came of asking for more (${status}: ${said})`);
+
+  await nav('Squad');
+  await page.locator('.screen section button.row').last().click();
+  await button('Compare players').click();
+  await page.getByRole('heading', { name: 'Compare' }).waitFor();
+  await page.evaluate(() => { const b = document.querySelector('[aria-label="Back"]'); b.click(); b.click(); });
+  await page.waitForTimeout(300);
+  check(await page.locator('.identity').count() === 1, `${tag}: a double tap on Back went back twice`);
+
+  // An imported career opens on Home, and Back does not return to the settings it was imported from.
+  await nav('Club');
+  await button('Settings').click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'career.json', mimeType: 'application/json', buffer: Buffer.from(serialize(ending)) });
+  await page.locator('.clubbar').waitFor();
+  await page.evaluate(() => history.back());
+  await page.waitForTimeout(300);
+  check(await page.locator('.clubbar').count() === 1, `${tag}: Back after an import reached the old career's screens`);
   await context.close();
 }
 
@@ -224,7 +281,7 @@ async function renewals() {
 try {
   await Promise.all([
     walk({ width: 320, height: 568 }), walk({ width: 390, height: 844 }), walk({ width: 390, height: 844, text: 150 }), walk({ width: 844, height: 390 }),
-    paths(), renewals(),
+    paths(), haggling(), renewals(),
   ]);
 } catch (e) { failures.push(e.message); }
 await browser.close();
