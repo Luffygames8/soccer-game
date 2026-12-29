@@ -30,6 +30,7 @@ const moves = new Set<Command['type']>(['followUp', 'scout', 'recall', 'pass', '
 
 const HOME: Route[] = [{ name: 'home' }];
 /** One browser history entry per screen, so the phone's back button and edge swipe go back inside the game. */
+type Saving = { status: 'saved' | 'pending' | 'failed' | 'off'; why?: string };
 interface Entry { career: string; stack: Route[]; scroll: number }
 const entry = () => window.history.state as Entry | null;
 /** Which career an entry belongs to: a fixture, a new game or an import never answers to another's screens. */
@@ -46,6 +47,9 @@ export function App() {
   const tabs = useRef<Record<string, string>>({});
   const [, redraw] = useState(0);
   const live = useRef<GameState | null>(null);
+  /** Whether the latest change is on the device. An older write finishing says nothing about a newer one. */
+  const [saving, setSaving] = useState<Saving>({ status: 'saved' });
+  const writes = useRef(0);
   const lastSlow = useRef(0);
   const lastFollow = useRef(0);
   const leaving = useRef(false);
@@ -57,13 +61,23 @@ export function App() {
     live.current = next;
     setState(next);
   }, []);
+  const persist = useCallback((next: GameState) => {
+    // A test fixture never overwrites a real career: each session writes only its own kind of world.
+    if (next.fixtureMode !== (TEST_WORLD ? 'two-league' : undefined)) { setSaving({ status: 'off' }); return; }
+    const n = ++writes.current;
+    setSaving({ status: 'pending' });
+    writeCareer(next).then(() => { if (n === writes.current) setSaving({ status: 'saved' }); }, (e) => {
+      if (n === writes.current) setSaving({
+        status: 'failed', why: e instanceof NewerSaveError ? e.message
+          : e instanceof SaveError ? `Not saved (${e.message}). Your last good save is kept; reload to return to it.`
+            : 'Could not save on this device. Export your career from Club settings.',
+      });
+    });
+  }, []);
   const commit = useCallback((next: GameState) => {
     adopt(next);
-    // A test fixture never overwrites a real career: each session writes only its own kind of world.
-    if (next.fixtureMode === (TEST_WORLD ? 'two-league' : undefined)) writeCareer(next).catch((e) => setNotice(e instanceof NewerSaveError ? e.message
-      : e instanceof SaveError ? `Not saved (${e.message}). Your last good save is kept; reload to return to it.`
-        : 'Could not save on this device. Export your career from Club settings.'));
-  }, [adopt]);
+    persist(next);
+  }, [adopt, persist]);
 
   useEffect(() => {
     loadCareer(STORE).then(({ state: saved, warning }) => {
@@ -199,6 +213,10 @@ export function App() {
     <GameContext.Provider value={{ s: state, act, go, back, tab, newCareer, loadState: (s) => { commit(s); restart(); } }}>
       <div className="app">
         <main ref={main} className="screen" tabIndex={-1}>{page()}</main>
+        {saving.status !== 'off' && <div className="save-state" data-save={saving.status} role="status">
+          {saving.status === 'failed' ? <><span>{saving.why}</span><button onClick={() => persist(live.current!)}>Try again</button></>
+            : <span>{saving.status === 'pending' ? 'Saving…' : 'Saved'}</span>}
+        </div>}
         {notice && <button className="toast" role="alert" onClick={() => setNotice('')}>{notice} <span>Dismiss</span></button>}
         <nav aria-label="Main">
           {TABS.map(([t, label]) => (

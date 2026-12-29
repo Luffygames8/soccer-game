@@ -70,7 +70,7 @@ export const RowHead = ({ lead, who = 'Player', heads, tight }: { lead?: string;
 export function PlayerRow({ person, lead, sub, cols, heads, tight, active, expanded, onClick }: { person: Person; lead?: ReactNode; sub?: ReactNode; cols?: ReactNode[]; heads?: string[]; tight?: boolean; active?: boolean; expanded?: boolean; onClick?: () => void }) {
   const { s, go } = useGame();
   return (
-    <button className={`row${active ? ' active' : ''}${tight ? ' tight' : ''}`} aria-expanded={expanded} onClick={onClick ?? (() => go({ name: 'player', id: person.id }))}>
+    <button className={`row${active ? ' active' : ''}${tight ? ' tight' : ''}`} aria-expanded={expanded} data-player={person.id} onClick={onClick ?? (() => go({ name: 'player', id: person.id }))}>
       {lead !== undefined && <span className="lead">{lead}</span>}
       <Portrait person={person} years={playerAge(s, person)} club={person.clubId ? s.clubs[person.clubId] : null} />
       <span className="who"><b>{person.first[0]}. {person.last}</b>{sub && <small>{sub}</small>}</span>

@@ -10,27 +10,119 @@ const STORE = 'career';
 /** The save this session last read or wrote successfully, so it need not be re-checked on every action. */
 const trusted: Partial<Record<Store, string>> = {};
 
-function open(which: Store): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB[which], 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+/**
+ * Every write stamps this tab's name in localStorage first. While the stamp is still ours, nothing else has written
+ * since we last saw the current save, so the next write need not read it before replacing it.
+ */
+const tab = Math.random().toString(36).slice(2);
+let stamps = 0;
+const stampKey = (which: Store) => `${DB[which]}:written`;
+/** Undefined where there is no localStorage: then every write reads first. */
+function seen(which: Store): string | undefined {
+  try { return localStorage.getItem(stampKey(which)) ?? ''; } catch { return undefined; }
+}
+function stamp(which: Store): string | undefined {
+  try { const mine = `${tab}:${++stamps}`; localStorage.setItem(stampKey(which), mine); return mine; } catch { return undefined; }
+}
+/** The current save as this tab last saw or sent it, and the stamp at that moment. */
+const sure: Partial<Record<Store, { text: string; stamp: string }>> = {};
+const issued: Partial<Record<Store, number>> = {};
+
+/**
+ * One connection per store, kept. With it ready, a write starts its transaction in the same task as the change
+ * that made it, so a reload straight afterwards cannot get in first. `factory` notices a replaced database engine.
+ */
+type Link = { factory: IDBFactory; db?: IDBDatabase; opening: Promise<IDBDatabase> };
+const links: Partial<Record<Store, Link>> = {};
+
+function drop(which: Store, link: Link | undefined): void {
+  if (link && links[which] === link) delete links[which];
+  link?.db?.close();
 }
 
-function read(db: IDBDatabase, key: string): Promise<string | undefined> {
-  return new Promise((resolve, reject) => {
-    const req = db.transaction(STORE).objectStore(STORE).get(key);
-    req.onsuccess = () => resolve(req.result as string | undefined);
-    req.onerror = () => reject(req.error);
+function open(which: Store): Promise<IDBDatabase> {
+  const held = links[which];
+  if (held?.factory === indexedDB) return held.opening;
+  const link: Link = { factory: indexedDB, opening: undefined! };
+  links[which] = link;
+  link.opening = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB[which], 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => {
+      const db = req.result;
+      link.db = db;
+      // Closed by the browser, or wanted by another tab: the next use opens a fresh one.
+      db.onclose = db.onversionchange = () => drop(which, link);
+      resolve(db);
+    };
+    req.onerror = () => { drop(which, link); reject(req.error); };
   });
+  return link.opening;
+}
+
+/**
+ * Run `use` on the store's connection, at once when it is already open. A connection that has died without
+ * saying so throws as the transaction is made; it is replaced once. Calls stay in the order they were made.
+ * `late` says that other things may have happened while a connection was being opened.
+ */
+function connected<T>(which: Store, use: (db: IDBDatabase, late: boolean) => Promise<T>): Promise<T> {
+  const later = () => open(which).then((db) => use(db, true));
+  const link = links[which];
+  if (link?.db && link.factory === indexedDB) {
+    let tx: Promise<T>;
+    try { tx = use(link.db, false); } catch { drop(which, link); return later(); }
+    return tx;
+  }
+  return later();
 }
 
 function inspect(which: Store, text: string | undefined): 'valid' | 'damaged' | 'newer' | 'absent' {
   if (text === undefined) return 'absent';
   if (text === trusted[which]) return 'valid';
   try { parseSave(text); return 'valid'; } catch (e) { return e instanceof NewerSaveError ? 'newer' : 'damaged'; }
+}
+
+/** Resolves when the browser says the transaction is on the device, and only then. */
+function committed(tx: IDBTransaction, refused: () => Error | null = () => null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = tx.onabort = () => reject(refused() ?? tx.error ?? new Error('The save was interrupted'));
+  });
+}
+
+/** Read the current save, then decide what may become the backup. For a first write, or after anything else wrote. */
+function careful(db: IDBDatabase, which: Store, text: string): Promise<void> {
+  const tx = db.transaction(STORE, 'readwrite');
+  const store = tx.objectStore(STORE);
+  let refused: Error | null = null;
+  const prior = store.get('current');
+  prior.onsuccess = () => {
+    const current = prior.result as string | undefined;
+    const found = inspect(which, current);
+    if (found === 'newer') {
+      refused = new NewerSaveError('A newer version of the game has saved this career. Reload to update.');
+      tx.abort();
+      return;
+    }
+    if (found === 'valid') store.put(current, 'backup');
+    if (found === 'damaged') store.put(current, 'damaged');
+    store.put(text, 'current');
+  };
+  return committed(tx, () => refused);
+}
+
+/**
+ * Both puts and the commit are handed to the browser at once, with no answer awaited in between: a reload that
+ * follows the change cannot leave it half made or unmade.
+ */
+function direct(db: IDBDatabase, before: string, text: string): Promise<void> {
+  const tx = db.transaction(STORE, 'readwrite');
+  const store = tx.objectStore(STORE);
+  const done = committed(tx);
+  store.put(before, 'backup');
+  store.put(text, 'current');
+  tx.commit?.();
+  return done;
 }
 
 /**
@@ -43,52 +135,59 @@ export async function writeCareer(state: GameState): Promise<void> {
   // Never store what a reload would refuse: the last good save and its backup stay as they are.
   parseSave(text);
   const which = storeFor(state);
-  const db = await open(which);
+  const n = issued[which] = (issued[which] ?? 0) + 1;
+  const held = sure[which];
+  const quick = held && seen(which) === held.stamp ? held : undefined;
+  delete sure[which];
+  let mine = stamp(which);
+  // Set at once on a direct write, so the next change can follow it before this one has finished.
+  if (quick && mine !== undefined && links[which]?.db) sure[which] = { text, stamp: mine };
   try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite');
-      const store = tx.objectStore(STORE);
-      let refused: Error | null = null;
-      const prior = store.get('current');
-      prior.onsuccess = () => {
-        const current = prior.result as string | undefined;
-        const found = inspect(which, current);
-        if (found === 'newer') {
-          refused = new NewerSaveError('A newer version of the game has saved this career. Reload to update.');
-          tx.abort();
-          return;
-        }
-        if (found === 'valid') store.put(current, 'backup');
-        if (found === 'damaged') store.put(current, 'damaged');
-        store.put(text, 'current');
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(refused ?? tx.error);
-      tx.onabort = () => reject(refused ?? tx.error);
+    await connected(which, (db, late) => {
+      if (!late && quick && sure[which]?.text === text) return direct(db, quick.text, text);
+      // A write that had to wait reads first, and stamps again so another tab that wrote meanwhile does too.
+      if (late) { delete sure[which]; mine = stamp(which); }
+      return careful(db, which, text);
     });
-    trusted[which] = text;
-  } finally {
-    db.close();
+  } catch (e) {
+    if (n === issued[which]) delete sure[which];
+    // The connection may be what failed, without saying so: the next try opens a fresh one.
+    if (!(e instanceof NewerSaveError)) drop(which, links[which]);
+    throw e;
   }
+  trusted[which] = text;
+  if (n === issued[which] && mine !== undefined) sure[which] = { text, stamp: mine };
+}
+
+/** Both saves, read together in one transaction. */
+function pair(which: Store): Promise<(string | undefined)[]> {
+  return connected(which, (db) => {
+    const store = db.transaction(STORE).objectStore(STORE);
+    const get = (key: string) => new Promise<string | undefined>((resolve, reject) => {
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result as string | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    return Promise.all([get('current'), get('backup')]);
+  });
 }
 
 /** The stored text exactly as it is, so a career that will not open can still be exported. */
 export async function rawCareer(which: Store = 'career'): Promise<string | null> {
-  const db = await open(which);
-  const [current, backup] = [await read(db, 'current'), await read(db, 'backup')];
-  db.close();
+  const [current, backup] = await pair(which);
   return current === undefined ? null : JSON.stringify({ current, backup: backup ?? null });
 }
 
 /** Reads only. Opening a career changes nothing on the device. */
 export async function loadCareer(which: Store = 'career'): Promise<{ state: GameState | null; warning: string | null }> {
-  const db = await open(which);
-  const [current, backup] = [await read(db, 'current'), await read(db, 'backup')];
-  db.close();
+  const at = seen(which);
+  const [current, backup] = await pair(which);
+  delete sure[which];
   if (current === undefined) return { state: null, warning: null };
   try {
     const state = parseSave(current);
     trusted[which] = current;
+    if (at !== undefined) sure[which] = { text: current, stamp: at };
     return { state, warning: null };
   } catch (e) {
     // A newer save must be left alone rather than replaced with the older backup.
@@ -101,9 +200,10 @@ export async function loadCareer(which: Store = 'career'): Promise<{ state: Game
 
 /** Throw away the test world, the only store that may be deleted: one from another version cannot be written over. */
 export function resetTestWorld(): Promise<void> {
+  drop('two-league', links['two-league']);
   return new Promise((resolve, reject) => {
     const req = indexedDB.deleteDatabase(DB['two-league']);
-    req.onsuccess = () => { delete trusted['two-league']; resolve(); };
+    req.onsuccess = () => { delete trusted['two-league']; delete sure['two-league']; resolve(); };
     req.onerror = () => reject(req.error);
   });
 }

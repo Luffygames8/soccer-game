@@ -286,7 +286,7 @@ export function Player({ id }: { id: string }) {
   return (
     <>
       <Header title={mine ? 'Player' : retired ? 'Career' : 'Scout report'}>back</Header>
-      <div className="identity">
+      <div className="identity" data-player={id}>
         <Portrait person={p} size={96} years={years} club={club} />
         <div>
           <h2>{name(p)}</h2>
