@@ -35,6 +35,14 @@ Review each branch on its own, then take them in the order above. If all four ar
 
 Added: `tests/trial-merge.test.ts`, the new screens in the tour, the new commands in the random chains, and a double tap on Play in `e2e:screens`.
 
+## After the first review (29 December)
+
+Merged since `143aa86`: checks `874a747`, phone screens `3588d2d`, scouting `75934e8`, matches and clubs `9e604b3`.
+
+**Saving.** A reload straight after a change lost it (7 of 40 tries), because the write waited for a read before putting. A change is now parked under `pending:<save version>` and committed at once, then made current in a second transaction that reads first. Opening a career finishes a parked change. A save or parked change from a newer version of the game is never written over. The screen marks the latest change pending, saved or failed, with "Try again". `tools/review/saves.mjs` passes in Chromium and WebKit; 100 immediate reloads lost nothing.
+
+**Recruitment offers, verified, not changed.** An offer for your player opens at the buyer's lower limit, so sometimes there is no room to counter and any counter ends the deal: 7 of 18 offers in 80 sampled first seasons. The design handoff asks for a paired trial of 90 to 95% openings; that changes rules and has not been done.
+
 ## For the reviewer to decide
 
 - Settled after review: "Your view and theirs" no longer uses rivals' match marks. See `MATCH_AND_CLUB_UPDATE.md`.
@@ -43,8 +51,7 @@ Added: `tests/trial-merge.test.ts`, the new screens in the tour, the new command
 
 ## Checks
 
-- Typecheck, unit tests, build, browser suites (`e2e`, two-league, screens, scouting, insight), tour, phone check and random command chains: pass. Game tests and Game review on GitHub (Chromium and WebKit emulation) pass; see the latest run on this branch.
-- Long runs: all 22 pass, including the late-career hashes. 20 passed in one full run; the other two (`two-league`, `watching`) hit the 20 minute limit while everything ran at once, and passed when rerun on their own with no limit changed. They ran before the last screen-only fixes.
-- One unit test (`phase11-saves`, 5 second limit) timed out once while long runs shared the machine, and passed alone.
-- An independent audit looked only at how the branches interact (general-purpose agent with the code-auditor brief, requested model opus): nothing critical or high. Its fixes and the later merges were tested but not audited again.
-- Nothing was tried on a real iPhone.
+- Typecheck, unit tests (old saves from every version included), build, all browser suites, tour, phone check and random command chains: pass. Game tests, Game review and Phone screens run on GitHub (Chromium and WebKit emulation); see the latest run on this branch.
+- Long runs: every one passed at `1f5796a`, with no limit changed (the two slowest run on their own). `src/sim` has not changed since. `debt.longrun.ts` is a measurement the checks work runs itself and was left out.
+- An independent audit of the save change (`code-auditor`, requested model opus) found two rare ways to replace a newer save; the design was then changed, and the checks work tested and read the final form. The other corrections were audited, or not, as their own branches describe.
+- Nothing was tried on a real iPhone or in Safari itself.
