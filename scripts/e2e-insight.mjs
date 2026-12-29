@@ -68,6 +68,8 @@ async function run(width, height) {
   await button(/^Dressing room/).click();
   await layout('dressing');
   const change = button(/Change captain|Name a captain/);
+  // Only an opened career can be past the point where the captain is settled.
+  check(process.env.CAREER || await change.isEnabled(), `${width}: a new career can change captain`);
   if (await change.isEnabled()) {
     await change.click();
     await layout('captain-choice');

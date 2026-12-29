@@ -14,6 +14,12 @@ export function MatchStory({ f }: { f: Fixture }) {
   const parts = halves(f);
   const subs = changes(f).filter((x) => x.clubId === club);
   const who = (id: string) => s.people[id].last;
+  /** What those who came on did, by name when two came on together. */
+  const added = (ids: string[]) => ids.flatMap((id) => {
+    const m = f.result!.players.find((p) => p.personId === id);
+    const did = m?.goals ? `scored${m.goals > 1 ? ` ${m.goals}` : ''}` : m?.assists ? 'set up a goal' : null;
+    return did ? [`${ids.length > 1 ? `; ${who(id)}` : ', and'} ${did}`] : [];
+  }).join('');
   return (
     <>
       <Section title="Why it finished this way"><ul className="notes">{lines.map((x) => <li key={x}>{x}</li>)}</ul></Section>
@@ -41,7 +47,7 @@ export function MatchStory({ f }: { f: Fixture }) {
       )}
       {subs.length > 0 && (
         <Section title={`${s.clubs[club].short} changes`}>
-          <ul className="notes">{subs.map((x) => <li key={x.on}>{x.minute}' {who(x.on)} for {who(x.off)}{x.goals ? `, and scored${x.goals > 1 ? ` ${x.goals}` : ''}` : x.assists ? ', and set up a goal' : ''}</li>)}</ul>
+          <ul className="notes">{subs.map((x) => <li key={x.on.join()}>{x.minute}' {x.on.map(who).join(' and ')} for {x.off.map(who).join(' and ')}{added(x.on)}</li>)}</ul>
         </Section>
       )}
     </>

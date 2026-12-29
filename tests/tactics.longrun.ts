@@ -1,6 +1,6 @@
 // What the approach and the last-half-hour plan are worth, on real squads: each of a club's 14 fixtures replayed
 // many times with everything else the same. Measured and printed, not tuned.
-// The figures in docs/MATCH_AND_CLUB_PROPOSALS.md used SEEDS=6 REPLAYS=300 (13 minutes); the defaults are a quick look.
+// The figures in docs/MATCH_AND_CLUB_UPDATE.md used SEEDS=6 REPLAYS=300 (13 minutes); the defaults are a quick look.
 //   npx vitest run --config vitest.longrun.config.ts tests/tactics.longrun.ts --disableConsoleIntercept
 import { expect, test } from 'vitest';
 import { createCareer, fullSeason } from './helpers';

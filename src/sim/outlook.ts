@@ -1,7 +1,7 @@
 /** Where the manager's money is heading, from income and costs already fixed. A forecast: nothing is posted or reserved. */
 import { MONEY, YEAR, type Line, ROLE_LINE } from './rules';
 import type { GameState, Person } from './types';
-import { certainGate, certainWeekly, commitments, dayOfSeason, homeGamesBefore, payroll } from './money';
+import { certainGate, certainWeekly, commitments, dayOfSeason, homeGamesBefore, payroll, settlementDay } from './money';
 import { registered } from './market';
 import { table } from './table';
 
@@ -13,8 +13,10 @@ export interface Outlook {
   gate: number;
   /** Prize money if the table finished as it stands. Zero for last place, and before a match has been played. */
   prize: number;
-  /** Fees owed on agreed deals. */
-  owed: number;
+  /** Fees owed, and fees due to the club, on agreed deals that settle this season. */
+  owed: number; coming: number;
+  /** The same balance on deals waiting for next season's window. Not in the forecast. */
+  later: number;
   /** Cash at season's end with the smallest crowds and no prize, and as things are going. */
   low: number; likely: number;
 }
@@ -36,9 +38,12 @@ export function outlook(s: GameState): Outlook {
   const prize = rows[at].played && !paid ? MONEY.prizePerPlace * (rows.length - 1 - at) : 0;
   const net = income - wages - overhead;
   // Agreed arrivals are paid for, but their wages start only once they join, so they are left out here.
-  const base = s.clubs[id].cash + weeks * net - held.fees;
+  const sales = s.bids.filter((b) => b.status === 'agreed' && b.seller === id).reduce((t, b) => t + b.fee, 0);
+  const now = settlementDay(dayOfSeason(s)) < YEAR;
+  const owed = now ? held.fees : 0, coming = now ? sales : 0;
+  const base = s.clubs[id].cash + weeks * net - owed + coming;
   return {
-    weeksLeft: weeks, weekly: { income, wages, overhead, net }, homeGames, gate, prize, owed: held.fees,
+    weeksLeft: weeks, weekly: { income, wages, overhead, net }, homeGames, gate, prize, owed, coming, later: now ? 0 : sales - held.fees,
     low: base + homeGames * certainGate(s, id), likely: base + homeGames * gate + prize,
   };
 }

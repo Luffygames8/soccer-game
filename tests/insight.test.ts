@@ -9,7 +9,7 @@ import { CAPTAIN_ROUNDS, captainError, dressingRoom, feeling } from '../src/sim/
 import { contracts, outlook } from '../src/sim/outlook';
 import { nextFixture } from '../src/sim/season';
 import { parseSave, serialize } from '../src/sim/save';
-import { registered } from '../src/sim/market';
+import { registered, renewError } from '../src/sim/market';
 import { members } from '../src/sim/squad';
 import { payroll } from '../src/sim/money';
 import { YEAR } from '../src/sim/rules';
@@ -45,13 +45,22 @@ describe('match story', () => {
         expect(h[0][side].xg + h[1][side].xg).toBeCloseTo(r[side].xg, 1);
       }
       const subs = changes(f);
-      expect(subs.length).toBe(r.players.filter((p) => !p.started).length);
-      for (const c of subs) expect(r.stints.find((x) => x.personId === c.off)!.to).toBe(c.minute);
+      expect(subs.flatMap((c) => c.on).sort()).toEqual(r.players.filter((p) => !p.started).map((p) => p.personId).sort());
+      for (const c of subs) {
+        // As many off as on, all in the same place at the same minute: nobody else could have been replaced.
+        expect(c.off.length).toBe(c.on.length);
+        for (const id of c.off) expect(r.stints.some((x) => x.personId === id && x.to === c.minute && x.clubId === c.clubId)).toBe(true);
+      }
       for (const c of [f.home, f.away]) {
         const k = keeperWork(r, c);
         if (k) expect(k.prevented).toBeCloseTo(expectedConceded(r, c) - r.players.find((p) => p.personId === k.personId)!.conceded, 6);
       }
     }
+  });
+  test('two players leaving one position together are not paired by guesswork', () => {
+    const pairs = done.flatMap((f) => changes(f)).filter((c) => c.on.length === 2);
+    expect(pairs.length).toBeGreaterThan(0);
+    expect(new Set(pairs[0].off).size).toBe(2);
   });
   test('the verdict never contradicts the score, from either side', () => {
     for (const f of done) for (const c of [f.home, f.away]) {
@@ -59,8 +68,8 @@ describe('match story', () => {
       const net = (r.home.goals - r.away.goals) * (c === f.home ? 1 : -1);
       const [first, ...rest] = verdict(played, f, c);
       const us = played.clubs[c].short;
-      if (net > 0) expect(first).toMatch(new RegExp(`${us} (made the better chances and took them|won against|took theirs)`));
-      if (net < 0) expect(first).not.toMatch(new RegExp(`${us} (won|took)|and took them`));
+      if (net > 0) expect(first).toMatch(new RegExp(`${us} (made the better chances and won|won against|had the goals)`));
+      if (net < 0) expect(first).not.toMatch(new RegExp(`${us} (won|had the goals)|and won`));
       if (!net) expect(first).toMatch(/enough to win it|grateful for the point|A draw/);
       expect(rest.length).toBeLessThanOrEqual(2);
     }
@@ -127,6 +136,8 @@ describe('league history', () => {
     expect(lines).toContain(`${s.clubs[ids[0]].short} have waited 6 seasons`);
     expect(lines).toContain(`${s.clubs[ids[7]].short} went from 8th to champions in season 7`);
     expect(lines).not.toContain('have won the last');
+    s.history = [ids[0], ids[0], ids[1], ids[1]].map(won);
+    expect(eras(s).join('\n')).toContain('the joint longest run on record');
     s.history = s.history.slice(0, 2);
     expect(eras(s)).toEqual([]);
   });
@@ -146,8 +157,42 @@ describe('dressing room', () => {
     const room = dressingRoom(s);
     expect(room.some((x) => x.wouldLeave)).toBe(true);
     expect(room.every((x) => x.mood === 'Unhappy')).toBe(true);
+    for (const p of registered(s, s.userClub)) p.contract!.until = s.season;
+    // The same answer as the button, player by player.
+    for (const p of registered(s, s.userClub)) expect(/will not renew/.test(renewError(s, p) ?? '')).toBe(feeling(s, p).wouldLeave);
     for (const p of registered(s, s.userClub)) p.trust = 90;
     expect(registered(s, s.userClub).map((p) => feeling(s, p)).some((x) => x.wouldLeave)).toBe(false);
+  });
+});
+
+describe('reasons', () => {
+  test('a broken promise of a start is named, whatever trust is left', () => {
+    for (const trust of [50, 70]) {
+      let s = structuredClone(createCareer(4));
+      const p = registered(s, s.userClub).find((x) => !s.lineup.includes(x.id) && x.role !== 'GK')!;
+      p.trust = trust;
+      const xi = [...s.lineup];
+      s = must(s, { type: 'promise', personId: p.id });
+      s = playMatch(must(s, { type: 'lineup', xi }));
+      expect(s.promises.at(-1)!.status).toBe('broken');
+      expect(feeling(s, s.people[p.id]).reason).toBe('You broke a promise to them');
+    }
+  });
+  test('someone waiting for an answer is never said to be content', () => {
+    let seen = 0;
+    for (const seed of [5, 8]) {
+      let s = createCareer(seed);
+      for (let i = 0; i < 9; i++) {
+        s = playMatch(s);
+        for (const x of s.stories.filter((y) => y.type === 'talk' && !y.decision!.chosen)) {
+          const p = s.people[x.personId!];
+          if (p.squad !== 'senior') continue;
+          seen++;
+          expect(feeling(s, p)).toMatchObject({ reason: expect.stringMatching(/Waiting for your answer|Would turn down/) });
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
   });
 });
 
@@ -173,6 +218,11 @@ describe('captain', () => {
     s = structuredClone(s);
     s.clubs[s.userClub].captainId = null;
     expect(captainError(s, other(s))).toBeNull();
+  });
+  test('nobody takes the credit once the last match is played', () => {
+    const s = structuredClone(playSeason(start));
+    s.clubs[s.userClub].captainId = null;
+    expect(captainError(s, other(s))).toMatch(/season is over/);
   });
   test('only a senior player of yours', () => {
     const youth = members(start, start.userClub, 'academy')[0];
@@ -233,7 +283,7 @@ describe('match plan', () => {
 });
 
 describe('finance outlook', () => {
-  test('a season with no business lands inside the forecast, and the last day is exact', () => {
+  test('the forecast adds up at the opening and after the last match', () => {
     let s = createCareer(8);
     const o = pure(s, outlook);
     expect(o.weeksLeft).toBe(52);
@@ -252,6 +302,23 @@ describe('finance outlook', () => {
     expect(now.low).toBe(cash + now.weeksLeft * (now.weekly.income - wages - now.weekly.overhead) - now.owed);
     expect(now.likely - now.low).toBe(now.prize);
     expect(s.txns.filter((t) => t.clubId === s.userClub && kinds.has(t.kind)).length).toBeGreaterThan(100);
+  });
+  test('a fee due next season is kept out of this one, and matches what the bank then holds', () => {
+    let s = createCareer(8);
+    for (let i = 0; i < 9; i++) s = playMatch(s);
+    s = structuredClone(s);
+    const deal = (extra: object) => ({ id: 'b99999', day: s.day, deadline: s.day + 10, personId: members(s, 'kingsport', 'senior')[0].id, buyer: s.userClub, seller: 'kingsport', fee: 100_000_000, wage: 100_000, countered: false, status: 'agreed' as const, reason: '', dossier: { estimate: 60, appeal: 50, standing: 60, market: 1 }, ...extra });
+    const plain = outlook(s);
+    s.bids.push(deal({}));
+    expect(outlook(s)).toMatchObject({ likely: plain.likely, low: plain.low, owed: 0, later: -100_000_000 });
+    // Early in the season the same deal settles in the second window.
+    const early = createCareer(8);
+    while (early.day < 60) early.day++;
+    const before = outlook(early);
+    early.bids.push(deal({}));
+    expect(outlook(early)).toMatchObject({ likely: before.likely - 100_000_000, owed: 100_000_000, later: 0 });
+    early.bids = [deal({ buyer: 'kingsport', seller: early.userClub })];
+    expect(outlook(early)).toMatchObject({ likely: before.likely + 100_000_000, coming: 100_000_000 });
   });
   test('contracts add up to the squad and its wages', () => {
     const c = pure(played, contracts);

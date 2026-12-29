@@ -17,13 +17,15 @@ export function FinanceOutlook() {
       <Section title="By season's end">
         <table className="data"><tbody>
           <tr><td className="left">Cash now</td><td>{gbp(s.clubs[s.userClub].cash)}</td></tr>
-          <tr><td className="left">{o.weeksLeft} weeks of fixed income less costs</td><td>{signed(o.weeksLeft * o.weekly.net)}</td></tr>
+          <tr><td className="left">{o.weeksLeft} {o.weeksLeft === 1 ? 'week' : 'weeks'} of fixed income less costs</td><td>{signed(o.weeksLeft * o.weekly.net)}</td></tr>
           <tr><td className="left">{o.homeGames} home {o.homeGames === 1 ? 'match' : 'matches'} at about {gbp(o.gate)}</td><td>{signed(o.homeGames * o.gate)}</td></tr>
           {o.prize > 0 && <tr><td className="left">Prize if the table stayed as it is</td><td>{signed(o.prize)}</td></tr>}
           {o.owed > 0 && <tr><td className="left">Fees on agreed deals</td><td>{signed(-o.owed)}</td></tr>}
+          {o.coming > 0 && <tr><td className="left">Fees due from agreed sales</td><td>{signed(o.coming)}</td></tr>}
           <tr><td className="left"><b>Likely cash</b></td><td><b>{gbp(o.likely)}</b></td></tr>
         </tbody></table>
         <p className="meta pad">With the smallest crowds and no prize: {gbp(o.low)}. Transfers, new wages and projects would change both.</p>
+        {o.later !== 0 && <p className="meta pad">Agreed deals that settle next season are not counted: {signed(o.later)}.</p>}
         {o.low < 0 && <p className="warn pad">A poor run could leave you in debt.</p>}
       </Section>
       <Section title="Each week">
@@ -39,6 +41,7 @@ export function FinanceOutlook() {
           <thead><tr><th className="left">Line</th><th>Players</th><th>Needed</th><th>A week</th></tr></thead>
           <tbody>{(Object.keys(LINE_NAMES) as Line[]).map((l) => <tr key={l}><td className="left">{LINE_NAMES[l]}</td><td>{c.lines[l].players}</td><td>{COVERAGE[l]}</td><td>{gbp(c.lines[l].wages)}</td></tr>)}</tbody>
         </table>
+        <p className="meta pad">Temporary match-day cover is not counted here.</p>
       </Section>
       <Section title="Highest paid">{c.earners.slice(0, 5).map((x) => <PlayerRow key={x.person.id} person={x.person} sub={`${gbp(x.wage)} a week · contract to ${seasonLabel(x.person.contract!.until).toLowerCase()}`} cols={[`${Math.round(x.share * 100)}%`]} />)}</Section>
       <Section title="Contracts ending">

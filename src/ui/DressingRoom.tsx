@@ -24,7 +24,7 @@ export function DressingRoom() {
         {captain ? <PlayerRow person={captain} sub={`${appearances(captain, s.userClub)} league appearances for you`} cols={[playerAge(s, captain)]} /> : <p className="empty">Nobody has the armband.</p>}
         <div className="actions">
           <button className="secondary" aria-expanded={choosing} disabled={!!why} onClick={() => setChoosing(!choosing)}>{choosing ? 'Keep things as they are' : captain ? 'Change captain' : 'Name a captain'}</button>
-          <p className="meta">{why ?? `Once a season, before ${CAPTAIN_ROUNDS} rounds are played.${captain ? ` ${captain.last} will be frustrated to lose it.` : ''}`} The captain votes in the player awards and builds a legacy as a leader. It adds nothing to anyone's ability.</p>
+          <p className="meta">{why ?? (captain ? `Once a season, before ${CAPTAIN_ROUNDS} rounds are played. ${captain.last} will be frustrated to lose it.` : 'A vacant armband can be filled now.')} The captain votes in the player awards and builds a legacy as a leader. It adds nothing to anyone's ability.</p>
         </div>
         {choosing && !why && <div className="sheet">{choices.slice(0, 8).map((p) => (
           <PlayerRow key={p.id} person={p} sub={`${p.role} · age ${playerAge(s, p)} · ${appearances(p, s.userClub)} apps`} onClick={() => {

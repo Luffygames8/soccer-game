@@ -54,7 +54,7 @@ export function leaders(s: GameState, stat: Stat, clubId?: string, limit = 10): 
     let total = 0;
     const clubs: string[] = [];
     for (const l of person.seasons) if (league.has(l.clubId) && l[stat]) { total += l[stat]; if (!clubs.includes(l.clubId)) clubs.push(l.clubId); }
-    if (total) out.push({ person, total, clubs, active: person.squad !== 'retired' && person.squad !== 'departed' });
+    if (total) out.push({ person, total, clubs, active: person.clubId !== null });
   }
   return out.sort((a, b) => b.total - a.total || a.person.id.localeCompare(b.person.id)).slice(0, limit);
 }
@@ -89,8 +89,10 @@ export function eras(s: GameState): string[] {
     run = wins[i] === run.club ? { ...run, length: run.length + 1 } : { club: wins[i], from: i, length: 1 };
     if (run.length > longest.length) longest = run;
   }
+  let ties = 0;
+  for (let i = 0, n = 0; i < wins.length; i++) { n = wins[i] === wins[i - 1] ? n + 1 : 1; if (n === longest.length && wins[i + 1] !== wins[i]) ties++; }
   const seasonNo = (i: number) => s.history[i].season + 1;
-  if (longest.length >= 2) out.push(`${name(longest.club)} won ${longest.length} titles in a row, seasons ${seasonNo(longest.from)} to ${seasonNo(longest.from + longest.length - 1)}: the longest run on record.`);
+  if (longest.length >= 2) out.push(`${name(longest.club)} won ${longest.length} titles in a row, seasons ${seasonNo(longest.from)} to ${seasonNo(longest.from + longest.length - 1)}: ${ties > 1 ? 'the joint longest run' : 'the longest run'} on record.`);
   // Only a run still going, and not the one just described.
   if (run.length >= 2 && run !== longest) out.push(`${name(run.club)} have won the last ${run.length}.`);
   const waiting = s.fixtureClubs.map((c) => ({ c, last: wins.lastIndexOf(c) }));

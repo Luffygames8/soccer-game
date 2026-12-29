@@ -14,7 +14,7 @@
 | **Choose your captain**, once a season, before seven rounds are played | command `captain` | uses the captain rules that already exist (award ballot, legacy leadership). The old captain gets the +10 frustration a benched captain already gets |
 | **Orders for the last half hour**: another approach when behind or ahead at 60', checked again at 75' | command `plan`, `match.ts` `approachAt` | uses the existing Attack and Defend figures. About +0.2 points a season at best (below) |
 
-Privacy: rivals' ability, traits and match marks are not read or shown on the new screens. Tests change every hidden figure and require the same preview and the same moods.
+Privacy: rivals' ability, traits and match marks are not read or shown on the new screens. Tests change rivals' skills and ceilings, and everyone's traits, and require the same preview and moods. Moods do use a player's stated wish, which their own page already shows. The preview is the first screen to name rivals' injured regulars.
 
 **For whoever merges.** `Club.plan` is one new optional saved field, on the manager's club only. It is checked on load. The schema number was not raised, because the scouting branch uses schema 17; the merged build should carry the higher number so an older build does not open a career with a plan and ignore it.
 
@@ -67,9 +67,14 @@ It needs a new rules version and a full simulated check before use.
 
 **5. Friendships and mentoring** are in the vision but would change development, so they are a design decision, not a gap to fill here.
 
+## Independent audit
+
+A separate Opus agent (self-reported `claude-opus-5-6`, run as a general-purpose agent with the code-auditor brief) read `0ab39fa`. No critical finding. Fixed, each with a test: substitutions paired wrongly when two players in one position left together (high); fees due next season taken from this season's forecast (medium); a broken promise of a start shown as frustration with results (medium); and four low ones (an open talk shown as "No complaints", tied title runs, filling the armband after the last match, one overstated verdict). Rules 10 and earlier careers now use the renewal button's own test. The fixes were not re-audited.
+
 ## Limits
 
 - Forecasts assume current wages, the season's average gate and the present league position. They are not a promise.
 - "Why it finished this way" describes the chances and the goalkeeping. The engine also logs duels, but they do not affect goals, so the report does not claim they did.
-- Moods never mention hidden traits, so two players in the same position read alike.
+- When two players in the same position go off together, the stored match does not say who replaced whom, so the report names them as a pair.
+- Forecast fees count only deals that settle this season.
 - Phone checks are emulation (`scripts/e2e-insight.mjs`, 375 and 430 wide, a new career and a ten-season one).

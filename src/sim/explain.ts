@@ -67,8 +67,8 @@ export function verdict(s: GameState, f: Fixture, clubId: string): string[] {
   const out: string[] = [];
   const better = edge >= EDGE ? 1 : edge <= -EDGE ? -1 : 0;
   const numbers = `${me.xg.toFixed(1)} expected goals to ${them.xg.toFixed(1)}`;
-  if (net > 0) out.push(better > 0 ? `${us} made the better chances and took them: ${numbers}.` : better < 0 ? `${us} won against the run of the chances: ${numbers}.` : `Little between the sides in chances, and ${us} took theirs: ${numbers}.`);
-  else if (net < 0) out.push(better > 0 ? `${us} made the better chances and still lost: ${numbers}.` : better < 0 ? `${they} made the better chances: ${numbers}.` : `Little between the sides in chances, and ${they} took theirs: ${numbers}.`);
+  if (net > 0) out.push(better > 0 ? `${us} made the better chances and won: ${numbers}.` : better < 0 ? `${us} won against the run of the chances: ${numbers}.` : `Little between the sides in chances, but ${us} had the goals: ${numbers}.`);
+  else if (net < 0) out.push(better > 0 ? `${us} made the better chances and still lost: ${numbers}.` : better < 0 ? `${they} made the better chances: ${numbers}.` : `Little between the sides in chances, but ${they} had the goals: ${numbers}.`);
   else out.push(better > 0 ? `${us} made enough to win it: ${numbers}.` : better < 0 ? `${us} were grateful for the point: ${numbers}.` : `A draw the chances agree with: ${numbers}.`);
 
   const keepers = [clubId, other].flatMap((c) => { const k = keeperWork(r, c); return k ? [{ c, ...k }] : []; }).sort((a, b) => Math.abs(b.prevented) - Math.abs(a.prevented));
@@ -86,20 +86,24 @@ export function verdict(s: GameState, f: Fixture, clubId: string): string[] {
   return out.slice(0, 3);
 }
 
-export interface Change { minute: number; clubId: string; on: string; off: string; goals: number; assists: number }
+export interface Change { minute: number; clubId: string; on: string[]; off: string[] }
 
-/** Every substitution, and what the player who came on added. */
+/**
+ * Every substitution. The stored match does not say who replaced whom when two players in the same position
+ * leave together, so those are told as one change of two rather than guessed at.
+ */
 export function changes(f: Fixture): Change[] {
   const r = f.result;
   if (!r) return [];
-  const taken = new Set<string>();
-  return r.stints.filter((x) => x.from > 0).flatMap((x) => {
-    const off = r.stints.find((y) => y.clubId === x.clubId && y.label === x.label && y.role === x.role && y.to === x.from && !taken.has(y.personId));
-    if (!off) return [];
-    taken.add(off.personId);
-    const m = r.players.find((p) => p.personId === x.personId);
-    return [{ minute: x.from, clubId: x.clubId, on: x.personId, off: off.personId, goals: m?.goals ?? 0, assists: m?.assists ?? 0 }];
-  }).sort((a, b) => a.minute - b.minute);
+  const out = new Map<string, Change>();
+  for (const x of r.stints) {
+    if (!x.from) continue;
+    const key = `${x.clubId}:${x.from}:${x.role}:${x.label}`;
+    const c = out.get(key) ?? { minute: x.from, clubId: x.clubId, on: [], off: r.stints.filter((y) => y.clubId === x.clubId && y.label === x.label && y.role === x.role && y.to === x.from).map((y) => y.personId) };
+    c.on.push(x.personId);
+    out.set(key, c);
+  }
+  return [...out.values()].sort((a, b) => a.minute - b.minute);
 }
 
 /** The first and second half apart, so a match that turned can be seen turning. Null once the shot record is cleared. */

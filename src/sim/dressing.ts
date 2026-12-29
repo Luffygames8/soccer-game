@@ -4,8 +4,8 @@
  */
 import { ROUND_DAYS } from './rules';
 import type { GameState, Person } from './types';
-import { fairTalks, minutesShare, renewalRefusal, talksOn, wishOf } from './personality';
-import { registered } from './market';
+import { fairTalks, minutesShare, renewalRefusal, rivalRules, talksOn, wishOf } from './personality';
+import { needsCover, registered } from './market';
 import { appearances } from './careers';
 import { clamp } from './rng';
 
@@ -18,19 +18,24 @@ const judged = (s: GameState, p: Person): number => (fairTalks(s) ? (p.chances?.
   : s.fixtures.filter((f) => f.season === s.season && f.result && (f.home === p.clubId || f.away === p.clubId)).length);
 
 export function feeling(s: GameState, p: Person): Feeling {
-  const wouldLeave = renewalRefusal(s, p) !== null;
+  // The renewal button's own test, asked early: it need not be their last season.
+  const wouldLeave = (rivalRules(s) || !needsCover(s, p.clubId!, p)) && renewalRefusal(s, p) !== null;
   const seen = judged(s, p);
   const share = minutesShare(s, p);
-  const last = (s.pledges ?? []).filter((x) => x.personId === p.id && x.clubId === s.userClub && (x.status === 'kept' || x.status === 'broken')).at(-1);
+  // Promises made in a talk and promises of a start, whichever was settled on the later word.
+  const last = [...(s.pledges ?? []), ...s.promises].filter((x) => x.personId === p.id && x.clubId === s.userClub && (x.status === 'kept' || x.status === 'broken'))
+    .sort((a, b) => a.made - b.made).at(-1);
+  const asking = s.stories.some((x) => x.type === 'talk' && x.personId === p.id && x.decision && !x.decision.chosen);
   // Only someone who has said they want to play is troubled by not playing.
   const short = talksOn(s) && seen >= 4 && share < 0.35 && ['minutes', 'stage'].includes(wishOf(s.seed, p));
-  const mood: Mood = wouldLeave || p.trust < 35 ? 'Unhappy' : p.frustration >= 30 || p.trust < 45 || short ? 'Restless' : p.trust >= 65 && p.frustration < 15 ? 'Happy' : 'Settled';
-  const football = `${Math.round(share * 100)}% of the football in their last ${seen} matches`;
+  const mood: Mood = wouldLeave || p.trust < 35 ? 'Unhappy' : p.frustration >= 30 || p.trust < 45 || short || asking ? 'Restless' : p.trust >= 65 && p.frustration < 15 ? 'Happy' : 'Settled';
+  const football = seen ? `${Math.round(share * 100)}% of the football in their last ${seen} ${seen === 1 ? 'match' : 'matches'}` : 'too little football';
   const reason = wouldLeave ? `Would turn down a new contract: ${football}, and little trust left`
-    : last?.status === 'broken' && p.trust < 50 ? 'You broke a promise to them'
+    : asking ? 'Waiting for your answer on Home'
+    : last?.status === 'broken' && (p.trust < 50 || p.frustration >= 30) ? 'You broke a promise to them'
       : short ? `Wants to play: ${football}`
         : p.trust < 45 ? 'Has lost some trust in you'
-          : p.frustration >= 30 ? 'Frustrated by recent results'
+          : p.frustration >= 30 ? 'Frustrated at the moment'
             : mood === 'Happy' ? (last?.status === 'kept' ? 'You kept your word to them' : 'Trusts you')
               : seen < 4 ? 'Too soon to say' : 'No complaints';
   return { person: p, mood, reason, wouldLeave };
@@ -51,10 +56,12 @@ export function captainError(s: GameState, p: Person | undefined): string | null
   if (p.temporary) return 'Temporary cover cannot be captain';
   const now = s.clubs[s.userClub].captainId;
   if (now === p.id) return 'Already captain';
-  // A vacant armband can always be filled.
+  const played = s.fixtures.filter((f) => f.season === s.season && f.result && (f.home === s.userClub || f.away === s.userClub)).length;
+  // Nobody is credited with leading a season that is already over.
+  if (played >= ROUND_DAYS.length) return 'The season is over: choose once the next one starts';
+  // Until then a vacant armband can always be filled.
   if (!now) return null;
   if (s.cooldowns[KEY] !== undefined) return 'You have already changed captain this season';
-  const played = s.fixtures.filter((f) => f.season === s.season && f.result && (f.home === s.userClub || f.away === s.userClub)).length;
   return played >= CAPTAIN_ROUNDS ? `The captain is settled once ${CAPTAIN_ROUNDS} of the ${ROUND_DAYS.length} rounds are played` : null;
 }
 
