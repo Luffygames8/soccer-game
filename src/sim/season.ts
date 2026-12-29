@@ -246,7 +246,9 @@ function coverSquad(s: GameState, clubId: string): void {
   const want = 22;
   for (let guard = 0; guard < 40; guard++) {
     const counts = lineCounts(squad());
-    const short = (Object.keys(COVERAGE) as Line[]).find((l) => counts[l] < COVERAGE[l] + (l === 'GK' ? 0 : 1));
+    // From rules 11 a line below cover is filled before any line that only lacks a spare.
+    const short = (rivalRules(s) ? (Object.keys(COVERAGE) as Line[]).find((l) => counts[l] < COVERAGE[l]) : undefined)
+      ?? (Object.keys(COVERAGE) as Line[]).find((l) => counts[l] < COVERAGE[l] + (l === 'GK' ? 0 : 1));
     if (!short && squad().length >= want) return;
     if (seniorPlaces(s, clubId) >= SENIOR_MAX) {
       // A computer club with a full squad and a line short of cover lets its weakest spare player go (rules 11).
@@ -257,6 +259,8 @@ function coverSquad(s: GameState, clubId: string): void {
         .sort((a, b) => ovr(a) - ovr(b) || a.id.localeCompare(b.id))[0];
       if (!spare) return;
       move(s, spare, null, 'free', 0);
+      // Or the next pass could sign him straight back and make no progress.
+      gone.add(spare.id);
       continue;
     }
     const thin = (['GK', 'DEF', 'MID', 'FWD'] as Line[]).sort((a, b) => counts[a] / COVERAGE[a] - counts[b] / COVERAGE[b])[0];

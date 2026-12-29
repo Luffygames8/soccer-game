@@ -23,6 +23,27 @@ A career saved on an earlier version finishes its season as before and takes rul
 
 **Known limits.** A manager's squad at 26 with a line short and delegated contracts is left as it is: no player is released for them. With squad delegation off and many contracts lapsing, the manager's squad can fall below 18, as before. Surplus goalkeepers (up to seven) were seen in long computer squads under rules 10 and 11; not investigated. Phone checks are emulation.
 
+**Measured** (`tests/recruit-balance.longrun.ts`, seeds 21–28, 25 seasons, current build, rules 10 → 11):
+
+| | Rules 10 | Rules 11 |
+|---|---|---|
+| Computer signings / moves between them, per season | 12.7 / 9.0 | 13.5 / 7.2 |
+| Offers to the manager, per season | 3.5 | 2.1 |
+| Signing age: academy / trader / challenger / veteran | 26.3 / 26.4 / 26.5 / 26.9 | 20.1 / 22.3 / 23.8 / 26.5 |
+| Under-22 share of senior minutes | 10.5% | 11.0% |
+| Clubs in debt / lowest cash | 0 / £1.7m | 0 / £1.1m |
+| Top club's share of cash / champions per career | 0.25 / 7.4 | 0.25 / 7.4 |
+| Median senior ability (simulation only) | 67.1 | 67.0 |
+| Save size, year 25 | 3.46 MB | 3.52 MB |
+
+No tuning was done on these. Fewer offers to the manager and fewer moves between computer clubs are the main changes to judge.
+
+**Checks.** Typecheck, 509 unit tests (1 opt-in skipped), build, both browser suites, `tools/review` checks and phone check (Chromium only here; WebKit runs in CI). Long runs: all 13 files were run; 11 passed on `5e10774`, and the two that failed (a release-and-re-sign loop in squad cover) pass after the fix, with `measure` and the late-career snapshot. The other ten were not rerun after that last change.
+
+**Specialists** (requested alias / self-reported model; no transcript records to confirm): football-architect (opus / `claude-opus-5-6`, design), mobile-ui-developer (sonnet / `claude-sonnet-5-6`, screens), testing-specialist (haiku / `claude-haiku-5-5`, tests and measurement), code-auditor (opus / `claude-opus-5-6`, audit of `9ba2f2c`: no critical or high, four medium). The fixes after the audit were not re-audited. The lead wrote the sim.
+
+**Resume point.** Await review on issue #1; verify findings and correct them. Do not start the scouting expansion without approval.
+
 ## Review toolkit
 `codex/mobile-review-kit` (`b194406`) is integrated in `tools/review` with `.github/workflows/game-review.yml`; `CLAUDE.md` says when to run it. Changed on integration, after an independent audit (general-purpose agent with the code-auditor brief, requested alias opus, observed model unverified):
 - The property check now compares the whole league table and its order with a separate tally. Before, 11 of 13 injected table faults passed; the nine retried now all fail.
