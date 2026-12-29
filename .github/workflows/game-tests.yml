@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ['e2e', 'e2e:two-league']
+        suite: ['e2e', 'e2e:two-league', 'e2e:screens', 'e2e:scouting', 'e2e:insight']
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
         with: {persist-credentials: false}

@@ -26,7 +26,7 @@ export function Squad() {
   const heads = view === 'Lineup' ? ['OVR', 'Fit', 'Form'] : view === 'Fitness' ? ['Fit', 'Mins', 'Status'] : view === 'Contracts' ? ['Age', 'Wage', 'Ends'] : ['Starts', 'G/SV', 'A/CS'];
   const cols = (p: Person) => {
     if (view === 'Lineup') return [Math.round(ovr(p)), `${Math.round(p.fitness)}%`, form(p)];
-    if (view === 'Fitness') return [`${Math.round(p.fitness)}%`, p.recent.minutes.reduce((a, b) => a + b, 0), injured(p) ? <em className="warn">✚ {p.injuredUntil - s.day}d</em> : 'Ready'];
+    if (view === 'Fitness') return [`${Math.round(p.fitness)}%`, p.recent.minutes.reduce((a, b) => a + b, 0), injured(p) ? <em className="warn">✚ {p.injuredUntil - s.day}d</em> : <span className="word">Ready</span>];
     // "Ends" is the last season the contract covers. The marker says the same without colour.
     if (view === 'Contracts') return [playerAge(s, p), p.contract ? gbp(p.contract.wage) : '—', !p.contract ? '—' : p.contract.until <= s.season && !p.temporary ? <em className="warn">⚠ S{p.contract.until + 1}</em> : `S${p.contract.until + 1}`];
     const l = line(p);
