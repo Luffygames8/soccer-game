@@ -45,22 +45,36 @@ Careers of 10 seasons, one simple manager who signs any prospect whose likely fu
 
 **Not achieved: watching every prospect did not make signings better** than one look each. The differences are within chance. Watching sharpens the advice on one doubtful player, but this manager gains nothing from doing it for all of them. The proposal's test ("signings after repeated watching turn out better") is therefore unmet for prospects, and that led to the comparison below. Saves are 3% (watch) and 5% (staff) larger than with one look each.
 
-Same names, same days (`-t pools`): 24 worlds (8 seeds, seasons 1, 3 and 5), each copied three times with four academy places cleared, two scouts and 84 days, then followed for four seasons. 578 prospects, 130 of them good enough (hidden ceiling at or above the bar).
+### One look, selective follow-up, full watches
+Same names, same days (`-t pools`; the habits are in `tests/pool-habits.ts`): 24 worlds (8 seeds, seasons 1, 3 and 5), two scouts, 84 days, then four more seasons. 578 prospects, 130 good enough (hidden ceiling at or above the bar). Each world is copied six times: three habits, with **one place** to give or with the **four** weakest academy players released, the earlier case, which leaves five or more places open (130 in all). *Follow up if close* is one trip, then a separate watch by the same scout when the range still covers the bar: up to four reports in all. A manager signs the first player whose report says or leans "sign".
 
-| | One look | One look, then watch if close | Watch each |
+| Last place (24 places) | One look | Follow up if close | Watch each |
 |---|---|---|---|
-| Scout days used, of 4,032 | 3,227 | 3,892 | 4,032 |
-| Prospects reported on | 461 | 326 | 201 |
-| Signed / good enough | 88 / 67 (76%) | 63 / 50 (79%) | 33 / 28 (85%) |
-| Good ones wrongly passed | 11 | 12 | 6 |
-| Good ones never reported on | 31 | 60 | 91 |
-| Good ones refused (mostly no academy place) | 20 | 7 | 5 |
-| Lost to a rival between first trip and decision | 6 | 5 | 3 |
-| Taken by a rival before any scout got there | 67 | 73 | 78 |
-| Players whose scout was still undecided when the choice was made | 455 | 253 | 71 |
-| Became regulars within four seasons | 25 | 20 | 7 |
+| Signed / good enough | 23 / 14 (61%) | 22 / 20 (91%) | 16 / 14 (88%) |
+| Places unfilled | 1 | 2 | 8 |
+| Good ones wrongly passed while the place was open | 3 | 4 | 6 |
+| Targets lost to a rival while it was open / good | 1 / 1 | 0 | 1 / 0 |
+| Scout days until it was filled, or time ran out (of 4,032) | 973 | 2,254 | 2,912 |
+| Regulars within four seasons / per place | 8 / 0.33 | 12 / 0.50 | 5 / 0.21 |
+| *Unknown:* signed while the scout was undecided | 23 | 13 | 7 |
+| *Unknown:* good ones never reported on in the 84 days | 31 | 70 | 91 |
 
-Watching makes each signing safer, but seeing more players finds more good ones, and one look ran out of names before it ran out of days. Rivals rarely win the race once a scout is on a player (3 to 6), though they take 67 to 78 others first. So a watch risks the players not yet seen more than the one being watched. The three worlds of a seed share a career, so they are not independent.
+| Four cleared (130 places) | One look | Follow up if close | Watch each |
+|---|---|---|---|
+| Signed / good enough | 88 / 67 (76%) | 48 / 41 (85%) | 33 / 28 (85%) |
+| Places unfilled | 42 | 82 | 97 |
+| Good ones wrongly passed, all 84 days | 11 | 11 | 6 |
+| Targets lost to a rival / good | 6 / 1 | 4 / 1 | 3 / 0 |
+| Scout days used (of 4,032) | 3,227 | 3,983 | 4,032 |
+| Regulars within four seasons / per place | 25 / 0.19 | 14 / 0.11 | 7 / 0.05 |
+| *Unknown:* signed while the scout was undecided | 88 | 27 | 12 |
+| *Unknown:* good ones never reported on | 31 | 70 | 91 |
+
+**Breadth helps when there are plenty of places.** One look found more good signings than following up in all eight seeds. **A closer look helps with one place left**: following up signed 20 good players to 14, ahead in five seeds and level in three. Watching everyone does not: it signed as many good players as one look but left a third of the places empty. Rivals took few targets in any case.
+
+Limits. The last-place gain is six players in 24 worlds, and the three worlds of a seed share a career. Regulars (12 against 8) are too few to call. A manager who takes one look at many and then signs the best of them was not measured, and could do better than taking the first yes. Where a club had more than one place open, the manager still gave only one.
+
+**Correction.** The first version of this table set the follow-up's visit number by hand, so it stopped after two more visits instead of three. It gave 63 signed, 50 good and 20 regulars; those figures are withdrawn. Every step is now a command a manager can give, and `tests/pool-habits.test.ts` replays each habit from its commands with a save and reload every time, and checks the follow-up's visits, dates and free scout against one played by hand. One look and watch each came out exactly as before.
 
 No tuning was done on these.
 
@@ -71,13 +85,10 @@ No tuning was done on these.
 - The public range (`publicView`, `marketView`) is being corrected on `claude/project-thread-hsh0dq`, not here.
 
 ## Checks
-Typecheck, 541 unit tests (1 opt-in skipped), build, `tools/review` with its phone check, and the browser suites `e2e`, `e2e:two-league` and `e2e:scouting` (375 and 430 wide, Chromium emulation). `parity-late` (25 seasons, both worlds) and every legacy lane pass on the earlier hashes. The other older long runs were not repeated on this branch.
+After the comparison was corrected (tests and notes only, on top of the trial branch): typecheck, 615 unit tests (1 opt-in skipped), build and `tools/review`. Before that, on `75934e8`: typecheck, 541 unit tests, build, `tools/review` with its phone check, and the browser suites `e2e`, `e2e:two-league` and `e2e:scouting` (375 and 430 wide, Chromium emulation). `parity-late` (25 seasons, both worlds) and every legacy lane pass on the earlier hashes. The other older long runs were not repeated on this branch.
 
 ## Settled in review
-Three visits, the scouts' strengths, first-look uncertainty and the senior watch duration stay for now. The latest dated view stays the headline with the other scout's beside it; no averaging. 900 minutes or the recorded bar stands.
-
-## Open question
-Watching is meant to be a choice between time and the risk of losing the player. Few watched prospects are lost and names are plentiful, so one look is usually the better use of days. Should rivals move sooner on prospects, should fewer names be available, or is it right that watching pays only when places or money are short? Each of the first two is a balance change, so nothing was altered.
+Three visits, the scouts' strengths, first-look uncertainty and the senior watch duration stay for now. The latest dated view stays the headline with the other scout's beside it; no averaging. 900 minutes or the recorded bar stands. The prospect pool and rival timing also stay (issue #1): the comparison above is evidence, not a reason to tune.
 
 ## Specialists
 Requested alias / self-reported model: football-architect (opus / `claude-opus-5-6`, design), mobile-ui-developer (sonnet / `claude-sonnet-5-6`, part 1 screens), code-auditor (opus / `claude-opus-5-6`, three audits; the fixes after the third were not re-audited). The first three assignments ran as general-purpose agents following their role files, the third audit as the named agent. The lead session ran on `claude-opus-5-6`, not Sonnet, and wrote the sim, the tests and the later screens.
