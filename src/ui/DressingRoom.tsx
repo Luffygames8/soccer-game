@@ -1,5 +1,5 @@
 // How the squad feels, in words, and who wears the armband.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MOODS, CAPTAIN_ROUNDS, captainChoices, captainError, dressingRoom } from '../sim/dressing';
 import { appearances } from '../sim/careers';
 import { Header, PlayerRow, Section, Stats, useGame } from './common';
@@ -8,6 +8,7 @@ import { name, playerAge } from './view';
 export function DressingRoom() {
   const { s, act } = useGame();
   const [choosing, setChoosing] = useState(false);
+  const openedAt = useRef(0);
   const room = dressingRoom(s);
   const club = s.clubs[s.userClub];
   const captain = club.captainId ? s.people[club.captainId] : null;
@@ -18,6 +19,8 @@ export function DressingRoom() {
   return (
     <>
       <Header title="Dressing room" sub={club.name}>back</Header>
+      {/* The second tap of a double tap on the way in would otherwise open whichever player is under the thumb. */}
+      <div ref={(el) => { if (el && !openedAt.current) openedAt.current = Date.now(); }} onClickCapture={(e) => { if (Date.now() - openedAt.current < 500) e.stopPropagation(); }}>
       <Stats items={[...MOODS].reverse().map((m) => [room.filter((x) => x.mood === m).length, m])} />
       {leaving.length > 0 && <div className="card urgent"><p><b>{leaving.length === 1 ? `${name(leaving[0].person)} would` : `${leaving.length} players would`} turn down a new contract today.</b> More football, or a promise you keep, can change that.</p></div>}
       <Section title="Captain">
@@ -36,6 +39,7 @@ export function DressingRoom() {
         const list = room.filter((x) => x.mood === mood);
         return list.length > 0 && <Section key={mood} title={`${mood} (${list.length})`}>{list.map((x) => <PlayerRow key={x.person.id} person={x.person} sub={x.reason} cols={[x.person.role]} />)}</Section>;
       })}
+      </div>
     </>
   );
 }

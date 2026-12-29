@@ -15,9 +15,11 @@ export interface Outlook {
   prize: number;
   /** Fees owed, and fees due to the club, on agreed deals that settle this season. */
   owed: number; coming: number;
+  /** Wages saved by those sales less wages for those arrivals, from the day the deals settle to season's end. */
+  wageChange: number;
   /** The same balance on deals waiting for next season's window. Not in the forecast. */
   later: number;
-  /** Cash at season's end with the smallest crowds and no prize, and as things are going. */
+  /** Cash at season's end with the smallest crowds, no prize and no agreed sale going through, and as things are going. */
   low: number; likely: number;
 }
 
@@ -37,14 +39,18 @@ export function outlook(s: GameState): Outlook {
   const paid = s.txns.some((t) => t.key === `prize:${s.season}:${id}`);
   const prize = rows[at].played && !paid ? MONEY.prizePerPlace * (rows.length - 1 - at) : 0;
   const net = income - wages - overhead;
-  // Agreed arrivals are paid for, but their wages start only once they join, so they are left out here.
-  const sales = s.bids.filter((b) => b.status === 'agreed' && b.seller === id).reduce((t, b) => t + b.fee, 0);
-  const now = settlementDay(dayOfSeason(s)) < YEAR;
+  const leaving = s.bids.filter((b) => b.status === 'agreed' && b.seller === id);
+  const sales = leaving.reduce((t, b) => t + b.fee, 0);
+  const settles = settlementDay(dayOfSeason(s));
+  const now = settles < YEAR;
+  // Deals settle before that day's wages are paid.
+  const after = now ? 52 - Math.floor(settles / 7) : 0;
+  const arriving = after * held.wages, saved = after * leaving.reduce((t, b) => t + (s.people[b.personId].contract?.wage ?? 0), 0);
   const owed = now ? held.fees : 0, coming = now ? sales : 0;
-  const base = s.clubs[id].cash + weeks * net - owed + coming;
+  const base = s.clubs[id].cash + weeks * net - owed - arriving;
   return {
-    weeksLeft: weeks, weekly: { income, wages, overhead, net }, homeGames, gate, prize, owed, coming, later: now ? 0 : sales - held.fees,
-    low: base + homeGames * certainGate(s, id), likely: base + homeGames * gate + prize,
+    weeksLeft: weeks, weekly: { income, wages, overhead, net }, homeGames, gate, prize, owed, coming, wageChange: saved - arriving, later: now ? 0 : sales - held.fees,
+    low: base + homeGames * certainGate(s, id), likely: base + homeGames * gate + prize + coming + saved,
   };
 }
 
