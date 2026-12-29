@@ -57,6 +57,21 @@ Still open, found by the independent audit (`code-auditor`, requested model opus
 - Two open tabs of one version: the last writer wins.
 - A rules change without a save version change would let an older page discard a newer parked change. No build so far has done that.
 
+## Offer trial and fee limit (rules 13, schema 18; 29 December)
+
+From the recruitment handoff. A paired trial, not an approved balance change. Old careers keep rules 12 until their season ends.
+
+- Computer offers for the manager's player open at 90–95% of the most the buyer would pay. The manager asks for 8% more (was 15%), so the ask can succeed or fail. The 8% and the £10k rounding are the builder's choice.
+- An offer held up by the least a serious offer can be is marked firm and cannot be countered. Accepting rechecks what the buyer can afford and says why if it falls through.
+- Computer clubs keep a youngster's development cost within their transfer fee limit. Signings needed to field a legal squad are exempt, including two cases where a free player might also have done (`planning.ts` gap loop, `season.ts` cover when illegal). The manager's spending is not limited.
+- **Paired measurement** (`tests/offers.longrun.ts`, 40 seeds, 3 seasons, the manager asks whenever allowed). Rules 12: 293 offers, 293 asks, none agreed. Rules 13: 255 offers, 31 firm, 223 asks, 103 agreed (46%). Computer development signings 509 against 498, so the limit rarely binds. Mean computer club cash about 6% lower, matching the fees paid to the manager.
+- **What it changes for the manager:** simply accepting now pays 5–10% less than before, and on average asking pays less than accepting. Keep or reject on that basis.
+- The rules 12 parity hashes matched with the rules held at 12; the file was then re-recorded for rules 13.
+
+- **Long runs** on this build: all passed, after the late-career parity file was re-recorded (the same rules 12 check matched it first). `debt` was not run.
+
+The scouting comparison (`docs/SCOUTING.md`) and the public-comparison wording (`docs/MATCH_AND_CLUB_UPDATE.md`) from their threads are merged here.
+
 ## For the reviewer to decide
 
 - Settled after review: "Your view and theirs" no longer uses rivals' match marks. See `MATCH_AND_CLUB_UPDATE.md`.
