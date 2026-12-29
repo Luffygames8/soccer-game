@@ -1,7 +1,7 @@
 // The public side of "Your view and theirs": built only from what the manager can see for themselves.
 import { expect, test } from 'vitest';
 import { createCareer, fullSeason, must, playMatch, settle } from './helpers';
-import { judge } from '../src/sim/evidence';
+import { judge, publicView } from '../src/sim/evidence';
 import { ovr } from '../src/sim/ratings';
 import { advanceTo } from '../src/sim/season';
 import { marketView } from '../src/ui/view';
@@ -48,10 +48,25 @@ test('no hidden figure moves it, and visible football does', () => {
   }
   expect(ovr(q)).toBeCloseTo(40, 0);
   expect(marketView(s, q)).toEqual(before);
-  expect(before.seen).toEqual({ apps: q.seasons.reduce((t, l) => t + l.apps, 0), minutes: minutes(q), club: expect.any(String) });
+  expect(before.seen).toEqual({ apps: q.seasons.reduce((t, l) => t + l.apps, 0), minutes: minutes(q), club: expect.any(String), thin: false });
   // Less football seen: a lower and a wider range.
   for (const l of q.seasons) { l.minutes = Math.round(l.minutes / 8); l.apps = Math.ceil(l.apps / 8); }
   const thin = marketView(s, q)!;
   expect(thin.low).toBeLessThan(before.low);
   expect(thin.high - thin.low).toBeGreaterThan(before.high - before.low);
+});
+
+test('the same minutes count for less when they are old, though the totals shown are plain', () => {
+  const s = visited(rivals[5]), q = s.people[rivals[5].id];
+  const line = { ...q.seasons.find((l) => l.apps > 0)!, clubId: q.clubId!, apps: 10, minutes: 900 };
+  const with900 = (...seasons: number[]) => { q.seasons = seasons.map((season) => ({ ...line, season })); return { ...marketView(s, q)!, spread: publicView(s, q).spread }; };
+  const now = with900(s.season), last = with900(s.season - 1), old = with900(s.season - 2), both = with900(s.season, s.season - 2);
+  expect(now.seen).toMatchObject({ apps: 10, minutes: 900, thin: false });
+  expect(last.seen).toMatchObject({ apps: 10, minutes: 900, thin: false });
+  expect(old.seen).toMatchObject({ apps: 10, minutes: 900, thin: true });
+  expect(both.seen).toMatchObject({ apps: 20, minutes: 1800, thin: false });
+  // Older football tells less, and still tells something.
+  expect([old, last, now, both].map((v) => v.spread)).toEqual([old, last, now, both].map((v) => v.spread).sort((a, b) => b - a));
+  expect(new Set([old, last, now, both].map((v) => v.spread)).size).toBe(4);
+  expect(old.high - old.low).toBeGreaterThan(now.high - now.low);
 });

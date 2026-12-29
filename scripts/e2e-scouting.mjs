@@ -129,6 +129,7 @@ async function run(width, height) {
   await page.locator('.screen .row:has(.portrait)').first().click();
   check(await page.getByRole('heading', { name: 'Your view and theirs' }).count() === 1, `${tag}: no comparison with the public record`);
   check(await page.getByText(/^The public side goes by \d+ league appearances?/).count() === 1, `${tag}: the public side does not say what it rests on`);
+  check(await page.getByText(/recent minutes counting more.*Match marks are left out\./).count() === 1, `${tag}: the public side does not say that marks are left out`);
   await layout('senior');
 
   // Past calls open and lead to the player.
@@ -155,6 +156,30 @@ async function run(width, height) {
   await page.getByRole('tab', { name: 'Finances' }).click();
   check(await page.getByRole('heading', { name: 'If staff scouting goes on' }).count() === 1 && await page.getByText(/^Too early to say|^A guess, not a commitment/).count() === 1, `${tag}: no word on what staff scouting may cost`);
   await layout('staff-cost');
+
+  // Once there is enough to go by it is a figure, the same after a reload, and no money has moved for it.
+  for (let i = 0; i < 30 && (s.day < 110 || await button('Decline all offers').count()); i++) {
+    await tab('Home');
+    await pause();
+    if (await button('Decline all offers').count()) await button('Decline all offers').click();
+    else if (await button('Leave it to the staff').count()) await button('Leave it to the staff').click();
+    else await page.getByRole('button', { name: /^(Wait for scout report first|Play match)/ }).last().click();
+    await pause();
+    s = await saved();
+  }
+  const money = (x) => JSON.stringify([x.day, x.clubs[x.userClub].cash, x.clubs[x.userClub].board, x.txns, x.bids, x.signings]);
+  const guess = async () => {
+    await tab('Club');
+    await page.getByRole('tab', { name: 'Finances' }).click();
+    return page.locator('.screen').innerText();
+  };
+  const shown = await guess();
+  check(/Cash if that pace continues/i.test(shown), `${tag}: no staff scouting figure by day ${s.day}`);
+  await layout('staff-figure');
+  await page.reload();
+  await page.locator('nav').waitFor();
+  check(await guess() === shown, `${tag}: the money page changed on reload`);
+  check(money(await saved()) === money(s), `${tag}: showing the guess moved money`);
   await context.close();
 }
 

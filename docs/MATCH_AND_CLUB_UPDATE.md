@@ -92,7 +92,7 @@ This branch now continues from the trial combination `143aa86` (schema 17, rules
 
 **Rivals' match marks moved the public range (confirmed, fixed).** With the report held at 62-72 and only a well-sampled rival's marks changed from 6 to 7, the range moved from 62-74 to 65-77 in our reproduction, and the price with it. `publicView` now reads no marks. Computer clubs' own judgement still does, and is unchanged. `tests/public-view.test.ts` holds the range, price and verdict still while that player's marks, everyone's marks and all hidden figures change, checks that the clubs' judgement does move, and fails on the old code.
 
-The card now says what the public side rests on: appearances, minutes, age and the club's last finish. Position is not claimed, since only the marks were read by position.
+The card says what the public side rests on: appearances and minutes as plain totals, with recent minutes counting more, age, and the club's last finish. It always says match marks are left out, and calls the range wide when the weighted minutes are few, so an old full season no longer reads as plenty. Position is not claimed, since only the marks were read by position.
 
 Leaving the marks out costs little. Rivals with senior minutes, seeds 21-28, five seasons each; share whose true ability lies in the range:
 
@@ -103,11 +103,11 @@ Leaving the marks out costs little. Rivals with senior minutes, seeds 21-28, fiv
 | 600-1,200 | 1,059 | 86% | 84% |
 | 1,200 and over | 1,586 | 76% | 74% |
 
-So the width was left alone. It is narrow for regulars either way; widening it by 1.5 would give 86% there. That is a question for review, not done.
+So the width was left alone. It is narrow for regulars either way; widening it by 1.5 would give 86% there. The reviewer chose to keep the widths.
 
 **Staff scouting cost (added).** With scouting delegated, Finances shows a separate guess: net fees of the last 12 weeks, carried over the weeks left. It needs eight weeks of the season and three paid trips, and otherwise says it is too early. It is in no commitment, reserve, forecast or ledger figure. A refunded trip counts for nothing, a free return visit adds nothing, and each season starts afresh. The ledger does not record who sent a scout, so trips the manager paid for in those weeks count too, and the screen says so.
 
-It tends to run high, because staff run out of names. Same seeds, 40 career-seasons:
+It tends to run high, because staff run out of names. The reviewer chose to keep it unscaled, with that note, and to call the result "Cash if that pace continues". Same seeds, 40 career-seasons:
 
 | Asked | Mean guess | Mean spent after | Guess at or above the spend |
 |---|---|---|---|

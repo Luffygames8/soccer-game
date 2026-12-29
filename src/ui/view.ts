@@ -40,12 +40,15 @@ export function moneyEstimate(s: GameState, p: Person): { price: [number, number
   return { price: range((x) => priceAt(s, p, x), 100_000 * 100), wage: range((x) => wageAt(s, p, x) * premium, 100 * 100) };
 }
 
+/** Minutes, weighted for age, below which the public range is wide. A full season last year is above it, one two years old is not. */
+const THIN = 500;
+
 /**
  * A scouted senior set beside what anyone can see of them: league minutes, age and their club's standing, but never
  * their match marks. `edge` says whether your report puts them above or below that whole range, and `seen` is the
- * record it rests on. Null without a report or a senior record to compare it with.
+ * record it rests on, in plain totals: `thin` when it counts for little, as old minutes weigh less. Null without a report or a senior record to compare it with.
  */
-export function marketView(s: GameState, p: Person): { low: number; high: number; mine: [number, number]; edge: -1 | 0 | 1; price: [number, number] | null; seen: { apps: number; minutes: number; club: string | null } } | null {
+export function marketView(s: GameState, p: Person): { low: number; high: number; mine: [number, number]; edge: -1 | 0 | 1; price: [number, number] | null; seen: { apps: number; minutes: number; club: string | null; thin: boolean } } | null {
   const e = s.dossiers[p.id]?.estimate;
   if (!e || !s.dossiers[p.id].observations.some((o) => !o.source.startsWith('first:')) || p.clubId === s.userClub || p.squad !== 'senior') return null;
   const lines = p.seasons.filter((l) => l.season >= s.season - 2 && l.apps > 0);
@@ -54,8 +57,9 @@ export function marketView(s: GameState, p: Person): { low: number; high: number
   const low = Math.max(1, Math.round(v.level - v.spread)), high = Math.min(99, Math.round(v.level + v.spread));
   const step = 100_000 * 100;
   const price: [number, number] | null = p.contract ? [Math.floor(priceAt(s, p, low) / step) * step, Math.ceil(priceAt(s, p, high) / step) * step] : null;
+  const facts = publicFacts(s, p);
   return { low, high, mine: [e.low, e.high], edge: e.current > high ? 1 : e.current < low ? -1 : 0, price,
-    seen: { apps: lines.reduce((t, l) => t + l.apps, 0), minutes: lines.reduce((t, l) => t + l.minutes, 0), club: publicFacts(s, p).club } };
+    seen: { apps: lines.reduce((t, l) => t + l.apps, 0), minutes: lines.reduce((t, l) => t + l.minutes, 0), club: facts.club, thin: facts.minutes < THIN } };
 }
 
 export const playerAge = (s: GameState, p: Person) => age(p, s.day);

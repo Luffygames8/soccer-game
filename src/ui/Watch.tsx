@@ -164,7 +164,7 @@ export function MarketCard({ person }: { person: Person }) {
         <p>Your report {v.mine[0]}–{v.mine[1]} · their public record suggests {v.low}–{v.high}</p>
         <p><b>{v.edge > 0 ? 'You rate them above their record. Others may not have noticed.' : v.edge < 0 ? 'Their record flatters them, going by your report.' : 'Your report and their record tell much the same story.'}</b></p>
         {v.price && <p className="meta">On their record alone, a price of {gbp(v.price[0])}–{gbp(v.price[1])} would look usual.</p>}
-        <p className="meta">The public side goes by {count(v.seen.apps, 'league appearance')} ({v.seen.minutes} minutes) in the last three seasons, their age{v.seen.club ? ` and ${s.season ? `where ${s.clubs[v.seen.club].short} finished last season` : `${s.clubs[v.seen.club].short}'s standing`}` : ''}. {v.seen.minutes < 900 ? 'That is not much to go on, so the range is wide.' : 'It does not know how well they played.'}</p>
+        <p className="meta">The public side goes by {count(v.seen.apps, 'league appearance')} ({v.seen.minutes} minutes) in the last three seasons, with recent minutes counting more, their age{v.seen.club ? ` and ${s.season ? `where ${s.clubs[v.seen.club].short} finished last season` : `${s.clubs[v.seen.club].short}'s standing`}` : ''}. Match marks are left out.{v.seen.thin ? ' There is little recent football to go on, so the range is wide.' : ''}</p>
       </div>
     </Section>
   );

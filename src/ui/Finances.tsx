@@ -37,7 +37,7 @@ export function FinanceOutlook() {
             <p className="meta pad">{count(pace.trips, 'paid trip')} in the last {pace.weeks} weeks.</p>
             <table className="data"><tbody>
               <tr><td className="left">{o.weeksLeft} more {o.weeksLeft === 1 ? 'week' : 'weeks'} at that pace</td><td>{signed(-pace.cost)}</td></tr>
-              <tr><td className="left"><b>Likely cash after that</b></td><td><b>{gbp(o.likely - pace.cost)}</b></td></tr>
+              <tr><td className="left"><b>Cash if that pace continues</b></td><td><b>{gbp(o.likely - pace.cost)}</b></td></tr>
             </tbody></table>
             <p className="meta pad">A guess, not a commitment: nothing is set aside. It counts trips you sent yourself, and staff often send fewer as the names run out.</p>
           </>}
