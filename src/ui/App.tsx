@@ -5,6 +5,9 @@ import { NewerSaveError, SaveError } from '../sim/save';
 import { loadCareer, rawCareer, resetTestWorld, writeCareer, type Store } from '../storage/db';
 import { twoLeagueCareer } from '../sim/fixtures';
 import { ClubView } from './ClubView';
+import { DressingRoom } from './DressingRoom';
+import { PreviewPage } from './Preview';
+import { ClubHistoryPage, WorldPage } from './World';
 import { Icon } from './art';
 import { GameContext, TEST_WORLD, openRealCareer, type Route } from './common';
 import { Home } from './Home';
@@ -33,7 +36,7 @@ const entry = () => window.history.state as Entry | null;
 const keyOf = (s: GameState | null) => (s ? `${s.seed}:${s.fixtureMode ?? ''}` : '');
 /** Time or a new career can remove what an old entry pointed at. */
 const exists = (s: GameState, r: Route) => (r.name === 'player' ? !!s.people[r.id] : r.name === 'compare' ? !!s.people[r.id] && (!r.other || !!s.people[r.other])
-  : r.name === 'club-view' ? !!s.clubs[r.id] : r.name === 'award' ? s.awards.some((a) => a.id === r.id) : true);
+  : r.name === 'club-view' || r.name === 'club-history' ? !!s.clubs[r.id] : r.name === 'award' ? s.awards.some((a) => a.id === r.id) : true);
 
 export function App() {
   const [state, setState] = useState<GameState | null>(null);
@@ -123,7 +126,7 @@ export function App() {
 
   const go = (r: Route) => {
     // Second tap of a double tap on Play: a card that has just appeared must not whisk the manager off to a player.
-    if (r.name === 'player' && route.name === 'home' && Date.now() - lastSlow.current < 500) return;
+    if ((r.name === 'player' || r.name === 'preview') && route.name === 'home' && Date.now() - lastSlow.current < 500) return;
     lastFollow.current = 0; // a tap on another screen is not a second tap
     const next = TABS.some(([t]) => t === r.name) ? [r] : [...stack, r];
     // Tapping the tab you are on returns to its top without adding a step to go back through.
@@ -181,6 +184,10 @@ export function App() {
       case 'table': return <TablePage />;
       case 'club-view': return <ClubView key={route.id} id={route.id} />;
       case 'match': return <Match id={route.id} />;
+      case 'preview': return <PreviewPage />;
+      case 'world': return <WorldPage />;
+      case 'club-history': return <ClubHistoryPage key={route.id} id={route.id} />;
+      case 'dressing': return <DressingRoom />;
       case 'feed': return <Feed />;
       case 'award': return <AwardPage id={route.id} />;
       case 'settings': return <Settings />;

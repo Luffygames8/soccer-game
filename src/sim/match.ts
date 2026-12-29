@@ -1,5 +1,5 @@
 import { APPROACH, FORMATIONS, KEEPER, neutralConversion, type Line, type Slot } from './rules';
-import type { Duel, Fixture, GameState, MatchResult, Person, PlayerMatch, Shot, Stint, TeamStats } from './types';
+import type { Club, Duel, Fixture, GameState, MatchResult, Person, PlayerMatch, Shot, Stint, TeamStats } from './types';
 import { Rng, clamp, mean } from './rng';
 import { familiarity, fullName, roleScore } from './ratings';
 import { available, confidenceAdj, slotScore } from './squad';
@@ -47,6 +47,14 @@ export function expectedRate(own: Lines, opp: Lines, home: boolean, tactic: numb
   return clamp(1.25 * Math.exp(edge), 0.25, 4.5);
 }
 
+/** Minute from which a manager's plan for the score applies: the first of the two breaks for substitutions. */
+export const PLAN_FROM = 60;
+/** How a side is set up as a period starts. `lead` is its goals less the opponent's. */
+export function approachAt(club: Club, minute: number, lead: number): Club['approach'] {
+  const asked = minute < PLAN_FROM || !lead ? undefined : lead < 0 ? club.plan?.behind : club.plan?.ahead;
+  return asked ?? club.approach;
+}
+
 export function simulate(s: GameState, fx: Fixture, xis: Record<string, string[]>): MatchResult {
   const rng = new Rng(s.seed, 'match', fx.id);
   const players: PlayerMatch[] = [];
@@ -78,6 +86,7 @@ export function simulate(s: GameState, fx: Fixture, xis: Record<string, string[]
   sides.forEach((sd) => sd.onPitch.forEach((x) => startStint(sd, x, 0)));
 
   const controls: number[][] = [[], []];
+  const switched = new Set<string>();
   for (let period = 0; period < 6; period++) {
     const at = period * 15;
     if (at === 60 || at === 75) {
@@ -103,11 +112,22 @@ export function simulate(s: GameState, fx: Fixture, xis: Record<string, string[]
       }
     }
     const ratings = sides.map((sd) => lines(sd, s.rules));
+    // Set for both sides from the score as the period starts, so neither plan sees the other's goals first.
+    const set = sides.map((sd) => {
+      const club = s.clubs[sd.clubId];
+      const lead = goals.reduce((t, g) => t + (g.clubId === sd.clubId ? 1 : -1), 0);
+      const now = approachAt(club, at, lead);
+      if (now !== club.approach && !switched.has(`${sd.clubId}:${now}`)) {
+        switched.add(`${sd.clubId}:${now}`);
+        notes.push(`${lead < 0 ? 'Behind' : 'Ahead'} after ${at} minutes, ${club.short} switched to ${{ attack: 'all-out attack', defend: 'defending', balanced: 'a balanced game' }[now]}.`);
+      }
+      return now;
+    });
     for (let i = 0; i < 2; i++) {
       const att = sides[i], def = sides[1 - i];
       controls[i].push(ratings[i].control);
-      const tactic = APPROACH[s.clubs[att.clubId].approach].attack;
-      const exposure = APPROACH[s.clubs[def.clubId].approach].exposure;
+      const tactic = APPROACH[set[i]].attack;
+      const exposure = APPROACH[set[1 - i]].exposure;
       const rate = expectedRate(ratings[i], ratings[1 - i], i === 0, tactic, exposure);
       const n = rng.poisson(rate / 0.12 / 6);
       for (let k = 0; k < n; k++) {

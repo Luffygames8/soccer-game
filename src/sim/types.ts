@@ -110,7 +110,11 @@ export interface Club {
   reach: Record<Region, number>; establishedReach: Record<Region, number>; reachGain: Record<Region, number>;
   formation: string; approach: Approach;
   captainId: string | null;
+  /** The manager's orders for the last half hour, by the score. Absent, or a score not named: carry on as set. */
+  plan?: MatchPlan;
 }
+
+export interface MatchPlan { behind?: Approach; ahead?: Approach }
 
 export interface Fixture {
   id: string; season: number; round: number; day: number; home: string; away: string;

@@ -8,6 +8,7 @@ import { benefit, boostsFor, clubsOf, inducted, legacyScore, tier } from '../sim
 import { SKILLS } from '../sim/rules';
 import { Portrait } from './art';
 import { Header, PlayerRow, Section, Stats, Tabs, useGame } from './common';
+import { FinanceOutlook } from './Finances';
 import { dateLabel, ordinal, playerAge, seasonLabel, seasonMoney, shortName } from './view';
 
 function HallOfFame() {
@@ -169,9 +170,11 @@ export function Club() {
           {!flow.rows.length && <p className="empty">No money has moved yet this season.</p>}
           <p className="meta pad">Transfer money keeps eight weeks of wages and running costs in reserve. Sponsorship multiplier ×{c.sponsor.toFixed(3)}.</p>
         </Section>
+        <FinanceOutlook />
       </>}
       {view === 'Projects' && <Projects />}
       {view === 'History' && <>
+        <button className="link pad" onClick={() => go({ name: 'world' })}>League history: honours, records and legends</button>
         {[...s.history].reverse().map((h) => (
           <Section key={h.season} title={seasonLabel(h.season)}>
             <ul className="notes">

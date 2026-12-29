@@ -194,6 +194,7 @@ export function Home() {
               if (act({ type: 'play' })?.fixtures.find((f) => f.id === next.id)?.result) go({ name: 'match', id: next.id });
               else document.querySelector('.screen')?.scrollTo({ top: 0 });
             }}>Play match</button>}
+          <button className="secondary wide" onClick={() => go({ name: 'preview' })}>Match preview: {opponent.short}</button>
           {pending.length > 0 && <button className="secondary wide" disabled={pausing.length > 0} onClick={() => act({ type: 'advance' })}>Wait for scout report first</button>}
           <p className="meta center">{s.clubs[s.userClub].formation} ({FORMATIONS[club.formation].length} selected) · {club.approach} · {opponent.short} form {rows.find((r) => r.clubId === opponent.id)!.form.slice(-5).join(' ') || 'none yet'}</p>
         </div>

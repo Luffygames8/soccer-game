@@ -1,6 +1,6 @@
 import { buyProject } from './projects';
 import { fillPlaces, handToStaff, setPlaces } from './coaching';
-import { FORMATIONS, LAST_DAY, YEAR, type Approach, type Family, PROJECTS, type ProjectKind } from './rules';
+import { APPROACH, FORMATIONS, LAST_DAY, YEAR, type Approach, type Family, PROJECTS, type ProjectKind } from './rules';
 import { blocking, expiringContracts, pendingDecisions } from './decisions';
 import type { Delegation, GameState } from './types';
 import { newGame } from './generate';
@@ -12,12 +12,15 @@ import { FAMILIES, type Role } from './rules';
 import { decide } from './media';
 import { assess, clubsOf, inducted } from './legacy';
 import { autoLineup } from './squad';
+import { captainError, nameCaptain } from './dressing';
 
 export type Command =
   | { type: 'advance' } | { type: 'play' } | { type: 'endSeason'; letContractsLapse?: boolean }
   | { type: 'declineOffers' }
   | { type: 'lineup'; xi: (string | null)[] } | { type: 'autoLineup' }
   | { type: 'tactics'; formation: string; approach: Approach }
+  | { type: 'plan'; when: 'behind' | 'ahead'; approach: Approach | null }
+  | { type: 'captain'; personId: string }
   | { type: 'scout'; scoutId: string; personId: string | null; region: string | null; watch?: boolean }
   | { type: 'recall'; scoutId: string }
   | { type: 'pass'; personId: string } | { type: 'reopen'; personId: string }
@@ -110,6 +113,23 @@ function run(s: GameState, c: Command): string | null {
       const changed = club.formation !== c.formation;
       club.formation = c.formation; club.approach = c.approach;
       if (changed) s.lineup = autoLineup(s, s.userClub);
+      return null;
+    }
+    case 'plan': {
+      if (c.when !== 'behind' && c.when !== 'ahead') return 'Unknown plan';
+      if (c.approach !== null && !Object.hasOwn(APPROACH, c.approach)) return 'Unknown approach';
+      const club = s.clubs[s.userClub];
+      const plan = { ...club.plan };
+      if (c.approach) plan[c.when] = c.approach; else delete plan[c.when];
+      // Nothing is stored for a manager who has no plan.
+      if (plan.behind || plan.ahead) club.plan = plan; else delete club.plan;
+      return null;
+    }
+    case 'captain': {
+      const p = s.people[c.personId];
+      const err = captainError(s, p);
+      if (err) return err;
+      nameCaptain(s, p);
       return null;
     }
     case 'scout': {

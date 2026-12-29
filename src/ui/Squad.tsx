@@ -5,6 +5,7 @@ import { familiarity, ovr } from '../sim/ratings';
 import { Crest } from './art';
 import { gbp } from '../sim/money';
 import { Header, PlayerRow, RowHead, Section, Tabs, useGame } from './common';
+import { MatchPlan } from './MatchPlan';
 import { playerAge } from './view';
 import type { Person } from '../sim/types';
 
@@ -57,6 +58,8 @@ export function Squad() {
         );
       })}
       <Section title={`Bench and reserves (${rest.length})`}>{rest.map((p) => <PlayerRow key={p.id} person={p} lead={p.role} sub={p.temporary ? 'Temporary cover' : injured(p) ? `Injured ${p.injuredUntil - s.day} days` : undefined} cols={cols(p)} heads={heads} />)}</Section>
+      <Section title="Orders for the last half hour"><MatchPlan /></Section>
+      <button className="link pad" onClick={() => go({ name: 'dressing' })}>Dressing room: morale and captain</button>
       <div className="sticky">
         {s.delegation.lineup
           ? <button className="primary" onClick={() => act({ type: 'lineup', xi: s.lineup })}>Confirm lineup</button>

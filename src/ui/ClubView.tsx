@@ -4,6 +4,7 @@ import { members } from '../sim/squad';
 import type { Person } from '../sim/types';
 import { Crest } from './art';
 import { ClubInterest } from './Interest';
+import { ClubHistory } from './World';
 import { Header, PlayerRow, RowHead, Section, useGame } from './common';
 import { dateLabel, leftThisSeason, playerAge, seasonLabel } from './view';
 
@@ -49,6 +50,7 @@ export function ClubView({ id }: { id: string }) {
         </Section>
       )}
       {mine ? <div className="actions"><button className="secondary" onClick={() => go({ name: 'squad' })}>Open Squad</button></div> : <ClubInterest clubId={id} />}
+      <ClubHistory clubId={id} />
       {!mine && <div className="controls"><label>Sort players by<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="name">Name</option><option value="minutes">Minutes played</option></select></label></div>}
       {squads.map((squad) => (
         <Section key={squad} title={squad === 'senior' ? 'Senior squad' : 'Academy'}>

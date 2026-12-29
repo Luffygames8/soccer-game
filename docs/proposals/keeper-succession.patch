@@ -1,0 +1,46 @@
+diff --git a/src/sim/season.ts b/src/sim/season.ts
+index b6d65b7..7d9cd34 100644
+--- a/src/sim/season.ts
++++ b/src/sim/season.ts
+@@ -334,6 +334,18 @@ function closeLeague(s: GameState, league: string, rows: Row[]): { p: Person; go
+   return scorers;
+ }
+ 
++/** The age at which a first or second keeper needs a successor in place. */
++const SUCCESSION = 33;
++/** A keeper with two better ones ahead of him, and nobody ahead old enough for him to succeed. */
++export function idleKeeper(s: GameState, clubId: string, p: Person): boolean {
++  if (p.role !== 'GK') return false;
++  const ahead = members(s, clubId, 'senior').filter((x) => x.role === 'GK' && x !== p && !x.temporary && (ovr(x) > ovr(p) || (ovr(x) === ovr(p) && x.id < p.id))).sort((a, b) => ovr(b) - ovr(a));
++  if (ahead.length < 2) return false;
++  const aging = ahead.slice(0, 2).some((x) => age(x, s.day) >= SUCCESSION);
++  const heir = age(p, s.day) <= 23 && ahead.length === 2;
++  return !(aging && ahead.length === 2) && !(heir && ovr(p) >= ovr(ahead[1]) - 5);
++}
++
+ export function rollover(s: GameState): void {
+   const key = `rollover:${s.season}`;
+   if (s.done[key] || !seasonComplete(s)) return;
+@@ -432,11 +444,12 @@ export function rollover(s: GameState): void {
+       // An extra body brought in to field a side is not renewed into a squad above the maximum.
+       // Someone who will not stay goes, unless the club cannot do without them.
+       const refused = user || rivalRules(s) ? told.has(p.id) : !needed && renewalRefusal(s, p) !== null;
++      const idle = !user && idleKeeper(s, c, p);
+       if (!user && refused) {
+         move(s, p, null, 'free', 0);
+         s.done[refusedKey(s.season, c, p.id)] = true;
+         if (c === s.userClub) s.inbox.push({ id: `in-exp-${p.id}-${s.season}`, day: s.day, title: `${fullName(p)} leaves`, body: 'They would not sign again.', rank: 2, link: `player:${p.id}` });
+-      } else if (!user && (needed || (ovr(p) >= bar && room && (seniorPlaces(s, c) <= SENIOR_MAX || !s.emergencies.some((e) => e.personId === p.id))))) {
++      } else if (!user && (needed || (!idle && ovr(p) >= bar && room && (seniorPlaces(s, c) <= SENIOR_MAX || !s.emergencies.some((e) => e.personId === p.id))))) {
+         // A rise waits if an agreed deal needs the money; staying on current terms costs it nothing.
+         p.contract = { wage: room && !fundingError(s, c, rise) ? wage : p.contract!.wage, until: s.season + 1 + new Rng(s.seed, 'renew', p.id, s.season).int(0, 2) };
+       } else {
+@@ -458,7 +471,7 @@ export function rollover(s: GameState): void {
+         : lineCounts([...after.slice(0, -1), ...better])[line] < COVERAGE[line] ? gapPlaces(after)
+           : better.length + gapPlaces([...after, ...better]);
+       // Academy form can tip a close case, never make a weak player strong enough on its own.
+-      const good = ovr(p) + youthNudge(s, p) >= bar && !promoteError(s, p) && seniorPlaces(s, c) + 1 + keep <= SENIOR_MAX;
++      const good = !idleKeeper(s, c, p) && ovr(p) + youthNudge(s, p) >= bar && !promoteError(s, p) && seniorPlaces(s, c) + 1 + keep <= SENIOR_MAX;
+       if (good && (c !== s.userClub || s.delegation.contracts)) promote(s, p.id);
+       else move(s, p, null, 'free', 0);
+     }
