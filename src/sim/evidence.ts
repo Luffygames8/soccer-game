@@ -17,7 +17,9 @@ export interface PublicFacts {
   share: number | null;
   /** Average match mark over the same minutes. */
   rating: number | null;
-  /** The level of football it was played at: the strength of the club he played most for. */
+  /** The club he played most for, or his own if he has not played. */
+  club: string | null;
+  /** The level of football it was played at: that club's standing, set by where it finished last season. */
   competition: number | null;
   contractLeft: number | null;
   /** On a club's books. Being without one says something. */
@@ -47,6 +49,7 @@ export function publicFacts(s: GameState, p: Person): PublicFacts {
   return {
     id: p.id, age: age(p, s.day), role: p.role, minutes, share: share === null ? null : clamp(share, 0, 1),
     rating: apps ? lines.reduce((t, l) => t + l.ratingSum * weight(l), 0) / apps : null,
+    club: main?.clubId ?? p.clubId,
     competition: main ? s.clubs[main.clubId]?.strength ?? null : p.clubId ? s.clubs[p.clubId].strength : null,
     contractLeft: p.contract ? p.contract.until - s.season : null, attached: p.clubId !== null,
   };
@@ -87,9 +90,9 @@ function record(f: PublicFacts, y: Yardstick): Judgement {
   const where = f.competition === null ? 0 : 0.8 * (f.competition - y.strength);
   // With nothing seen on a senior pitch it is a guess from age and the company he keeps.
   let base = Math.min(y.mean - 6, y.mean - 16 + 2 * (f.age - 17)) + where / 2;
-  if (f.minutes > 0 && f.rating !== null) {
+  if (f.minutes > 0) {
     const line = y.marks[ROLE_LINE[f.role]];
-    const form = clamp((f.rating - line.mean) / Math.max(line.sd, 0.25), -2, 2);
+    const form = f.rating === null ? 0 : clamp((f.rating - line.mean) / Math.max(line.sd, 0.25), -2, 2);
     const seen = y.mean - 2 + where + (f.share === null ? 0 : 5 * (f.share - 0.45)) + 2.5 * form * confidence;
     // What has been seen takes over from the guess across about ten matches.
     base += (seen - base) * Math.min(1, f.minutes / 900);
@@ -101,8 +104,13 @@ function record(f: PublicFacts, y: Yardstick): Judgement {
 
 /** A league first team's usual level and club strength over long careers (seeds 21-23: 67-70 and 65). Fixed, so nobody's squad moves it. */
 const COMMON = { mean: 69, strength: 65, quality: 0.6 };
-/** How an ordinary observer would rate a player from the public record. No club's own squad or leaning, and no hidden figure. */
-export const publicView = (s: GameState, p: Person): Judgement => record(publicFacts(s, p), { ...COMMON, marks: marks(s) });
+const UNSEEN: Marks = { GK: { mean: 0, sd: 1 }, DEF: { mean: 0, sd: 1 }, MID: { mean: 0, sd: 1 }, FWD: { mean: 0, sd: 1 } };
+/**
+ * How an ordinary observer would rate a player from what the manager can also see: age, senior minutes, whether he
+ * has a club, and that club's standing, which is where it finished last season. Unlike a computer club's judgement
+ * it leaves out match marks, because the manager is not shown other clubs' and could work them back from the range.
+ */
+export const publicView = (s: GameState, p: Person): Judgement => record({ ...publicFacts(s, p), rating: null }, { ...COMMON, marks: UNSEEN });
 
 export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yardstick): Judgement {
   const { level: base, spread, confidence } = record(f, y);

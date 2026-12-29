@@ -1,9 +1,9 @@
 // Where the money is heading. A forecast only: nothing here is reserved or spent.
-import { contracts, outlook } from '../sim/outlook';
+import { contracts, outlook, scoutingPace } from '../sim/outlook';
 import { gbp } from '../sim/money';
 import { COVERAGE, type Line } from '../sim/rules';
 import { PlayerRow, Section, useGame } from './common';
-import { seasonLabel } from './view';
+import { count, seasonLabel } from './view';
 
 const LINE_NAMES: Record<Line, string> = { GK: 'Goalkeepers', DEF: 'Defenders', MID: 'Midfielders', FWD: 'Forwards' };
 
@@ -11,6 +11,7 @@ export function FinanceOutlook() {
   const { s } = useGame();
   const o = outlook(s);
   const c = contracts(s);
+  const pace = scoutingPace(s);
   const signed = (v: number) => `${v > 0 ? '+' : ''}${gbp(v)}`;
   return (
     <>
@@ -29,6 +30,18 @@ export function FinanceOutlook() {
         {o.later !== 0 && <p className="meta pad">Agreed deals that settle next season are not counted: {signed(o.later)}.</p>}
         {o.low < 0 && <p className="warn pad">A poor run could leave you in debt.</p>}
       </Section>
+      {pace && o.weeksLeft > 0 && <Section title="If staff scouting goes on">
+        {pace.cost === null
+          ? <p className="meta pad">Too early to say: {count(pace.trips, 'paid trip')} in the last {count(pace.weeks, 'week')} is too little to go by.</p>
+          : <>
+            <p className="meta pad">{count(pace.trips, 'paid trip')} in the last {pace.weeks} weeks.</p>
+            <table className="data"><tbody>
+              <tr><td className="left">{o.weeksLeft} more {o.weeksLeft === 1 ? 'week' : 'weeks'} at that pace</td><td>{signed(-pace.cost)}</td></tr>
+              <tr><td className="left"><b>Likely cash after that</b></td><td><b>{gbp(o.likely - pace.cost)}</b></td></tr>
+            </tbody></table>
+            <p className="meta pad">A guess, not a commitment: nothing is set aside. It counts trips you sent yourself, and staff often send fewer as the names run out.</p>
+          </>}
+      </Section>}
       <Section title="Each week">
         <table className="data"><tbody>
           <tr><td className="left">League money and sponsor</td><td>{signed(o.weekly.income)}</td></tr>

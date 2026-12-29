@@ -4,6 +4,28 @@ import type { GameState, Person } from './types';
 import { certainGate, certainWeekly, commitments, dayOfSeason, homeGamesBefore, payroll, settlementDay } from './money';
 import { registered } from './market';
 import { table } from './table';
+import { watching } from './scout';
+
+/** What staff scouting may cost by season's end, at the pace lately. `cost` is null while there is too little to go by. */
+export interface ScoutingPace { weeks: number; trips: number; cost: number | null }
+/** The weeks looked back over, and the fewest weeks and paid trips that say anything. */
+const PACE = { weeks: 12, least: 8, trips: 3 };
+
+/**
+ * A guess kept apart from every other figure: future trips are the staff's choice, so nothing is owed or set aside.
+ * The ledger does not say who sent a scout, so trips the manager paid for in those weeks count too. A trip whose fee
+ * came back counts for nothing, and return visits are free. Null unless the staff run the scouting.
+ */
+export function scoutingPace(s: GameState): ScoutingPace | null {
+  if (!watching(s) || !s.delegation.scouting) return null;
+  // Each season is read on its own: last season's shortlist says little about this one.
+  const weeks = Math.min(PACE.weeks, Math.floor((dayOfSeason(s) + 1) / 7));
+  const back = new Set(s.txns.filter((t) => t.key.startsWith('scoutrefund:')).map((t) => t.key.slice('scoutrefund:'.length)));
+  const paid = s.txns.filter((t) => t.clubId === s.userClub && t.kind === 'scouting' && t.key.startsWith('scout:') && t.day >= s.season * YEAR
+    && t.day > s.day - 7 * weeks && !back.has(t.key.slice('scout:'.length)));
+  const enough = weeks >= PACE.least && paid.length >= PACE.trips;
+  return { weeks, trips: paid.length, cost: enough ? Math.round((-paid.reduce((t, x) => t + x.amount, 0) / weeks) * weeksLeft(s)) : null };
+}
 
 export interface Outlook {
   weeksLeft: number;

@@ -1,19 +1,25 @@
 // Match explanation, preview, history, dressing room, finance outlook, captain and match plan.
 import { describe, expect, test } from 'vitest';
-import { createCareer, dispatch, fullSeason, must, playMatch, playSeason, settle } from './helpers';
+import { createCareer, dispatch, fullSeason, fullSeasonEnd, must, playMatch, playSeason, settle } from './helpers';
 import { changes, chanceKind, expectedConceded, goalMoments, halves, keeperWork, verdict } from '../src/sim/explain';
 import { approachAt } from '../src/sim/match';
 import { preview } from '../src/sim/preview';
 import { closestRival, eras, honours, leaders, rollOfHonour, seasonBest } from '../src/sim/world';
 import { CAPTAIN_ROUNDS, captainError, dressingRoom, feeling } from '../src/sim/dressing';
-import { contracts, outlook } from '../src/sim/outlook';
+import { contracts, outlook, scoutingPace } from '../src/sim/outlook';
 import { nextFixture, tick } from '../src/sim/season';
 import { parseSave, serialize } from '../src/sim/save';
 import { bidWage, registered, renewError, sellerFloor } from '../src/sim/market';
 import { members } from '../src/sim/squad';
-import { dayOfSeason, payroll } from '../src/sim/money';
+import { dayOfSeason, payroll, post, spendable } from '../src/sim/money';
 import { YEAR } from '../src/sim/rules';
 import type { GameState } from '../src/sim/types';
+
+/** Play out a season already under way. */
+const finishSeason = (s: GameState): GameState => {
+  while (nextFixture(s)) s = playMatch(s);
+  return fullSeasonEnd(s);
+};
 
 const played = playSeason(createCareer(4));
 const three = [0, 1, 2].reduce((s) => fullSeason(s), createCareer(5));
@@ -373,6 +379,45 @@ describe('finance outlook', () => {
       expect(run.clubs[run.userClub].cash).toBeGreaterThanOrEqual(o.low);
     }
     expect(bought).toBeGreaterThan(0);
+  });
+  test('staff scouting is a guess of its own, in no other figure', () => {
+    const fees = (s: GameState) => s.txns.filter((t) => t.clubId === s.userClub && t.kind === 'scouting');
+    let s = createCareer(8);
+    expect(scoutingPace(s)).toBeNull();
+    s = must(s, { type: 'delegate', key: 'scouting', value: true });
+    expect(scoutingPace(s)).toMatchObject({ trips: 0, cost: null });
+    s = playMatch(s);
+    expect(scoutingPace(s)!.cost).toBeNull();
+    for (let i = 0; i < 4; i++) s = playMatch(s);
+    const pace = pure(s, scoutingPace)!;
+    const recent = fees(s).filter((t) => t.day > s.day - 84);
+    expect(pace.weeks).toBe(12);
+    expect(pace.trips).toBeGreaterThanOrEqual(3);
+    // What the ledger shows, less what came back, over the weeks left.
+    expect(pace.cost).toBe(Math.round((-recent.reduce((t, x) => t + x.amount, 0) / 12) * outlook(s).weeksLeft));
+    expect(scoutingPace(parseSave(serialize(s)))).toEqual(pace);
+    // Handing it back ends the guess and leaves the forecast, and so everything spendable, as it was.
+    const off = must(s, { type: 'delegate', key: 'scouting', value: false });
+    expect(scoutingPace(off)).toBeNull();
+    expect(outlook(off)).toEqual(outlook(s));
+    expect(spendable(off, off.userClub)).toEqual(spendable(s, s.userClub));
+    // A refund cancels its own trip, even one paid for before the weeks counted; a free return visit adds nothing.
+    const first = recent.find((t) => t.amount < 0)!;
+    const back = structuredClone(s);
+    post(back, back.userClub, -first.amount, first.key.replace('scout:', 'scoutrefund:'), 'scouting', 'Scouting fee refunded');
+    expect(scoutingPace(back)).toMatchObject({ trips: pace.trips - 1 });
+    const old = structuredClone(s);
+    post(old, old.userClub, 200_000, 'scoutrefund:a0', 'scouting', 'Scouting fee refunded');
+    expect(scoutingPace(old)).toEqual(pace);
+    const free = structuredClone(s);
+    free.assignments.push({ id: 'a99999', scoutId: free.scouts[0].id, personId: free.scouts[0].id, region: null, start: free.day, due: free.day + 7, visit: 2 });
+    expect(scoutingPace(free)).toEqual(pace);
+    // A new season starts its own count.
+    const next = finishSeason(s);
+    expect(next.season).toBe(1);
+    expect(next.delegation.scouting).toBe(true);
+    expect(scoutingPace(next)).toMatchObject({ cost: null });
+    expect(scoutingPace(next)!.weeks).toBeLessThan(8);
   });
   test('contracts add up to the squad and its wages', () => {
     const c = pure(played, contracts);
