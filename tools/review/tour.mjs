@@ -89,7 +89,8 @@ async function tour(browser,engine,[phone,width,height]){
     for(const v of ['Honours','Records','Legends']){await view(v);await look('world-'+v)}
     await view('Honours')
     await main.locator('.club-link').first().tap();await look('club-history');await back()
-    await back();await back()
+    // A second Back before the first has landed counts as a double tap.
+    await settle();await back();await settle();await back();await settle()
     if(await button(/^Match preview/).count()){await button(/^Match preview/).tap();await look('preview');await back()}
     await button('Social feed').tap();await look('feed')
     await tab('Squad')

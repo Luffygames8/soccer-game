@@ -1338,6 +1338,8 @@ async function playerTalk(width, height) {
   await layout('answered');
   const open = async () => {
     await tab('Home');
+    // The row lands where the answered card was: straight after an answer it is ignored as a second tap.
+    await page.waitForTimeout(520);
     await page.locator('.screen button.row[role="status"]').click();
     await pledgeCard.waitFor();
   };
