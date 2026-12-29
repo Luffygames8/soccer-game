@@ -4,12 +4,13 @@ import { lineupProblems, members } from '../sim/squad';
 import { familiarity, ovr } from '../sim/ratings';
 import { Crest } from './art';
 import { Header, PlayerRow, Section, Tabs, useGame } from './common';
+import { MatchPlan } from './MatchPlan';
 import type { Person } from '../sim/types';
 
 const form = (p: Person) => (p.recent.form.length ? (p.recent.form.reduce((a, b) => a + b, 0) / p.recent.form.length).toFixed(1) : '—');
 
 export function Squad() {
-  const { s, act, tab } = useGame();
+  const { s, act, go, tab } = useGame();
   const [view, setView] = tab('squad', 'Lineup');
   const [picking, setPicking] = useState<number | null>(null);
   const club = s.clubs[s.userClub];
@@ -36,6 +37,8 @@ export function Squad() {
         <label>Formation<select value={club.formation} onChange={(e) => act({ type: 'tactics', formation: e.target.value, approach: club.approach })}>{Object.keys(FORMATIONS).map((f) => <option key={f}>{f}</option>)}</select></label>
         <label>Approach<select value={club.approach} onChange={(e) => act({ type: 'tactics', formation: club.formation, approach: e.target.value as Approach })}><option value="balanced">Balanced</option><option value="attack">Attack</option><option value="defend">Defend</option></select></label>
       </div>
+      <MatchPlan />
+      <button className="link pad" onClick={() => go({ name: 'dressing' })}>Dressing room: morale and captain</button>
       <p className={problems.length ? 'warn pad' : 'meta pad'}>{problems[0] ?? (s.delegation.lineup ? 'Staff are picking the team. Change a player to take over.' : 'Lineup is valid.')}</p>
       <Tabs value={view} onChange={setView} items={['Lineup', 'Fitness', 'Stats']} />
       {head}

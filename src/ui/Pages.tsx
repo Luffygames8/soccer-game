@@ -9,6 +9,7 @@ import { DOMESTIC, leagueOf, marketOf } from '../sim/leagues';
 import { Crest } from './art';
 import { Header, PlayerRow, Section, Stats, Tabs, TEST_WORLD, openRealCareer, openTestWorld, useGame } from './common';
 import { TableRows } from './Home';
+import { MatchStory } from './MatchReport';
 import { dateLabel, seasonLabel } from './view';
 
 export function TablePage() {
@@ -19,6 +20,7 @@ export function TablePage() {
     <>
       <Header title="League table" sub={s.leagues ? `${league?.name ?? 'Your league'} · ${seasonLabel(s.season)}` : undefined}>back</Header>
       <TableRows full league={league?.id} />
+      {!league && <button className="link pad" onClick={() => go({ name: 'world' })}>League history: honours, records and legends</button>}
       {s.leagues && <Tabs value={league?.name ?? 'Your league'} onChange={setShown} items={['Your league', ...s.leagues.map((l) => l.name)]} />}
       {league && (
         <>
@@ -60,6 +62,7 @@ export function Match({ id }: { id: string }) {
           {([['Shots', 'shots'], ['On target', 'onTarget'], ['Expected goals', 'xg'], ['Possession %', 'possession']] as const).map(([l, k]) => <tr key={k}><td>{r.home[k]}</td><td className="center">{l}</td><td>{r.away[k]}</td></tr>)}
         </tbody>
       </table>
+      <MatchStory f={f} />
       {stories.length > 0 && <Section title="Reaction">{stories.map((x) => <p key={x.id} className="note"><b>{x.headline}</b><br />{x.body}</p>)}</Section>}
       {r.notes.length > 0 && <ul className="notes">{r.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       {r.players.length ? [s.userClub === f.away ? f.away : f.home, s.userClub === f.away ? f.home : f.away].map((c) => (

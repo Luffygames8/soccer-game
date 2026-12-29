@@ -1,0 +1,70 @@
+/** Where the manager's money is heading, from income and costs already fixed. A forecast: nothing is posted or reserved. */
+import { MONEY, YEAR, type Line, ROLE_LINE } from './rules';
+import type { GameState, Person } from './types';
+import { certainGate, certainWeekly, commitments, dayOfSeason, homeGamesBefore, payroll } from './money';
+import { registered } from './market';
+import { table } from './table';
+
+export interface Outlook {
+  weeksLeft: number;
+  weekly: { income: number; wages: number; overhead: number; net: number };
+  homeGames: number;
+  /** An ordinary home crowd this season, or the usual gate before one has been played. */
+  gate: number;
+  /** Prize money if the table finished as it stands. Zero for last place, and before a match has been played. */
+  prize: number;
+  /** Fees owed on agreed deals. */
+  owed: number;
+  /** Cash at season's end with the smallest crowds and no prize, and as things are going. */
+  low: number; likely: number;
+}
+
+/** The weekly settlements still to be paid this season. */
+export const weeksLeft = (s: GameState): number => 52 - Math.floor((dayOfSeason(s) + 1) / 7);
+
+export function outlook(s: GameState): Outlook {
+  const id = s.userClub;
+  const weeks = weeksLeft(s);
+  const income = certainWeekly(s, id), wages = payroll(s, id), overhead = MONEY.weeklyOverhead;
+  const homeGames = homeGamesBefore(s, id, YEAR);
+  const gates = s.txns.filter((t) => t.clubId === id && t.kind === 'gate' && t.day >= s.season * YEAR).map((t) => t.amount);
+  const gate = gates.length ? Math.round(gates.reduce((a, b) => a + b, 0) / gates.length) : MONEY.baseGate;
+  const held = commitments(s, id);
+  const rows = table(s);
+  const at = rows.findIndex((r) => r.clubId === id);
+  const paid = s.txns.some((t) => t.key === `prize:${s.season}:${id}`);
+  const prize = rows[at].played && !paid ? MONEY.prizePerPlace * (rows.length - 1 - at) : 0;
+  const net = income - wages - overhead;
+  // Agreed arrivals are paid for, but their wages start only once they join, so they are left out here.
+  const base = s.clubs[id].cash + weeks * net - held.fees;
+  return {
+    weeksLeft: weeks, weekly: { income, wages, overhead, net }, homeGames, gate, prize, owed: held.fees,
+    low: base + homeGames * certainGate(s, id), likely: base + homeGames * gate + prize,
+  };
+}
+
+export interface Contracts {
+  /** Highest paid first, with each one's share of the wage bill. */
+  earners: { person: Person; wage: number; share: number }[];
+  lines: Record<Line, { players: number; wages: number }>;
+  /** Players and weekly wages by the last season of the contract, soonest first. */
+  ends: { season: number; people: Person[]; wages: number }[];
+}
+
+export function contracts(s: GameState): Contracts {
+  const squad = registered(s, s.userClub);
+  const bill = squad.reduce((t, p) => t + p.contract!.wage, 0);
+  const lines: Contracts['lines'] = { GK: { players: 0, wages: 0 }, DEF: { players: 0, wages: 0 }, MID: { players: 0, wages: 0 }, FWD: { players: 0, wages: 0 } };
+  const ends = new Map<number, Person[]>();
+  for (const p of squad) {
+    const l = lines[ROLE_LINE[p.role]];
+    l.players++; l.wages += p.contract!.wage;
+    ends.set(p.contract!.until, [...(ends.get(p.contract!.until) ?? []), p]);
+  }
+  const byWage = (a: Person, b: Person) => b.contract!.wage - a.contract!.wage || a.id.localeCompare(b.id);
+  return {
+    earners: [...squad].sort(byWage).map((person) => ({ person, wage: person.contract!.wage, share: bill ? person.contract!.wage / bill : 0 })),
+    lines,
+    ends: [...ends].sort((a, b) => a[0] - b[0]).map(([season, people]) => ({ season, people: people.sort(byWage), wages: people.reduce((t, p) => t + p.contract!.wage, 0) })),
+  };
+}
