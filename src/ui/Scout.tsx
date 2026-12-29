@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NAMES, REGIONS } from '../sim/data';
-import { assignmentError, followUpError, LOCAL_CONTACT, watching } from '../sim/scout';
+import { assignmentError, followUpError, LOCAL_CONTACT, scoutFee, watching } from '../sim/scout';
 import { gbp } from '../sim/money';
 import { sameMarket } from '../sim/leagues';
 import { MONEY, WATCH } from '../sim/rules';
@@ -47,7 +47,7 @@ export function Scout() {
                       <PlayerRow person={p} sub={`${playerAge(s, p)} · ${p.role} · ${p.clubId ? s.clubs[p.clubId].short : p.squad === 'pool' && p.cost !== undefined ? `trial ${gbp(p.cost)}` : 'unattached'}`}
                         cols={[a.currentLabel, <span className="range">{a.potentialLabel}</span>, a.knowledge === null ? '—' : `${Math.round(a.knowledge * 100)}%`]} />
                       <div className="follow">
-                        <button className="secondary wide" disabled={!!why} aria-describedby={why ? whyId : undefined} onClick={() => act({ type: 'followUp', findId: f.id, personId: id })}>Follow up {p.last} · {gbp(MONEY.assignment)} · report due {dateLabel(due)}</button>
+                        <button className="secondary wide" disabled={!!why} aria-describedby={why ? whyId : undefined} onClick={() => act({ type: 'followUp', findId: f.id, personId: id })}>Follow up {p.last} · {scoutFee(s, id) ? gbp(scoutFee(s, id)) : 'no fee'} · report due {dateLabel(due)}</button>
                         {why && <p id={whyId} className="warn">{why}</p>}
                       </div>
                     </div>

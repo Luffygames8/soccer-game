@@ -46,7 +46,7 @@ export function AdviceCard({ person, closed }: { person: Person; closed: boolean
         );
       })}
       {agreed && <p>{agreed}</p>}
-      {all[0] && all[0].call !== call && <p className="meta">The verdict is judged against your squad today.</p>}
+      {all[0] && all[0].call !== call && <p className="meta">{call === 'again' ? 'The last report is old, so less of it still counts.' : 'The verdict is judged against your squad today.'}</p>}
       {latest && <p className="meta">Estimate below: {latest.scout}, {dateLabel(latest.day)}.</p>}
     </div>
   );

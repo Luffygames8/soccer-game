@@ -23,6 +23,7 @@ const freshWorld = () => (TEST_WORLD ? twoLeagueCareer(freshSeed()) : createCare
 const slow = new Set<Command['type']>(['play', 'advance', 'endSeason']);
 /** Answers that can appear under the thumb when a slow command pauses on Home. */
 const answers = new Set<Command['type']>(['answerBid', 'decide', 'declineOffers']);
+const moves = new Set<Command['type']>(['followUp', 'scout', 'recall', 'pass', 'reopen', 'signTrial']);
 
 export function App() {
   const [state, setState] = useState<GameState | null>(null);
@@ -99,10 +100,11 @@ export function App() {
       if (Date.now() - lastSlow.current < 500) return null; // double tap
       lastSlow.current = Date.now();
     } else if (answers.has(command.type) && Date.now() - lastSlow.current < 500) return null; // second tap of a double tap
-    // A follow-up closes its list, moving other spend buttons under the thumb: ignore an immediate second tap.
-    if (command.type === 'followUp' || command.type === 'scout') {
+    // Sending, recalling or passing moves other buttons under the thumb: ignore an immediate second tap.
+    // Two regional searches in a row are two different buttons, so those do not hold each other up.
+    if (moves.has(command.type)) {
       if (Date.now() - lastFollow.current < 500) return null;
-      if (command.type === 'followUp') lastFollow.current = Date.now();
+      if (command.type !== 'signTrial' && !(command.type === 'scout' && !command.personId)) lastFollow.current = Date.now();
     }
     const out = dispatch(live.current!, command, state.rev);
     if (out.error) { setNotice(out.error); return null; }

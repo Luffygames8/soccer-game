@@ -65,11 +65,10 @@ test('a rival club player is watched match by match, and one scout never counts 
   s = send(s, id, true);
   s = days(s, 7);
   const [first] = reports(s, id);
-  if (s.assignments.length) {
-    const due = s.assignments[0].due;
-    expect(s.fixtures.some((f) => f.day === due - 1 && (f.home === club || f.away === club))).toBe(true);
-    expect(due - s.day).toBeGreaterThanOrEqual(7);
-  }
+  expect(s.assignments).toHaveLength(1);
+  const due = s.assignments[0].due;
+  expect(s.fixtures.some((f) => f.day === due - 1 && (f.home === club || f.away === club))).toBe(true);
+  expect(due - s.day).toBeGreaterThanOrEqual(7);
   // The same scout again before another match: training only. The other scout may report on that match.
   const idle = { ...structuredClone(s), assignments: [] };
   const [same, other] = [0, 1].map((i) => reports(days(send(idle, id, false, i), 7), id).at(-1)!);
@@ -151,13 +150,16 @@ test('watching changes nothing for anyone else', { timeout: 60_000 }, () => {
   expect(world(often)).toBe(world(once));
 });
 
-test('a brief crosses the season end and reloads', { timeout: 60_000 }, () => {
-  let s = playSeason(createCareer(2));
-  const id = rival(s).id;
-  s = fullSeasonEnd(must(settle(s), { type: 'scout', scoutId: s.scouts[0].id, personId: id, region: null, watch: true }));
-  s = playMatch(playMatch(parseSave(serialize(s))));
-  expect(serialize(parseSave(serialize(s)))).toBe(serialize(s));
-  expect(reports(s, id).length).toBeGreaterThan(0);
+test('a brief under way crosses the season end, reloads and makes its next visit', { timeout: 60_000 }, () => {
+  let s = must(settle(playSeason(createCareer(2))), { type: 'delegate', key: 'squad', value: false });
+  s = days(s, 360 - s.day);
+  const id = Object.values(s.people).filter((p) => p.squad === 'pool').sort((a, b) => b.born - a.born || a.id.localeCompare(b.id))[0].id;
+  s.people[id].poolDeadline = 9999;
+  s = fullSeasonEnd(send(s, id, true));
+  expect([s.season, s.assignments.length, s.assignments[0].visit]).toEqual([1, 1, 1]);
+  s = days(parseSave(serialize(s)), 8);
+  expect(reports(s, id)).toHaveLength(1);
+  expect(s.assignments.length === 1 || settled(s, s.people[id])).toBe(true);
 });
 
 test('older careers wait for the new season, and players abroad get single trips only', () => {
