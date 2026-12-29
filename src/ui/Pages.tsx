@@ -1,4 +1,5 @@
 import { coachingDelegated } from '../sim/coaching';
+import { watching } from '../sim/scout';
 import { planned } from '../sim/plans';
 import { useState } from 'react';
 import { VOTE_SHARES, type Electorate } from '../sim/rules';
@@ -120,7 +121,7 @@ export function AwardPage({ id }: { id: string }) {
 export function Settings() {
   const { s, act, newCareer, loadState, go } = useGame();
   const [error, setError] = useState('');
-  const labels: Record<keyof Delegation, string> = { lineup: 'Team selection', interviews: 'Interviews and player talks', contracts: 'Renewals and graduates', training: 'Development plans each season', squad: 'Emergency squad cover', offers: 'Decline offers for my players', coaching: 'Individual coaching places' };
+  const labels: Record<keyof Delegation, string> = { lineup: 'Team selection', interviews: 'Interviews and player talks', contracts: 'Renewals and graduates', training: 'Development plans each season', squad: 'Emergency squad cover', offers: 'Decline offers for my players', coaching: 'Individual coaching places', scouting: 'Scouting trips' };
   const download = () => {
     const url = URL.createObjectURL(new Blob([serialize(s)], { type: 'application/json' }));
     const link = Object.assign(document.createElement('a'), { href: url, download: `${TEST_WORLD ? 'two-league-test' : 'career'}-season-${s.season + 1}.json` });
@@ -139,7 +140,7 @@ export function Settings() {
         </Section>
       )}
       <Section title="Delegate to staff">
-        {(Object.keys(labels) as (keyof Delegation)[]).filter((k) => (k !== 'training' || planned(s)) && (k !== 'coaching' || s.rules >= 3)).map((k) => (
+        {(Object.keys(labels) as (keyof Delegation)[]).filter((k) => (k !== 'training' || planned(s)) && (k !== 'coaching' || s.rules >= 3) && (k !== 'scouting' || watching(s))).map((k) => (
           <label key={k} className="check"><input type="checkbox" checked={k === 'coaching' ? coachingDelegated(s) : !!s.delegation[k]} onChange={(e) => act({ type: 'delegate', key: k, value: e.target.checked })} />{labels[k]}</label>
         ))}
       </Section>

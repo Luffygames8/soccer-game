@@ -1,7 +1,7 @@
 import { agreedDeal } from './market';
 import { members } from './squad';
 import { deskCovers, project, tripDays } from './projects';
-import { PROJECTS, WATCH } from './rules';
+import { EYE, PROJECTS, ROLE_LINE, SCOUT_EYE, TRACK, WATCH } from './rules';
 import { FAMILY_SKILLS, MONEY, ROLE_WEIGHTS, FAMILIES, SKILLS, YEAR } from './rules';
 import { NAMES, REGIONS } from './data';
 import type { Assignment, Call, Dossier, GameState, Observation, Person } from './types';
@@ -28,6 +28,15 @@ export function dossier(s: GameState, personId: string): Dossier {
 
 /** Watching briefs, free return visits, scouts' advice on file and passing on a player. */
 export const watching = (s: GameState): boolean => s.rules >= 12;
+
+/** How well this scout judges this player. From rules 12 it depends on position, age and where they are watched. */
+export function judgmentOf(s: GameState, scout: { id: string; judgment: number }, p: Person): number {
+  const eye = watching(s) ? SCOUT_EYE[scout.id] : undefined;
+  if (!eye) return scout.judgment;
+  const fit = (eye.lines.includes(ROLE_LINE[p.role]) ? eye.line : eye.offLine) + (age(p, s.day) <= EYE.youngest ? eye.young : eye.older)
+    + (watchedIn(s, p) === eye.region ? eye.home : 0);
+  return clamp(Math.round((scout.judgment + fit) * 100) / 100, 0.1, EYE.best);
+}
 
 /** What a signing has to beat: a little better than your best in the position, going by what you know of your own. */
 export function bar(s: GameState, p: Person): number {
@@ -92,9 +101,10 @@ export function observe(s: GameState, personId: string, scoutId: string, obsKey:
   if (d.observations.some((o) => o.source === obsKey)) return;
   const scout = s.scouts.find((x) => x.id === scoutId)!;
   const p = s.people[personId];
-  d.knowledge = Math.min(1, d.knowledge + (0.12 + 0.12 * scout.judgment) * quality);
+  const judgment = judgmentOf(s, scout, p);
+  d.knowledge = Math.min(1, d.knowledge + (0.12 + 0.12 * judgment) * quality);
   d.lastObserved = s.day;
-  publish(s, d, scout.id, scout.judgment, obsKey);
+  publish(s, d, scout.id, judgment, obsKey);
   const skills = relevantSkills(p);
   const eye = new Rng(s.seed, 'eye', obsKey);
   const seen = (sign: 1 | -1) => skills.reduce((best, i) =>
@@ -239,6 +249,8 @@ export function recall(s: GameState, scoutId: string): string | null {
   if (!watching(s)) return 'Scouts can be recalled from next season';
   if (!s.assignments.some((a) => a.scoutId === scoutId && a.personId)) return 'This scout is not watching a player';
   s.assignments = s.assignments.filter((a) => a.scoutId !== scoutId);
+  // Staff would only send them straight back, so calling someone home takes scouting into your own hands.
+  if (s.delegation.scouting) s.delegation.scouting = false;
   return null;
 }
 
@@ -324,7 +336,8 @@ export function completeAssignments(s: GameState): void {
         if (a.visit !== undefined) {
           const due = a.visit < WATCH.visits && !settled(s, p) ? nextVisit(s, p) : null;
           if (due !== null) onward.push({ ...a, visit: a.visit + 1, start: s.day, due });
-          s.inbox.push({ id: `in-${visit}`, day: s.day, title: `${due === null ? 'Decide on' : 'Watching'} ${fullName(p)}`, body: briefNews(s, p, scout.name, due), rank: 2, link: `player:${p.id}` });
+          // With scouting in the staff's hands you hear only when there is something to decide.
+          if (due === null || !s.delegation.scouting) s.inbox.push({ id: `in-${visit}`, day: s.day, title: `${due === null ? 'Decide on' : 'Watching'} ${fullName(p)}`, body: briefNews(s, p, scout.name, due), rank: 2, link: `player:${p.id}` });
         } else s.inbox.push({ id: `in-${a.id}`, day: s.day, title: `Scout report: ${fullName(p)}`, body: `${scout.name} filed after ${minutes ? `${minutes} minutes against ${opponent}` : 'a training session'}.`, rank: 2, link: `scout:${p.id}` });
       }
     } else {
@@ -340,6 +353,61 @@ export function completeAssignments(s: GameState): void {
     }
   }
   s.assignments = [...s.assignments.filter((x) => x.due > s.day), ...onward];
+}
+
+/** Reports from real visits in the last year. */
+const recent = (s: GameState, d: Dossier): number => d.observations.filter((o) => !o.source.startsWith('first:') && o.day > s.day - YEAR).length;
+
+/**
+ * Scouting handed to the staff (rules 12, off unless chosen): free scouts watch the shortlist, then young prospects
+ * still in doubt, then search the region with most unseen names. The scout who judges that player best goes.
+ * Staff never sign, pass on or shortlist anyone.
+ */
+export function staffScouting(s: GameState): void {
+  if (!watching(s) || !s.delegation.scouting) return;
+  const free = s.scouts.filter((x) => !s.assignments.some((a) => a.scoutId === x.id));
+  if (!free.length) return;
+  const open = Object.values(s.dossiers).filter((d) => {
+    const p = s.people[d.personId];
+    return d.passed === undefined && p.clubId !== s.userClub && !watchError(s, p.id) && !settled(s, p) && recent(s, d) < WATCH.visits
+      && !s.assignments.some((a) => a.personId === p.id) && (d.shortlisted || (p.squad === 'pool' && age(p, s.day) <= 18));
+  }).sort((a, b) => Number(b.shortlisted) - Number(a.shortlisted) || a.personId.localeCompare(b.personId));
+  for (const d of open) {
+    if (!free.length) return;
+    const p = s.people[d.personId];
+    const scout = [...free].sort((a, b) => judgmentOf(s, b, p) - judgmentOf(s, a, p) || a.id.localeCompare(b.id))[0];
+    if (assignmentError(s, scout.id, p.id, null)) continue;
+    discover(s, p.id, scout.id);
+    assign(s, scout.id, p.id, null, true);
+    free.splice(free.indexOf(scout), 1);
+  }
+  for (const scout of free) {
+    const region = [...REGIONS].sort((a, b) => regionLeads(s, b).length - regionLeads(s, a).length).find((r) => !assignmentError(s, scout.id, null, r));
+    if (region) assign(s, scout.id, null, region);
+  }
+}
+
+export type Outcome = 'made' | 'not' | 'open';
+export interface PastCall { personId: string; day: number; call: 'sign' | 'pass'; outcome: Outcome }
+
+/**
+ * What became of a player a scout gave a verdict on, from what the manager can see: league minutes anywhere, and the
+ * ability shown for players at the manager's own club. Someone already established elsewhere settles nothing.
+ */
+function outcome(s: GameState, p: Person, o: Observation): Outcome {
+  const season = Math.floor(o.day / YEAR);
+  if ((p.clubId === s.userClub && ovr(p) >= o.bar!) || p.growthLog?.some(([year, , latest]) => year >= season && latest / 10 >= o.bar!)) return 'made';
+  if (o.match || p.seasons.some((l) => l.season < season && l.apps > 0)) return 'open';
+  if (p.seasons.some((l) => l.season >= season && l.minutes >= TRACK.regular)) return 'made';
+  return p.squad === 'retired' || p.squad === 'departed' || (s.season - season >= TRACK.seasons && age(p, s.day) >= TRACK.age) ? 'not' : 'open';
+}
+
+/** Every player a scout came to a verdict on, once each, by the last verdict given. Newest first. */
+export function pastCalls(s: GameState, scout: string): PastCall[] {
+  return Object.values(s.dossiers).flatMap((d) => {
+    const o = d.observations.filter((x) => x.scout === scout && (x.call === 'sign' || x.call === 'pass')).at(-1);
+    return o ? [{ personId: d.personId, day: o.day, call: o.call as 'sign' | 'pass', outcome: outcome(s, s.people[d.personId], o) }] : [];
+  }).sort((a, b) => b.day - a.day || a.personId.localeCompare(b.personId));
 }
 
 /** Old evidence fades; snapshots stay. */

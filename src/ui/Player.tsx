@@ -18,7 +18,7 @@ import { DevelopmentPlan } from './Plan';
 import { CareerStory } from './Story';
 import { PlayerInterest } from './Interest';
 import { Header, Section, Stats, Tabs, useGame } from './common';
-import { AdviceCard, CALL_WORD, Decision, ScoutRows } from './Watch';
+import { AdviceCard, CALL_WORD, Decision, MarketCard, ScoutRows } from './Watch';
 import { ability, dateLabel, moneyEstimate, name, playerAge, seasonLabel } from './view';
 
 /** A binding figure, to the penny: the short form would round a wage a manager is about to commit. */
@@ -301,6 +301,7 @@ export function Player({ id }: { id: string }) {
           {trial && s.rules < 11 && p.poolDeadline && <p className="warn pad">Another club may move after {dateLabel(p.poolDeadline)} ({p.poolDeadline - s.day} days){s.assignments.some((x) => x.personId === id && x.due > p.poolDeadline!) ? '. Your scout will not report in time.' : '.'}</p>}
           {!retired && a.attrs && <Attributes person={p} only={keySkills(p)} />}
           {!mine && p.temporary && <p className="meta pad"><b>Temporary cover.</b> Holds no squad place and cannot be bought.</p>}
+          {watch && !mine && <MarketCard person={p} />}
           {d && !mine && <Section title="Scout notes"><ul className="notes"><li><b>Strength:</b> {d.strength}</li><li><b>Risk:</b> {d.risk}</li></ul></Section>}
           {!mine && !retired && best && a.current !== null && (
             <p className="meta pad">Your best {p.role}: {name(best)}, ability {Math.round(ovr(best))} against an estimated {a.current} here. <button className="link" onClick={() => go({ name: 'compare', id, other: best.id })}>Compare</button></p>

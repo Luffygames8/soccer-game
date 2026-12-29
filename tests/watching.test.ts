@@ -1,12 +1,14 @@
 // Watching briefs (rules 12): repeat visits, second opinions, and deciding on a player.
 import { expect, test } from 'vitest';
 import { createCareer, dispatch, fullSeasonEnd, must, playMatch, playSeason, settle } from './helpers';
-import { advice, bar, opinions, regionLeads, scoutFee, settled } from '../src/sim/scout';
+import { advice, bar, judgmentOf, opinions, pastCalls, regionLeads, scoutFee, settled } from '../src/sim/scout';
 import { leftForManager } from '../src/sim/evidence';
 import { tick } from '../src/sim/season';
 import { twoLeagueCareer } from '../src/sim/fixtures';
 import { parseSave, serialize } from '../src/sim/save';
-import { MONEY, WATCH } from '../src/sim/rules';
+import { emptyLine } from '../src/sim/generate';
+import { marketView } from '../src/ui/view';
+import { EYE, MONEY, WATCH } from '../src/sim/rules';
 import type { GameState, Person } from '../src/sim/types';
 
 const prospect = (s: GameState): Person => Object.values(s.dossiers).map((d) => s.people[d.personId]).filter((p) => p.squad === 'pool').sort((a, b) => a.id.localeCompare(b.id))[0];
@@ -171,4 +173,65 @@ test('older careers wait for the new season, and players abroad get single trips
   const abroad = Object.values(two.people).find((p) => p.squad === 'senior' && p.league)!;
   expect(dispatch(two, { type: 'scout', scoutId: two.scouts[0].id, personId: abroad.id, region: null, watch: true }).error).toMatch(/abroad/);
   expect(dispatch(two, { type: 'scout', scoutId: two.scouts[0].id, personId: abroad.id, region: null }).error).toBeNull();
+});
+
+test('each scout is the better judge of somebody, and only from rules 12', () => {
+  const s = createCareer(1), [a, b] = s.scouts;
+  const people = Object.values(s.people);
+  const better = (p: Person) => judgmentOf(s, a, p) - judgmentOf(s, b, p);
+  expect(people.some((p) => better(p) > 0.1) && people.some((p) => better(p) < -0.1)).toBe(true);
+  expect(people.every((p) => judgmentOf(s, a, p) <= EYE.best && judgmentOf(s, b, p) <= EYE.best)).toBe(true);
+  expect(judgmentOf({ ...s, rules: 11 }, b, people[0])).toBe(b.judgment);
+});
+
+test('past calls count each player once by the last verdict, and settle only on what can be seen', () => {
+  const s = createCareer(1), id = prospect(s).id, p = s.people[id], scout = s.scouts[0].name;
+  const say = (day: number, call: 'sign' | 'pass' | 'again') => s.dossiers[id].observations.push({ ...s.dossiers[id].observations[0], source: `a${day}`, day, call, bar: 70 });
+  say(1, 'again');
+  expect(pastCalls(s, scout)).toEqual([]);
+  say(2, 'pass'); say(3, 'sign'); say(4, 'again');
+  const now = () => pastCalls(s, scout).map((x) => [x.call, x.outcome]);
+  expect(now()).toEqual([['sign', 'open']]);
+  // Another club's youngster with a high hidden level is still unknown.
+  p.skills = p.skills.map(() => 95); p.ceiling = 99;
+  expect(now()).toEqual([['sign', 'open']]);
+  const line = { ...emptyLine(1, s.fixtureClubs[0]), apps: 10, minutes: 899 };
+  p.seasons.push(line);
+  expect(now()).toEqual([['sign', 'open']]);
+  line.minutes = 900;
+  expect(now()).toEqual([['sign', 'made']]);
+  p.seasons.pop(); p.squad = 'departed';
+  expect(now()).toEqual([['sign', 'not']]);
+  p.squad = 'senior'; p.clubId = s.userClub;
+  expect(now()).toEqual([['sign', 'made']]);
+  expect(pastCalls(s, s.scouts[1].name)).toEqual([]);
+});
+
+test('staff scouting is off by default, keeps both scouts busy, decides nothing, and stops when you call one home', { timeout: 60_000 }, () => {
+  const plain = createCareer(6);
+  expect(days(plain, 1).assignments).toEqual([]);
+  let s = must(plain, { type: 'delegate', key: 'scouting', value: true });
+  s = days(s, 1);
+  expect(s.assignments).toHaveLength(2);
+  expect(new Set(s.assignments.map((a) => a.personId)).size).toBe(2);
+  const recalled = must(s, { type: 'recall', scoutId: s.scouts[0].id });
+  expect([recalled.delegation.scouting, days(recalled, 1).assignments.length]).toEqual([false, 1]);
+  const before = s.transfers.filter((t) => t.to === s.userClub).length;
+  for (let i = 0; i < 3; i++) s = playMatch(s);
+  expect(serialize(parseSave(serialize(s)))).toBe(serialize(s));
+  expect(s.transfers.filter((t) => t.to === s.userClub)).toHaveLength(before);
+  expect(Object.values(s.dossiers).every((d) => d.passed === undefined && !d.shortlisted)).toBe(true);
+  expect(Object.values(s.dossiers).every((d) => reports(s, d.personId).length <= WATCH.visits)).toBe(true);
+  const broke = structuredClone(days(must(plain, { type: 'delegate', key: 'scouting', value: true }), 0));
+  broke.clubs[broke.userClub].cash = 0;
+  expect(days(broke, 1).assignments).toEqual([]);
+});
+
+test('the market comparison reads the report and the public record, not the player', () => {
+  const s0 = playMatch(playMatch(createCareer(2))), id = rival(s0).id;
+  expect(marketView(s0, s0.people[id])).toBeNull();
+  const s = days(send(s0, id, false), 7), p = s.people[id], before = marketView(s, p);
+  expect(before).not.toBeNull();
+  p.skills = p.skills.map(() => 95); p.ceiling = 99;
+  expect(marketView(s, p)).toEqual(before);
 });

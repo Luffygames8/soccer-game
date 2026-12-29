@@ -81,7 +81,8 @@ export function yardstick(s: GameState, clubId: string, league: Marks = marks(s)
   };
 }
 
-export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yardstick): Judgement {
+/** What the public record alone supports, before any one club's own leaning. */
+function record(f: PublicFacts, y: Yardstick): Judgement {
   const confidence = f.minutes / (f.minutes + 900 * (1.4 - 0.6 * y.quality));
   const where = f.competition === null ? 0 : 0.8 * (f.competition - y.strength);
   // With nothing seen on a senior pitch it is a guess from age and the company he keeps.
@@ -95,7 +96,14 @@ export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yard
   }
   // Being without a club counts against him most where there is little else to go on.
   if (!f.attached) base -= 14 * (1 - confidence);
-  const spread = 2.5 + (6 + (f.age <= 21 ? 2 : 0)) * (1 - confidence);
+  return { level: base, spread: 2.5 + (6 + (f.age <= 21 ? 2 : 0)) * (1 - confidence), confidence };
+}
+
+/** How an ordinary observer would rate a player from the public record. No club's private leaning, and no hidden figure. */
+export const publicView = (s: GameState, p: Person): Judgement => record(publicFacts(s, p), { ...yardstick(s, s.userClub), quality: 0.6 });
+
+export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yardstick): Judgement {
+  const { level: base, spread, confidence } = record(f, y);
   const bias = new Rng(s.seed, 'recruit-bias', clubId, f.id).uniform(-1, 1);
   const noise = new Rng(s.seed, 'recruit-noise', clubId, f.id, s.season, s.day % 364 < 100 ? 0 : 1).uniform(-1, 1);
   return { level: base + 0.5 * spread * (1.3 - 0.6 * y.quality) * (0.6 * bias + 0.4 * noise), spread, confidence };

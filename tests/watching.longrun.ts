@@ -2,8 +2,9 @@
 // the hidden ceiling, which only this file may do; no screen shows it.
 //   npm run longrun -- watching
 import { expect, test } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCareer, dispatch, fullSeasonEnd, must, playMatch, settle } from './helpers';
-import { bar } from '../src/sim/scout';
+import { bar, judgmentOf } from '../src/sim/scout';
 import { nextFixture, tick } from '../src/sim/season';
 import { serialize } from '../src/sim/save';
 import { age } from '../src/sim/ratings';
@@ -11,9 +12,11 @@ import type { Call, GameState, Person } from '../src/sim/types';
 
 const SEEDS = (process.env.SEEDS ?? '21,22,23,24,25,26,27,28').split(',').map(Number);
 const SEASONS = Number(process.env.SEASONS ?? 15);
+const save = (name: string, rows: unknown) => { mkdirSync('test-output', { recursive: true }); writeFileSync(`test-output/watching-${name}.json`, JSON.stringify(rows, null, 1)); };
 const pct = (n: number, of: number) => (of ? `${Math.round((100 * n) / of)}% (${n}/${of})` : '-');
 
 test('advice: how often it changes, how often two scouts differ, how often it is right', () => {
+  const results: Record<string, unknown> = {};
   for (const kind of ['prospect', 'senior'] as const) {
     const t = { players: 0, visits: 0, days: 0, turned: 0, moved: 0, both: 0, differ: 0, undecided: 0 };
     const right: Record<string, [number, number]> = {};
@@ -45,31 +48,38 @@ test('advice: how often it changes, how often two scouts differ, how often it is
         if (x === 'again' || y === 'again') t.undecided++; else { t.both++; t.differ += +(x !== y); }
         // What a manager going by the likely figure would have been told after one visit.
         mark('first visit, best guess', (A[0].potential[0] + A[0].potential[1]) / 2 >= A[0].bar! ? 'sign' : 'pass', good);
-        mark('end of watch, better scout', x, good); mark('end of watch, other scout', y, good);
+        const suits = judgmentOf(base, base.scouts[0], a.people[id]) >= judgmentOf(base, base.scouts[1], a.people[id]);
+        mark(`end of watch, ${a.scouts[0].name}`, x, good); mark(`end of watch, ${a.scouts[1].name}`, y, good);
+        mark('end of watch, scout suited to them', suits ? x : y, good); mark('end of watch, the other scout', suits ? y : x, good);
         if (x === y) mark('both agree', x, good);
       }
     }
-    console.log(kind, { players: t.players, visitsEach: +(t.visits / t.players).toFixed(2), daysEach: +(t.days / t.players).toFixed(1), verdictTurned: pct(t.turned, t.players), estimateMoved2: pct(t.moved, t.players), scoutsDiffer: pct(t.differ, t.both), oneUndecided: pct(t.undecided, t.players), right: Object.fromEntries(Object.entries(right).map(([k, [n, of]]) => [k, pct(n, of)])) });
+    results[kind] = { players: t.players, visitsEach: +(t.visits / t.players).toFixed(2), daysEach: +(t.days / t.players).toFixed(1), verdictTurned: pct(t.turned, t.players), estimateMoved2: pct(t.moved, t.players), scoutsDiffer: pct(t.differ, t.both), oneUndecided: pct(t.undecided, t.players), right: Object.fromEntries(Object.entries(right).map(([k, [n, of]]) => [k, pct(n, of)])) };
   }
-  expect(true).toBe(true);
+  save('advice', results);
+  expect(Object.keys(results)).toHaveLength(2);
 });
 
-test('careers: one look at each prospect against watching them', () => {
+test('careers: one look at each prospect, watching them, or leaving it to the staff', () => {
   const rows: Record<string, unknown>[] = [];
-  for (const watch of [false, true]) {
+  for (const habit of ['none', 'one look', 'watch', 'staff'] as const) {
+    const watch = habit === 'watch';
     const t = { trips: 0, signed: 0, ceiling: 0, minutes: 0, played: 0, bytes: 0, reports: 0 };
     for (const seed of SEEDS) {
       let s = createCareer(seed);
+      if (habit === 'staff') s = must(s, { type: 'delegate', key: 'scouting', value: true });
       const signed = new Set<string>();
       const act = () => {
+        if (habit === 'none') return;
         const young = (p: Person) => p.squad === 'pool' && age(p, s.day) <= 18;
         for (const id of Object.keys(s.dossiers).sort()) {
           const o = s.dossiers[id].observations.at(-1);
           const ready = o && !o.source.startsWith('first:') && !s.assignments.some((a) => a.personId === id);
-          if (!ready || !young(s.people[id]) || (o.potential[0] + o.potential[1]) / 2 < o.bar!) continue;
+          if (!ready || !young(s.people[id]) || (o.potential[0] + o.potential[1]) / 2 < o.bar! || o.call === undefined) continue;
           const r = dispatch(s, { type: 'signTrial', personId: id, to: 'academy' });
           if (!r.error) { s = r.state; signed.add(id); }
         }
+        if (habit === 'staff') return;
         for (const sc of s.scouts) {
           if (s.assignments.some((a) => a.scoutId === sc.id)) continue;
           const next = Object.values(s.people).filter((p) => young(p) && !s.assignments.some((a) => a.personId === p.id) && !s.dossiers[p.id]?.observations.some((o) => !o.source.startsWith('first:'))).sort((a, b) => a.id.localeCompare(b.id))[0];
@@ -91,8 +101,8 @@ test('careers: one look at each prospect against watching them', () => {
       for (const id of signed) { const p = s.people[id]; const m = p.seasons.reduce((n, l) => n + l.minutes, 0); t.ceiling += p.ceiling; t.minutes += m; t.played += +(m >= 900); }
     }
     const n = SEEDS.length;
-    rows.push({ habit: watch ? 'watch' : 'one look', tripsPerSeason: +(t.trips / n / SEASONS).toFixed(1), signedPerSeason: +(t.signed / n / SEASONS).toFixed(2), meanFuture: +(t.ceiling / t.signed).toFixed(1), reached900: pct(t.played, t.signed), minutesEach: Math.round(t.minutes / t.signed), reports: Math.round(t.reports / n), saveMB: +(t.bytes / n / 1e6).toFixed(2) });
+    rows.push({ habit, tripsPerSeason: +(t.trips / n / SEASONS).toFixed(1), signedPerSeason: +(t.signed / n / SEASONS).toFixed(2), meanFuture: +(t.ceiling / t.signed).toFixed(1), reached900: pct(t.played, t.signed), minutesEach: Math.round(t.minutes / t.signed), reports: Math.round(t.reports / n), saveMB: +(t.bytes / n / 1e6).toFixed(2) });
   }
-  console.table(rows);
-  expect(rows).toHaveLength(2);
+  save('careers', rows);
+  expect(rows).toHaveLength(4);
 });

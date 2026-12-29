@@ -135,6 +135,17 @@ export const ASSIGNMENT_DAYS = 7;
  * far a prospect's likely future must beat your best in the position (or `floor` when you have nobody there).
  */
 export const WATCH = { visits: 3, enough: 0.5, margin: 3, floor: 60 };
+/**
+ * What each scout has an eye for (rules 12), added to their judgment: positions, players of `youngest` or under, older
+ * players, and a home region. Set so that each is the better choice for somebody.
+ */
+export const SCOUT_EYE: Record<string, { lines: Line[]; line: number; offLine: number; young: number; older: number; region: string; home: number; about: string }> = {
+  'scout-a': { lines: ['GK', 'DEF'], line: 0.1, offLine: -0.05, young: -0.1, older: 0.1, region: 'Nordics', home: 0.05, about: 'Keepers, defenders and established players' },
+  'scout-b': { lines: ['MID', 'FWD'], line: 0.1, offLine: -0.05, young: 0.2, older: -0.05, region: 'West Africa', home: 0.05, about: 'Young midfielders and forwards' },
+};
+export const EYE = { youngest: 20, best: 0.95 };
+/** What counts as making it, for a scout's past calls: league minutes in a season, and when a youngster has had their chance. */
+export const TRACK = { regular: 900, seasons: 4, age: 22 };
 export const VOTE_SHARES = { fans: 0.3, press: 0.25, captains: 0.15, coaches: 0.15, players: 0.15 };
 export type Electorate = keyof typeof VOTE_SHARES;
 

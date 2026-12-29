@@ -200,7 +200,7 @@ export interface LeagueSeason {
 /** A league other than the player's own. */
 export interface League { id: string; name: string; region: string; clubIds: string[]; history: LeagueSeason[] }
 
-export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean; offers?: boolean; coaching?: boolean }
+export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean; offers?: boolean; coaching?: boolean; scouting?: boolean }
 
 /**
  * What a computer club went looking for in one window (rules 11): at most one record for each place it wants to

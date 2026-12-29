@@ -3,11 +3,12 @@ import { NAMES, REGIONS } from '../sim/data';
 import { assignmentError, followUpError, LOCAL_CONTACT, scoutFee, watching } from '../sim/scout';
 import { gbp } from '../sim/money';
 import { sameMarket } from '../sim/leagues';
-import { MONEY, WATCH } from '../sim/rules';
+import { MONEY, SCOUT_EYE, WATCH } from '../sim/rules';
 import { deskCovers, tripDays } from '../sim/projects';
 import { members } from '../sim/squad';
 import { Header, PlayerRow, Section, Tabs, useGame } from './common';
-import { ability, dateLabel, playerAge } from './view';
+import { TrackRecord } from './Watch';
+import { ability, dateLabel, marketView, playerAge } from './view';
 import { ScoutInterest } from './Interest';
 
 export function Scout() {
@@ -64,7 +65,7 @@ export function Scout() {
           const err = assignmentError(s, sc.id, null, region);
           return (
             <div key={sc.id} className="row static">
-              <span className="who"><b>{sc.name}</b><small>Judgment {Math.round(sc.judgment * 100)} · {a ? `${a.personId ? `watching ${s.people[a.personId].last}${a.visit ? `, visit ${a.visit} of ${WATCH.visits}` : ''}` : `touring ${a.region}`} until ${dateLabel(a.due)} (${a.due - s.day} days)` : 'free'}</small></span>
+              <span className="who"><b>{sc.name}</b><small>Judgment {Math.round(sc.judgment * 100)} · {a ? `${a.personId ? `watching ${s.people[a.personId].last}${a.visit ? `, visit ${a.visit} of ${WATCH.visits}` : ''}` : `touring ${a.region}`} until ${dateLabel(a.due)} (${a.due - s.day} days)` : 'free'}</small>{watching(s) && SCOUT_EYE[sc.id] && <small>Best on: {SCOUT_EYE[sc.id].about.toLowerCase()}</small>}</span>
               {!a && (
                 <span className="send">
                   <button className="secondary" disabled={!!err} title={err ?? undefined} onClick={() => act({ type: 'scout', scoutId: sc.id, personId: null, region })}>Send · {gbp(MONEY.assignment)}</button>
@@ -74,6 +75,7 @@ export function Scout() {
             </div>
           );
         })}
+        {watching(s) && <TrackRecord />}
         <div className="controls"><label>Region to search<select value={region} onChange={(e) => setRegion(e.target.value)}>{REGIONS.map((r) => <option key={r}>{r}</option>)}</select></label></div>
         <label className="check"><input type="checkbox" checked={!!s.pauseReports} onChange={(e) => act({ type: 'pauseReports', value: e.target.checked })} />Pause Play when a search returns names</label>
       </Section>
@@ -83,7 +85,7 @@ export function Scout() {
       {known.map(({ d, p }) => {
         const a = ability(s, p);
         const tipped = p.squad === 'pool' && d.observations.length === 1 && d.observations[0].scout === LOCAL_CONTACT;
-        return <PlayerRow key={p.id} person={p} sub={`${d.passed !== undefined ? `Passed ${dateLabel(d.passed)} · ` : ''}${tipped ? 'Local tip · ' : ''}${playerAge(s, p)} · ${p.role} · ${p.clubId ? s.clubs[p.clubId].short : p.cost !== undefined && sameMarket(s, s.userClub, p) ? `trial ${gbp(p.cost)}` : 'free'}${sameMarket(s, s.userClub, p) ? '' : ' · abroad'}`}
+        return <PlayerRow key={p.id} person={p} sub={`${d.passed !== undefined ? `Passed ${dateLabel(d.passed)} · ` : ''}${tipped ? 'Local tip · ' : ''}${playerAge(s, p)} · ${p.role} · ${p.clubId ? s.clubs[p.clubId].short : p.cost !== undefined && sameMarket(s, s.userClub, p) ? `trial ${gbp(p.cost)}` : 'free'}${sameMarket(s, s.userClub, p) ? '' : ' · abroad'}${watching(s) && marketView(s, p)?.edge === 1 ? ' · better than their record' : ''}`}
           cols={[a.currentLabel, <span className="range">{a.potentialLabel}</span>, `${Math.round(d.knowledge * 100)}%`]} />;
       })}
       {league.map((p) => <PlayerRow key={p.id} person={p} sub={`${playerAge(s, p)} · ${p.role} · ${s.clubs[p.clubId!].short}`} cols={['—', '—', 'none']} />)}

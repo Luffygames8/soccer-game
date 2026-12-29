@@ -4,10 +4,10 @@ import { gbp } from '../sim/money';
 import { agreedDeal } from '../sim/market';
 import { tripDays } from '../sim/projects';
 import { WATCH } from '../sim/rules';
-import { advice, assignmentError, opinions, scoutFee, watchError } from '../sim/scout';
+import { advice, assignmentError, judgmentOf, opinions, pastCalls, scoutFee, watchError, type Outcome } from '../sim/scout';
 import type { Call, Observation, Person } from '../sim/types';
-import { useGame } from './common';
-import { dateLabel } from './view';
+import { Section, useGame } from './common';
+import { dateLabel, marketView, shortName } from './view';
 
 export const CALL_WORD: Record<Call, string> = { sign: 'sign', pass: 'pass', again: 'watch again' };
 const VERDICT: Record<Call, string> = { sign: 'Sign', pass: 'Pass', again: 'Watch again' };
@@ -73,7 +73,7 @@ export function ScoutRows({ person, where }: { person: Person; where: string }) 
         const send = (watch: boolean) => act({ type: 'scout', scoutId: sc.id, personId: id, region: null, watch });
         return (
           <div key={sc.id} className="scout-row" role="group" aria-label={sc.name}>
-            <p><b>{sc.name}</b> <small>Judgment {Math.round(sc.judgment * 100)}{!a ? '' : here ? '' : ` · ${a.personId ? `watching ${s.people[a.personId].last}${a.visit ? `, visit ${a.visit} of ${WATCH.visits}` : ''}` : `touring ${a.region}`} until ${dateLabel(a.due)}`}</small></p>
+            <p><b>{sc.name}</b> <small>Judgment of this player {Math.round(judgmentOf(s, sc, person) * 100)}{!a ? '' : here ? '' : ` · ${a.personId ? `watching ${s.people[a.personId].last}${a.visit ? `, visit ${a.visit} of ${WATCH.visits}` : ''}` : `touring ${a.region}`} until ${dateLabel(a.due)}`}</small></p>
             {here && <>
               <p>{a.visit ? `Watching them, visit ${a.visit} of ${WATCH.visits}` : 'On a single trip'} · report due {dateLabel(a.due)}</p>
               <button className="secondary wide" aria-label={`Recall ${sc.name}: no report, no refund`} onClick={() => act({ type: 'recall', scoutId: sc.id })}>Recall · no report, no refund</button>
@@ -109,5 +109,59 @@ export function Decision({ person }: { person: Person }) {
       <button className="secondary" onClick={() => act({ type: 'pass', personId: person.id })}>Pass on them</button>
       {home.length > 0 && <p className="meta">Passing brings {home.join(' and ')} home. No report, no refund.</p>}
     </>
+  );
+}
+
+const BECAME: Record<Outcome, string> = { made: 'made it', not: 'did not', open: 'not known yet' };
+
+/** What each scout said before and what became of those players: counts and names, never a rating. */
+export function TrackRecord() {
+  const { s, go, tab } = useGame();
+  const [shown, setShown] = tab('track', '');
+  return (
+    <div className="track">
+      {s.scouts.map((sc) => {
+        const all = pastCalls(s, sc.name);
+        const open = shown === sc.id;
+        const line = (call: 'sign' | 'pass') => {
+          const of = all.filter((x) => x.call === call);
+          const n = (o: Outcome) => of.filter((x) => x.outcome === o).length;
+          return of.length ? `Said ${call} ${of.length}: ${(['made', 'not', 'open'] as const).filter(n).map((o) => `${n(o)} ${BECAME[o]}`).join(', ')}.` : `Said ${call}: none yet.`;
+        };
+        return (
+          <div key={sc.id}>
+            <button className="row" aria-expanded={open} disabled={!all.length} onClick={() => setShown(open ? '' : sc.id)}>
+              <span className="who"><b>{sc.name}'s past calls</b><small>{all.length ? line('sign') : 'No verdicts yet.'}</small>{all.length > 0 && <small>{line('pass')}</small>}</span>
+              {all.length > 0 && <span aria-hidden="true">{open ? '−' : '+'}</span>}
+            </button>
+            {open && <>
+              {all.slice(0, 20).map((x) => (
+                <button key={x.personId} className="row" onClick={() => go({ name: 'player', id: x.personId })}>
+                  <span className="who"><b>{shortName(s.people[x.personId])}</b><small>Said {x.call}, {dateLabel(x.day)} · {BECAME[x.outcome]}</small></span><span aria-hidden="true">›</span>
+                </button>
+              ))}
+              {all.length > 20 && <p className="meta pad">The 20 most recent of {all.length}.</p>}
+              <p className="meta pad">Made it: reached the level you needed at your club, or became a league regular elsewhere. Players who were already established elsewhere stay unknown.</p>
+            </>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Your report beside the public record, for a senior at another club. */
+export function MarketCard({ person }: { person: Person }) {
+  const { s } = useGame();
+  const v = marketView(s, person);
+  if (!v) return null;
+  return (
+    <Section title="Your view and theirs">
+      <div className="pad">
+        <p>Your report {v.mine[0]}–{v.mine[1]} · their public record suggests {v.low}–{v.high}</p>
+        <p><b>{v.edge > 0 ? 'You rate them above their record. Others may not have noticed.' : v.edge < 0 ? 'Their record flatters them, going by your report.' : 'Your report and their record tell much the same story.'}</b></p>
+        {v.price && <p className="meta">On their record alone, a price of {gbp(v.price[0])}–{gbp(v.price[1])} would look usual.</p>}
+      </div>
+    </Section>
   );
 }

@@ -12,7 +12,7 @@ import { autoLineup, lineupProblems, members, available, slotScore } from './squ
 import { simulate } from './match';
 import { makeFixtures, table, type Row } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
-import { completeAssignments, decayKnowledge, localTip } from './scout';
+import { completeAssignments, decayKnowledge, localTip, staffScouting } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
 import { agreedDeal, needsCover, releaseError, wouldRefuse, pauseError, seniorPlaces, completeQueued, expireBids, move, promote, promoteError, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
 import { leftForManager, sight } from './evidence';
@@ -52,6 +52,7 @@ export function tick(s: GameState): void {
   s.day++;
   const d = dayOfSeason(s);
   completeAssignments(s);
+  staffScouting(s);
   for (const p of Object.values(s.people)) {
     if (p.fitness < 100) p.fitness = Math.min(100, p.fitness + (p.injuredUntil > s.day ? 2 : 5));
   }

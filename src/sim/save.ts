@@ -331,6 +331,8 @@ function check(s: Obj): void {
   }
   const offers = (s.delegation as Obj).coaching;
   need(offers === undefined || typeof offers === 'boolean', 'delegation coaching');
+  const away = (s.delegation as Obj).scouting;
+  need(away === undefined || typeof away === 'boolean', 'delegation scouting');
   const places = s.coaching === undefined ? [] : rows(s.coaching, 'coaching');
   // Sums of rounded skill points, so allow for the last decimal.
   const cap = COACHING.cap + 1e-3;
