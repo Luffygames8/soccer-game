@@ -105,6 +105,8 @@ test('the return restriction lasts one season: it lifts at the following rollove
   // At the following rollover the restriction is gone.
   const next = parseSave(serialize(fullSeason(s)));
   expect(walkedOut(next, next.userClub, id)).toBe(false);
+  // CONTROLLED: a computer club may have taken him by now.
+  if (next.people[id].clubId) move(next, next.people[id], null, 'free', 0);
   expect(next.people[id].clubId).toBeNull();
   const later = copyAt(next, next.season * 364);
   expect(windowOpen(later)).toBe(true);
@@ -129,7 +131,9 @@ test.each([1, 2, 3])('by hand, seed %i: a refuser is remembered though other exp
   for (const x of others.slice(0, 2)) { x.skills = x.skills.map(() => 90); x.contract!.until = s.season; }
   expect(dispatch(s, { type: 'renew', personId: p.id }).error).toBe(renewalRefusal(s, p));
   s = parseSave(serialize(fullSeasonEnd(s)));
-  expect(s.people[p.id].clubId).toBeNull();
+  // He never stays with the manager. CONTROLLED: a computer club may take him, so free him again for the check.
+  expect(s.people[p.id].clubId).not.toBe(s.userClub);
+  if (s.people[p.id].clubId) move(s, s.people[p.id], null, 'free', 0);
   expect(walkedOut(s, s.userClub, p.id)).toBe(true);
   expect(dispatch(s, { type: 'signTrial', personId: p.id, to: 'senior', wage: 70000 }).error).toMatch(/will not come back/);
 });

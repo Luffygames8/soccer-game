@@ -13,7 +13,7 @@ export interface PublicFacts {
   id: string; age: number; role: Role;
   /** Senior minutes over three seasons, the older ones counting for less. */
   minutes: number;
-  /** Share of this season's matches played, or last season's before a match has been. */
+  /** Share of a season played: this season's matches so far, the rest taken to go as last season did. */
   share: number | null;
   /** Average match mark over the same minutes. */
   rating: number | null;
@@ -33,12 +33,15 @@ export function publicFacts(s: GameState, p: Person): PublicFacts {
   const apps = lines.reduce((t, l) => t + l.apps * weight(l), 0);
   const main = [...lines].sort((a, b) => b.minutes * weight(b) - a.minutes * weight(a) || a.clubId.localeCompare(b.clubId))[0];
   const played = (season: number, clubId: string) => s.fixtures.filter((f) => f.season === season && f.result && (f.home === clubId || f.away === clubId)).length;
-  let share: number | null = null;
+  // One match settles little, so it cannot swing the figure from a whole season to nothing.
   const now = p.clubId ? played(s.season, p.clubId) : 0;
-  if (now) share = (p.seasons.find((l) => l.season === s.season && l.clubId === p.clubId)?.minutes ?? 0) / (now * 90);
-  else {
-    const last = p.seasons.filter((l) => l.season === s.season - 1);
-    if (last.length) share = last.reduce((t, l) => t + l.minutes, 0) / (14 * 90);
+  const last = p.seasons.filter((l) => l.season === s.season - 1);
+  const before = last.length ? clamp(last.reduce((t, l) => t + l.minutes, 0) / (14 * 90), 0, 1) : null;
+  let share = before;
+  if (now) {
+    const sofar = p.seasons.find((l) => l.season === s.season && l.clubId === p.clubId)?.minutes ?? 0;
+    const season = Math.max(now, 14);
+    share = (sofar + (before ?? 0.45) * (season - now) * 90) / (season * 90);
   }
   return {
     id: p.id, age: age(p, s.day), role: p.role, minutes, share: share === null ? null : clamp(share, 0, 1),
@@ -80,14 +83,14 @@ export function yardstick(s: GameState, clubId: string, league: Marks = marks(s)
 export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yardstick): Judgement {
   const confidence = f.minutes / (f.minutes + 900 * (1.4 - 0.6 * y.quality));
   const where = f.competition === null ? 0 : 0.8 * (f.competition - y.strength);
-  let base: number;
+  // With nothing seen on a senior pitch it is a guess from age and the company he keeps.
+  let base = Math.min(y.mean - 6, y.mean - 16 + 2 * (f.age - 17)) + where / 2;
   if (f.minutes > 0 && f.rating !== null) {
     const line = y.marks[ROLE_LINE[f.role]];
     const form = clamp((f.rating - line.mean) / Math.max(line.sd, 0.25), -2, 2);
-    base = y.mean - 2 + where + (f.share === null ? 0 : 5 * (f.share - 0.45)) + 2.5 * form * confidence;
-  } else {
-    // Nothing seen on a senior pitch: a guess from age and the company he keeps.
-    base = Math.min(y.mean - 6, y.mean - 16 + 2 * (f.age - 17)) + where / 2;
+    const seen = y.mean - 2 + where + (f.share === null ? 0 : 5 * (f.share - 0.45)) + 2.5 * form * confidence;
+    // What has been seen takes over from the guess across about ten matches.
+    base += (seen - base) * Math.min(1, f.minutes / 900);
   }
   // Being without a club counts against him most where there is little else to go on.
   if (!f.attached) base -= 14 * (1 - confidence);
@@ -116,6 +119,10 @@ export function sight(s: GameState, clubId: string): (p: Person) => number {
   };
 }
 
-/** The manager's shortlist keeps their own staff off those players. Other clubs cannot know it (rules 11). */
+/**
+ * Players a club's staff pass over. The manager's own keep off the shortlist. Under rules 11 other clubs cannot
+ * know it, and also never see a free agent who is still in the game only because the manager shortlisted him.
+ */
 export const leftForManager = (s: GameState, clubId: string, p: Person, sameMarket: boolean): boolean =>
-  (s.rules < 11 || clubId === s.userClub) && !!s.dossiers[p.id]?.shortlisted && sameMarket;
+  s.rules >= 11 && clubId !== s.userClub ? p.squad === 'free' && p.unattachedSeasons > 2
+    : !!s.dossiers[p.id]?.shortlisted && sameMarket;

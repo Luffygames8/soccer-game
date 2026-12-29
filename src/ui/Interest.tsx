@@ -62,7 +62,7 @@ export function ClubInterest({ clubId }: { clubId: string }) {
 export function PlayerInterest({ person }: { person: Person }) {
   const { s } = useGame();
   const list = publicInterest(s).filter((x) => x.personId === person.id
-    || ((x.status === 'looking' || x.status === 'no agreement') && x.role === person.role && x.clubId !== person.clubId
+    || (person.squad !== 'pool' && person.squad !== 'academy' && (x.status === 'looking' || x.status === 'no agreement') && x.role === person.role && x.clubId !== person.clubId
       && windowOpen(s) && second(x.day) === second(s.day) && sameMarket(s, x.clubId, person)));
   // Anything naming them comes first, so it is never folded away.
   const named = (x: PublicInterest) => Number(x.personId === person.id);

@@ -5,15 +5,14 @@ import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
 import { members } from './squad';
 import { gbp, spendable, dayOfSeason } from './money';
-import { judge, marks, yardstick, type Judgement, type Marks, type Yardstick } from './evidence';
+import { judge, leftForManager, marks, yardstick, type Judgement, type Marks, type Yardstick } from './evidence';
 import { lineCounts, wageFor } from './generate';
 import { marketFactor } from './media';
 import { rivalRules } from './personality';
-import { projectReserve } from './projects';
 import { stretched } from './planning';
 import { clubsIn, keyTail, leagueIds, sameMarket } from './leagues';
 import {
-  agreedDeal, completeSale, declines, move, newBid, priceAt, registered, roundWage, sellError, sellerFloor,
+  agreedDeal, buyerLimit, completeSale, declines, move, newBid, priceAt, registered, roundWage, sellError, sellerFloor,
   seniorPlaces, signTrial, signTrialError, valuation, wageAt, wageDemand, windowOpen,
 } from './market';
 
@@ -115,10 +114,10 @@ export function rivalSignings(s: GameState): void {
 // ---- Rules 11: clubs recruit to their own plans, on their own days, from public evidence ----
 
 /** The day an unattached youngster's future is first settled, fixed by when they appeared. */
-export function trialDay(s: GameState, personId: string): number | null {
+export function trialDay(s: GameState, personId: string): number {
   const at = /^y(\d+)\.(\d+)\./.exec(personId);
-  if (!at) return null;
-  const entered = Number(at[1]) * YEAR + Number(at[2]) * POOL.midSeasonDay;
+  // Anyone without an intake date was in the pool when the career began.
+  const entered = at ? Number(at[1]) * YEAR + Number(at[2]) * POOL.midSeasonDay : 0;
   return entered + new Rng(s.seed, 'deadline', personId, entered).int(20, 45);
 }
 
@@ -206,15 +205,16 @@ export function shortlist(s: GameState, clubId: string, need: Need, skip: Readon
   };
   const money = Math.max(1, spendable(s, clubId).fee);
   const own = need.incumbent ? ovr(need.incumbent) : 0;
-  // A club that rebuilt short of money does not take back, this window, a player it let go then.
+  // Nobody a club let go at the turn of the season is taken back in its first window, expired or released.
   const released = new Set(dayOfSeason(s) <= WINDOWS[0][1]
-    ? s.transfers.filter((t) => t.from === clubId && !t.to && t.day === s.season * YEAR).map((t) => t.personId) : []);
+    ? s.transfers.filter((t) => t.from === clubId && !t.to && t.day >= s.season * YEAR - 1).map((t) => t.personId) : []);
   const out: Target[] = [];
   for (const p of Object.values(s.people)) {
     if ((p.squad !== 'senior' && p.squad !== 'free') || p.clubId === clubId || p.temporary || skip.has(p.id) || released.has(p.id)) continue;
     const natural = p.role === need.role;
     if (!natural && !p.secondary.includes(need.role)) continue;
     const years = age(p, s.day);
+    if (leftForManager(s, clubId, p, false)) continue;
     if (years < 17 || (need.reason === 'prospect' && years > 21) || !sameMarket(s, clubId, p) || agreedDeal(s, p.id)) continue;
     if (marketFactor(s, clubId, p).standing < club.minStanding) continue;
     const j = judge(s, clubId, p, y);
@@ -237,7 +237,6 @@ type Outcome = 'signed' | 'bid' | NonNullable<Interest['walk']>;
 /** Put a club's interest to a player and whoever holds him. Their real terms only come out now. */
 function approach(s: GameState, clubId: string, { person: p, judgement: j }: Target, need: Need, offersLeft: number): Outcome {
   const club = s.clubs[clubId];
-  const plan = PHILOSOPHY[club.policy];
   if (declines(s, p, clubId)) return 'player';
   const wage = roundWage(wageDemand(s, p) * (p.clubId ? 1.1 : 1));
   if (wage > Math.max(wageAt(s, p, j.level + j.spread), wageFor(50)) * 1.25) return 'wages';
@@ -250,11 +249,11 @@ function approach(s: GameState, clubId: string, { person: p, judgement: j }: Tar
   }
   if (sellError(s, p)) return 'unavailable';
   const value = valuation(s, clubId, p).value;
-  const limit = stretched(s, clubId) ? 0 : m.fee * plan.feeShare;
+  const limit = buyerLimit(s, clubId, wage);
   const reason = `${club.short} want ${need.reason === 'prospect' ? 'a young' : 'a'} ${need.role}`;
   if (p.clubId === s.userClub) {
     if (offersLeft <= 0 || s.bids.some((b) => b.personId === p.id && b.buyer === clubId && b.status === 'open')) return 'unavailable';
-    const fee = Math.min(value, m.fee);
+    const fee = Math.min(value, limit);
     // The offer is the buyer's own figure. A token one is not made.
     if (fee < priceAt(s, p, j.level) * 0.75) return 'price';
     newBid(s, clubId, p, fee, wage, reason);
@@ -263,8 +262,6 @@ function approach(s: GameState, clubId: string, { person: p, judgement: j }: Tar
   }
   const floor = sellerFloor(s, p);
   if (floor > Math.min(value, limit)) return 'price';
-  // What is left must still carry the wage and the club's reserve.
-  if (club.cash - floor - plan.cushion * wage < projectReserve(s, clubId) * 0.5) return 'price';
   const bid = newBid(s, clubId, p, floor, wage, reason);
   completeSale(s, bid);
   return bid.status === 'completed' ? 'signed' : 'unavailable';
@@ -309,9 +306,11 @@ export interface PublicInterest {
  * merely considered are not public: both follow a club's private judgement.
  */
 export function publicInterest(s: GameState): PublicInterest[] {
-  return (s.interest ?? []).filter((x) => x.season === s.season).map((x): PublicInterest => ({
-    id: x.id, clubId: x.clubId, role: x.role, reason: x.reason, day: x.day,
-    status: x.status === 'watching' ? 'looking' : x.status === 'bid' ? 'offer' : x.status === 'signed' ? 'signed' : 'no agreement',
-    personId: x.status === 'bid' || x.status === 'signed' ? x.personId : null,
-  })).sort((a, b) => b.day - a.day || a.id.localeCompare(b.id));
+  return (s.interest ?? []).filter((x) => x.season === s.season).map((x): PublicInterest => {
+    // An offer to the manager is followed to what became of it.
+    const bid = x.status === 'bid' ? s.bids.find((b) => b.buyer === x.clubId && b.personId === x.personId)?.status : undefined;
+    const status = x.status === 'watching' ? 'looking' : x.status === 'signed' || bid === 'completed' ? 'signed'
+      : x.status === 'bid' && (bid === 'open' || bid === 'agreed') ? 'offer' : 'no agreement';
+    return { id: x.id, clubId: x.clubId, role: x.role, reason: x.reason, day: x.day, status, personId: status === 'offer' || status === 'signed' ? x.personId : null };
+  }).sort((a, b) => b.day - a.day || a.id.localeCompare(b.id));
 }

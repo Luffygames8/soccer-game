@@ -2,6 +2,8 @@ import { ACADEMY_PLACES, COVERAGE, PHILOSOPHY, ROLE_LINE, SENIOR_MAX, WAGE_PAUSE
 import { joinedAcademy } from './careers';
 import { fairTalks, moveRefusal, refusedKey, renewalRefusal, rivalRules, walkedOut } from './personality';
 import { judge } from './evidence';
+import { stretched } from './planning';
+import { projectReserve } from './projects';
 import type { Bid, GameState, Person, Signing } from './types';
 import { Rng } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -338,6 +340,20 @@ export function dealError(s: GameState, b: Bid): string | null {
   return null;
 }
 
+/**
+ * The most a computer club will put into one fee. From rules 11 its plan sets a share of its transfer money, a
+ * stretched club pays nothing, and what is left must still carry the wage and half the project reserve. The same
+ * limit holds whoever is selling.
+ */
+export function buyerLimit(s: GameState, clubId: string, wage: number, except?: string): number {
+  const { fee } = spendable(s, clubId, wage, except);
+  if (!rivalRules(s)) return fee;
+  if (stretched(s, clubId)) return 0;
+  const { policy, cash } = s.clubs[clubId];
+  const plan = PHILOSOPHY[policy];
+  return Math.max(0, Math.floor(Math.min(fee * plan.feeShare, cash - plan.cushion * wage - projectReserve(s, clubId) * 0.5)));
+}
+
 /** Had he made it known he wanted to go: he would not have renewed, or said so publicly this window. */
 const wantedAway = (s: GameState, p: Person): boolean => renewalRefusal(s, p) !== null || !!s.done[pleaKey(s, p.id)];
 
@@ -517,7 +533,7 @@ export function answerBid(s: GameState, bidId: string, answer: 'accept' | 'decli
   if (answer === 'decline') { b.status = 'rejected'; b.reason = 'You declined'; transferPlea(s, p, b.buyer); return null; }
   if (answer === 'accept') return agree(s, b);
   b.countered = true;
-  const max = Math.min(valuation(s, b.buyer, p).value, spendable(s, b.buyer, b.wage).fee);
+  const max = Math.min(valuation(s, b.buyer, p).value, buyerLimit(s, b.buyer, b.wage));
   if (counter! <= max) {
     b.fee = counter!;
     const why = agree(s, b);

@@ -14,7 +14,7 @@ import { makeFixtures, table, type Row } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge, localTip } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
-import { agreedDeal, needsCover, wouldRefuse, pauseError, seniorPlaces, completeQueued, expireBids, move, promote, promoteError, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
+import { agreedDeal, needsCover, releaseError, wouldRefuse, pauseError, seniorPlaces, completeQueued, expireBids, move, promote, promoteError, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
 import { leftForManager, sight } from './evidence';
 import { aiWindow, approachUser, recruitDay, rivalSignings } from './recruit';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
@@ -248,7 +248,17 @@ function coverSquad(s: GameState, clubId: string): void {
     const counts = lineCounts(squad());
     const short = (Object.keys(COVERAGE) as Line[]).find((l) => counts[l] < COVERAGE[l] + (l === 'GK' ? 0 : 1));
     if (!short && squad().length >= want) return;
-    if (seniorPlaces(s, clubId) >= SENIOR_MAX) return;
+    if (seniorPlaces(s, clubId) >= SENIOR_MAX) {
+      // A computer club with a full squad and a line short of cover lets its weakest spare player go (rules 11).
+      // The manager's own players are never let go for them.
+      const gap = (Object.keys(COVERAGE) as Line[]).some((l) => counts[l] < COVERAGE[l]);
+      if (!gap || !rivalRules(s) || clubId === s.userClub) return;
+      const spare = squad().filter((p) => counts[ROLE_LINE[p.role]] > COVERAGE[ROLE_LINE[p.role]] && !releaseError(s, p))
+        .sort((a, b) => ovr(a) - ovr(b) || a.id.localeCompare(b.id))[0];
+      if (!spare) return;
+      move(s, spare, null, 'free', 0);
+      continue;
+    }
     const thin = (['GK', 'DEF', 'MID', 'FWD'] as Line[]).sort((a, b) => counts[a] / COVERAGE[a] - counts[b] / COVERAGE[b])[0];
     const line = short ?? thin;
     const fits = (p: Person) => ROLE_LINE[p.role] === line;

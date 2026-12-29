@@ -28,13 +28,19 @@ const rebuild = (s: GameState, club: string, expiring: Person[], bar = 0) => {
   return emergencies;
 };
 
+let pinned: GameState;
+/** The same season played under rules 10, so wages and squads do not move with later recruitment rules. */
+function season10(): GameState {
+  if (!pinned) { pinned = createCareer(1); pinned.rules = 10; while (nextFixture(pinned)) pinned = playMatch(pinned); }
+  return structuredClone(pinned);
+}
+
 /** A rolled-over club at the start of a season: who is expiring, and a market holding only the players given. */
 function lone(change: (s: GameState, star: Person, club: string) => Person[]) {
-  const s = season(), club = 'ashford';
+  const s = season10(), club = 'ashford';
   s.clubs[club].cash = POOR;
   // Rules 10: these pin what the rebuild does with players it can rate exactly. From rules 11 a computer club
   // judges outsiders from their record (see recruit-rules).
-  s.rules = 10;
   s.season++; s.day = s.season * 364;
   const squad = members(s, club, 'senior').sort((a, b) => ovr(b) - ovr(a));
   for (const p of squad) p.contract!.until = s.season + 2;
@@ -156,7 +162,7 @@ test("the manager's own renewals are never planned away", () => {
 
 
 test('a star let go in the rebuild is not taken back that window, even once the club is solvent', () => {
-  const s = season(), club = 'ashford';
+  const s = season10(), club = 'ashford';
   s.clubs[club].cash = POOR;
   const squad = members(s, club, 'senior').sort((a, b) => ovr(b) - ovr(a));
   for (const p of squad) p.contract!.until = s.season + 2;
