@@ -73,7 +73,7 @@ Answers the check requests in the design handoff on issue #1. No change to `src/
 | 100-season soak | `tests/soak.longrun.ts`, by hand |
 | Paired cohorts | Already covered by `cohort`, `paired` and `recruit-balance`; nothing added |
 
-Existing browser suites reloaded at once after a tap and failed at random when the save had not landed (seen on GitHub as a lost club project; likely also the lost focus change). They now wait for the stored career. They therefore no longer look for open question 4; the slowest save in the tour here took about 0.2 s.
+Existing browser suites reloaded at once after a tap and failed at random when the save had not landed (seen on GitHub as a lost club project; likely also the lost focus change). They now wait for the stored career. They therefore no longer look for open question 4; `tools/review/saves.mjs` does (below).
 
 **Soak, seeds 31–32, 100 seasons.** Books balance, reloads are identical, no squad falls short of cover, and published awards never change.
 
@@ -86,7 +86,14 @@ Existing browser suites reloaded at once after a tap and failed at random when t
 | Save size, mean | 3.3 MB | 6.4 MB | 9.4 MB | 12.4 MB |
 | Time to play a season, mean | 1.2 s | 3.2 s | 5.0 s | 7.6 s |
 
-**For a design decision, nothing changed:** the manager here refuses every offer and leaves the rest to staff. That club goes into debt from year 36 and 54 and stays there with nothing to stop it. No computer club ever did. Save size and season time keep growing with everyone who ever played.
+**For a design decision, nothing changed:** the manager here refuses every offer and leaves the rest to staff. That club goes into debt from year 36 and 54 and stays there with nothing to stop it. No computer club ever did. Cause, flows and ways out: `docs/DEBT_INVESTIGATION.md`. Save size and season time keep growing with everyone who ever played.
+
+**After the review of `da36410`** (QA only, no change to `src/`)
+- `tools/review/saves.mjs`, Chromium and WebKit: reloads straight after a tap, three quick changes, slow, late, failed and recovered saves. Faults it finds in this build, listed in `known-save-faults.json` until the save fix lands on the trial branch: a change lost by an immediate reload (GitHub's Chromium: 10 of 15 after one change, 15 of 15 after three; here 1 to 2 and 4 to 5; WebKit none in 15 of each); an older save that opens late replaces a newer one, and a late failure is shown after a newer change was saved (both engines). There is no pending, saved or failed mark.
+- `hiddenFigures` finds players by ID (`scripts/players.mjs`), each with a namesake listed first.
+- `phone.mjs` and `visual.mjs` photograph Projects unbuilt and built. No frame differs from `c5d5d6e`. No rebaseline.
+- `tests/debt.longrun.ts` and `docs/DEBT_INVESTIGATION.md`.
+- Next: run these on the corrected trial branch commit when its lead sends it. Schema 16 fixtures live there.
 
 **Audit** (general-purpose agent with the code-auditor brief, requested opus, self-reported `claude-opus-5-6`): two high, four medium and five low findings, all about these checks, all fixed; the fixes were not re-audited. No other specialist was used.
 
