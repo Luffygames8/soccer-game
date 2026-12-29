@@ -37,9 +37,9 @@ Added: `tests/trial-merge.test.ts`, the new screens in the tour, the new command
 
 ## For the reviewer to decide
 
-- "Your view and theirs" (scouting) builds its range from public record, which includes rivals' match marks. The screens branch treats rivals' marks as free scouting. Only the range is shown, after a real visit.
+- Settled after review: "Your view and theirs" no longer uses rivals' match marks. See `MATCH_AND_CLUB_UPDATE.md`.
 - Each branch's own open questions stand: see `SCOUTING.md`, `MATCH_AND_CLUB_UPDATE.md` and `PHONE_SCREENS_REVIEW.md`.
-- A forecast that includes staff scouting spend could be added. It was about £4,000 to £90,000 a season against a forecast near £8m in two sampled careers.
+- Settled after review: Finances shows what staff scouting may cost as a separate guess, outside the forecast.
 
 ## Checks
 

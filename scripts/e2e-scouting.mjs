@@ -128,6 +128,7 @@ async function run(width, height) {
   await page.getByRole('tab', { name: 'League' }).click();
   await page.locator('.screen .row:has(.portrait)').first().click();
   check(await page.getByRole('heading', { name: 'Your view and theirs' }).count() === 1, `${tag}: no comparison with the public record`);
+  check(await page.getByText(/^The public side goes by \d+ league appearances?/).count() === 1, `${tag}: the public side does not say what it rests on`);
   await layout('senior');
 
   // Past calls open and lead to the player.
@@ -148,6 +149,12 @@ async function run(width, height) {
   await pause();
   s = await saved();
   check(s.delegation.scouting === true && s.assignments.length === 2, `${tag}: staff did not send both scouts (day ${s.day}, ${s.assignments.length} out, ${s.delegation.scouting})`);
+
+  // The money page keeps their future trips apart from the forecast, as a figure or as too early to say.
+  await tab('Club');
+  await page.getByRole('tab', { name: 'Finances' }).click();
+  check(await page.getByRole('heading', { name: 'If staff scouting goes on' }).count() === 1 && await page.getByText(/^Too early to say|^A guess, not a commitment/).count() === 1, `${tag}: no word on what staff scouting may cost`);
+  await layout('staff-cost');
   await context.close();
 }
 

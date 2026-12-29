@@ -86,6 +86,34 @@ The new unit tests and the browser check were each seen to fail without their fi
 - `npm run e2e`, `npm run e2e:two-league`, `scripts/e2e-insight.mjs` and `tools/review/phone.mjs` (Chromium). `e2e` first failed here: the match orders pushed the lineup too far down the Squad screen, so they now sit below the bench. It then timed out once while two long simulations shared the machine, and passed when run alone.
 - Late careers (`tests/parity-late.longrun.ts`): all 24 hashes from this branch (seeds 1-3, one and two leagues, years 1, 3, 10 and 25) equal those from `4912c43` and the snapshot recorded in `3bdeb19`. This branch was cut one commit before that snapshot; `3bdeb19` is now merged in.
 
+## After the review of `143aa86`
+
+This branch now continues from the trial combination `143aa86` (schema 17, rules 12), because both items need the scouting work. No balance, save or rules change.
+
+**Rivals' match marks moved the public range (confirmed, fixed).** With the report held at 62-72 and only a well-sampled rival's marks changed from 6 to 7, the range moved from 62-74 to 65-77 in our reproduction, and the price with it. `publicView` now reads no marks. Computer clubs' own judgement still does, and is unchanged. `tests/public-view.test.ts` holds the range, price and verdict still while that player's marks, everyone's marks and all hidden figures change, checks that the clubs' judgement does move, and fails on the old code.
+
+The card now says what the public side rests on: appearances, minutes, age and the club's last finish. Position is not claimed, since only the marks were read by position.
+
+Leaving the marks out costs little. Rivals with senior minutes, seeds 21-28, five seasons each; share whose true ability lies in the range:
+
+| Weighted minutes | Players | With marks | Without |
+|---|---|---|---|
+| Under 200 | 791 | 96% | 96% |
+| 200-600 | 1,499 | 92% | 92% |
+| 600-1,200 | 1,059 | 86% | 84% |
+| 1,200 and over | 1,586 | 76% | 74% |
+
+So the width was left alone. It is narrow for regulars either way; widening it by 1.5 would give 86% there. That is a question for review, not done.
+
+**Staff scouting cost (added).** With scouting delegated, Finances shows a separate guess: net fees of the last 12 weeks, carried over the weeks left. It needs eight weeks of the season and three paid trips, and otherwise says it is too early. It is in no commitment, reserve, forecast or ledger figure. A refunded trip counts for nothing, a free return visit adds nothing, and each season starts afresh. The ledger does not record who sent a scout, so trips the manager paid for in those weeks count too, and the screen says so.
+
+It tends to run high, because staff run out of names. Same seeds, 40 career-seasons:
+
+| Asked | Mean guess | Mean spent after | Guess at or above the spend |
+|---|---|---|---|
+| After 6 matches | £27k | £17k | 65% |
+| After 10 matches | £15k | £6.5k | 90% |
+
 ## Limits
 
 - Forecasts assume current wages, the season's average gate and the present league position. They are not a promise.

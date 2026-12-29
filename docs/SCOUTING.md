@@ -14,7 +14,7 @@ A career on rules 11 finishes its season unchanged and takes rules 12 at its nex
 | **Scouts differ**: judgment changes with position, age and region | `SCOUT_EYE`, `judgmentOf` |
 | **Past calls**: counts and names, no rating. Settled from league minutes, or shown ability at your own club; otherwise "not known yet". Later reports never rewrite one | `pastCalls` |
 | **Staff scouting**: in Settings, off by default. Watches the shortlist, then prospects in doubt, then searches. Never signs, passes or shortlists. Recalling a scout ends it | `staffScouting` |
-| **Your view and theirs**: a visited senior's report beside a range and price from the public record | `publicView`, `ui/view.ts` `marketView` |
+| **Your view and theirs**: a visited senior's report beside a range and price from what you can see too: age, league minutes, being without a club, and where the club finished last season. Match marks are left out, since rivals' are never shown | `publicView`, `ui/view.ts` `marketView` |
 
 Extra visits use no id, so watching renumbers no future player. Computer clubs read none of this. Watches abroad are refused; single trips there still work in the test world. Schema 17 makes existing two-league test worlds unopenable, as every schema change does.
 

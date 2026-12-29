@@ -114,6 +114,7 @@ async function run(width, height) {
   await tab('Club');
   await page.getByRole('tab', { name: 'Finances' }).click();
   await has(/Likely cash/, 'forecast shows');
+  if (!process.env.CAREER) check(await page.getByText('If staff scouting goes on').count() === 0, `${width}: a staff scouting guess without staff scouting`);
   await layout('finances');
   await context.close();
 }
