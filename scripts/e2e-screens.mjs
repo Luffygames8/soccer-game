@@ -287,17 +287,22 @@ async function renewals() {
   await context.close();
 }
 
-/** The second tap of a double tap on Play lands on the match report, whose goals are buttons. */
+/** The second tap of a double tap on Play lands on the match report, whose rows are buttons. */
 async function twiceOnPlay() {
+  // A career whose first Play is not paused by an offer.
+  const plays = (s) => dispatch(s, { type: 'play' }).state.fixtures.some((f) => f.result && [f.home, f.away].includes(s.userClub));
   let seed = 1;
-  const goals = (s) => { const after = dispatch(s, { type: 'play' }).state; const f = after.fixtures.find((x) => x.result && [x.home, x.away].includes(after.userClub)); return f ? f.result.home.goals + f.result.away.goals : 0; };
-  while (seed < 20 && !goals(createCareer(seed))) seed++;
+  while (seed < 20 && !plays(createCareer(seed))) seed++;
   const { context, page, tag, button } = await open(createCareer(seed), { width: 390, height: 844 });
   await button('Play match').click();
-  await page.getByRole('heading', { name: 'Full time' }).waitFor();
-  await page.locator('.screen section', { has: page.getByRole('heading', { name: 'Goals' }) }).locator('button.row').first().evaluate((b) => b.click());
-  await page.waitForTimeout(200);
-  check(await page.getByRole('heading', { name: 'Full time' }).count() === 1, `${tag}: a double tap on Play went past the match report`);
+  const full = page.getByRole('heading', { name: 'Full time' });
+  await full.waitFor();
+  const row = page.locator('.screen button.row').first();
+  await row.evaluate((b) => b.click());
+  await page.waitForTimeout(600);
+  check(await full.count() === 1, `${tag}: a double tap on Play went past the match report`);
+  await row.click();
+  check(await page.locator('.identity').count() === 1, `${tag}: a player could not be opened from the match report`);
   await context.close();
 }
 
