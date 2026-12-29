@@ -1,4 +1,5 @@
 import { coachingDelegated } from '../sim/coaching';
+import { watching } from '../sim/scout';
 import { planned } from '../sim/plans';
 import { useState } from 'react';
 import { VOTE_SHARES, type Electorate } from '../sim/rules';
@@ -126,12 +127,13 @@ const WHAT: Record<keyof Delegation, string> = {
   contracts: 'Staff decide at season end who is renewed or promoted. Off, contracts you do not renew run out, and academy players you do not promote leave at 19.',
   training: 'Reviewed at the first training. Plans you set yourself are left alone.', squad: 'Between seasons, staff promote or sign players to fill gaps in the squad.',
   offers: 'Offers no longer pause play. Any you leave unanswered lapse.', coaching: 'Staff name the academy players who get extra coaching.',
+  scouting: 'Scouts watch your shortlist and young prospects in doubt, then search. Trips cost as usual; nothing is signed or passed.',
 };
 
 export function Settings() {
   const { s, act, newCareer, loadState } = useGame();
   const [error, setError] = useState('');
-  const labels: Record<keyof Delegation, string> = { lineup: 'Team selection', interviews: 'Interviews and player talks', contracts: 'Renewals and graduates', training: 'Development plans each season', squad: 'Emergency squad cover', offers: 'Decline offers for my players', coaching: 'Individual coaching places' };
+  const labels: Record<keyof Delegation, string> = { lineup: 'Team selection', interviews: 'Interviews and player talks', contracts: 'Renewals and graduates', training: 'Development plans each season', squad: 'Emergency squad cover', offers: 'Decline offers for my players', coaching: 'Individual coaching places', scouting: 'Scouting trips' };
   const download = () => {
     const url = URL.createObjectURL(new Blob([serialize(s)], { type: 'application/json' }));
     const link = Object.assign(document.createElement('a'), { href: url, download: `${TEST_WORLD ? 'two-league-test' : 'career'}-season-${s.season + 1}.json` });
@@ -150,7 +152,7 @@ export function Settings() {
         </Section>
       )}
       <Section title="Delegate to staff">
-        {(Object.keys(labels) as (keyof Delegation)[]).filter((k) => (k !== 'training' || planned(s)) && (k !== 'coaching' || s.rules >= 3)).map((k) => (
+        {(Object.keys(labels) as (keyof Delegation)[]).filter((k) => (k !== 'training' || planned(s)) && (k !== 'coaching' || s.rules >= 3) && (k !== 'scouting' || watching(s))).map((k) => (
           <label key={k} className="check"><input type="checkbox" checked={k === 'coaching' ? coachingDelegated(s) : !!s.delegation[k]} onChange={(e) => act({ type: 'delegate', key: k, value: e.target.checked })} /><span>{labels[k]}<small className="under">{WHAT[k]}</small></span></label>
         ))}
       </Section>

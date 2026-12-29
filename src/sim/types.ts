@@ -71,7 +71,15 @@ export interface Observation {
   day: number; scout: string; source: string; opponent: string;
   minutes: number; quality: number; note: string; knowledge: number;
   current: [number, number]; potential: [number, number]; currentMid: number;
+  /** From rules 12: the league match watched, so a scout never counts one twice. It may since have been cleared. */
+  match?: string;
+  /** From rules 12: what the scout advised that day, and the level a signing had to beat. Neither can be worked out later. */
+  call?: Call; bar?: number;
+  /** From rules 12: they had already played senior football, so later appearances say nothing about the advice. */
+  pro?: true;
 }
+
+export type Call = 'sign' | 'pass' | 'again';
 
 export interface Dossier {
   personId: string; knowledge: number; lastObserved: number;
@@ -79,11 +87,15 @@ export interface Dossier {
   attrs: number[] | null;
   estimate: { current: number; low: number; high: number; potLow: number; potHigh: number } | null;
   strength: string; risk: string; shortlisted: boolean;
+  /** The day the manager decided against them. The file stays, and any new interest clears this. */
+  passed?: number;
 }
 
 export interface Assignment {
   id: string; scoutId: string; personId: string | null; region: string | null;
   start: number; due: number;
+  /** A watching brief: which visit this is. Absent on a single trip. */
+  visit?: number;
 }
 
 /** A regional search that found someone, kept until that scout is sent out again or the season ends. */
@@ -190,7 +202,7 @@ export interface LeagueSeason {
 /** A league other than the player's own. */
 export interface League { id: string; name: string; region: string; clubIds: string[]; history: LeagueSeason[] }
 
-export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean; offers?: boolean; coaching?: boolean }
+export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean; offers?: boolean; coaching?: boolean; scouting?: boolean }
 
 /**
  * What a computer club went looking for in one window (rules 11): at most one record for each place it wants to

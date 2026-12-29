@@ -5,7 +5,7 @@ import { blocking, expiringContracts, pendingDecisions } from './decisions';
 import type { Delegation, GameState } from './types';
 import { newGame } from './generate';
 import { nextFixture, playRound, rollover, seasonComplete, startSeason, tick } from './season';
-import { assign, assignmentError, discover, dossier, followUpError, openingTrialists } from './scout';
+import { assign, assignmentError, discover, dossier, followUpError, openingTrialists, pass, recall, reopen, watchError } from './scout';
 import { answerBid, promote, promoteError, endCover, register, registerError, release, releaseError, renew, renewError, signTrial, signTrialError, userBid, offerTrial, pauseError, queueTrial, queueTrialError, windowOpen } from './market';
 import { applyStaffPlan, planned, retrainError, seasonPlans } from './plans';
 import { FAMILIES, type Role } from './rules';
@@ -18,7 +18,9 @@ export type Command =
   | { type: 'declineOffers' }
   | { type: 'lineup'; xi: (string | null)[] } | { type: 'autoLineup' }
   | { type: 'tactics'; formation: string; approach: Approach }
-  | { type: 'scout'; scoutId: string; personId: string | null; region: string | null }
+  | { type: 'scout'; scoutId: string; personId: string | null; region: string | null; watch?: boolean }
+  | { type: 'recall'; scoutId: string }
+  | { type: 'pass'; personId: string } | { type: 'reopen'; personId: string }
   | { type: 'followUp'; findId: string; personId: string }
   | { type: 'pauseReports'; value: boolean }
   | { type: 'shortlist'; personId: string }
@@ -111,10 +113,10 @@ function run(s: GameState, c: Command): string | null {
       return null;
     }
     case 'scout': {
-      const err = assignmentError(s, c.scoutId, c.personId, c.region);
+      const err = assignmentError(s, c.scoutId, c.personId, c.region) ?? (c.watch ? watchError(s, c.personId) : null);
       if (err) return err;
       if (c.personId) discover(s, c.personId, c.scoutId);
-      assign(s, c.scoutId, c.personId, c.region);
+      assign(s, c.scoutId, c.personId, c.region, c.watch);
       return null;
     }
     case 'followUp': {
@@ -124,9 +126,18 @@ function run(s: GameState, c: Command): string | null {
       return null;
     }
     case 'pauseReports': s.pauseReports = c.value; return null;
-    case 'shortlist': { const d = dossier(s, c.personId); d.shortlisted = !d.shortlisted; return null; }
+    case 'recall': return recall(s, c.scoutId);
+    case 'pass': return pass(s, c.personId);
+    case 'reopen': return reopen(s, c.personId);
+    case 'shortlist': {
+      const d = dossier(s, c.personId);
+      // Shortlisting someone you had passed on takes them up again.
+      if (d.passed !== undefined) { delete d.passed; d.shortlisted = true; } else d.shortlisted = !d.shortlisted;
+      return null;
+    }
     case 'signTrial': {
       const p = s.people[c.personId];
+      delete s.dossiers[c.personId]?.passed;
       if (c.to === 'senior' && pauseError(s, c.personId)) return pauseError(s, c.personId);
       // A senior contract on an offered wage is a negotiation; academy places and fees are fixed.
       if (c.to === 'senior' && c.wage !== undefined) {
@@ -146,7 +157,7 @@ function run(s: GameState, c: Command): string | null {
       if (s.delegation.lineup) s.lineup = autoLineup(s, s.userClub);
       return null;
     }
-    case 'bid': return userBid(s, c.personId, c.fee, c.wage);
+    case 'bid': delete s.dossiers[c.personId]?.passed; return userBid(s, c.personId, c.fee, c.wage);
     case 'answerBid': {
       const err = answerBid(s, c.bidId, c.answer, c.counter);
       if (!err && s.delegation.lineup) s.lineup = autoLineup(s, s.userClub);

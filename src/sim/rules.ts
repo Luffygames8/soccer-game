@@ -1,6 +1,6 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
-/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. 8: player conversations. 9: career stories. A career moves up only at a season boundary. */
-export const RULES_VERSION = 11;
+/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. 8: player conversations. 9: career stories. 11: rival recruitment. 12: watching briefs. A career moves up only at a season boundary. */
+export const RULES_VERSION = 12;
 /** Rules 2 keeper effect: half of the old influence on shot volume now acts on each shot on target. */
 export const KEEPER = { average: 65, span: 20, conversion: 0.15, scale: 28 };
 /** The chance a shot of this quality would have against an average keeper, given it is on target. */
@@ -130,6 +130,22 @@ export const MONEY = {
   trialFees: [10_000 * POUND, 25_000 * POUND, 50_000 * POUND],
 };
 export const ASSIGNMENT_DAYS = 7;
+/**
+ * Watching briefs (rules 12): the most visits in one, the knowledge below which a scout gives no verdict, and how
+ * far a prospect's likely future must beat your best in the position (or `floor` when you have nobody there).
+ */
+export const WATCH = { visits: 3, enough: 0.5, margin: 3, floor: 60 };
+/**
+ * What each scout has an eye for (rules 12), added to their judgment: positions, players of `youngest` or under, older
+ * players, and a home region. Set so that each is the better choice for somebody.
+ */
+export const SCOUT_EYE: Record<string, { lines: Line[]; line: number; offLine: number; young: number; older: number; region: string; home: number; about: string }> = {
+  'scout-a': { lines: ['GK', 'DEF'], line: 0.1, offLine: -0.05, young: -0.1, older: 0.1, region: 'Nordics', home: 0.05, about: 'Keepers, defenders and established players' },
+  'scout-b': { lines: ['MID', 'FWD'], line: 0.1, offLine: -0.05, young: 0.2, older: -0.05, region: 'West Africa', home: 0.05, about: 'Young midfielders and forwards' },
+};
+export const EYE = { youngest: 20, best: 0.95 };
+/** What counts as making it, for a scout's past calls: league minutes in a season, and when a youngster has had their chance. */
+export const TRACK = { regular: 900, seasons: 4, age: 22 };
 export const VOTE_SHARES = { fans: 0.3, press: 0.25, captains: 0.15, coaches: 0.15, players: 0.15 };
 export type Electorate = keyof typeof VOTE_SHARES;
 

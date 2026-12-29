@@ -23,6 +23,7 @@ const freshWorld = () => (TEST_WORLD ? twoLeagueCareer(freshSeed()) : createCare
 const slow = new Set<Command['type']>(['play', 'advance', 'endSeason']);
 /** Answers that can appear under the thumb when a slow command pauses on Home. */
 const answers = new Set<Command['type']>(['answerBid', 'decide', 'declineOffers']);
+const moves = new Set<Command['type']>(['followUp', 'scout', 'recall', 'pass', 'reopen', 'signTrial']);
 
 const HOME: Route[] = [{ name: 'home' }];
 /** One browser history entry per screen, so the phone's back button and edge swipe go back inside the game. */
@@ -123,6 +124,7 @@ export function App() {
   const go = (r: Route) => {
     // Second tap of a double tap on Play: a card that has just appeared must not whisk the manager off to a player.
     if (r.name === 'player' && route.name === 'home' && Date.now() - lastSlow.current < 500) return;
+    lastFollow.current = 0; // a tap on another screen is not a second tap
     const next = TABS.some(([t]) => t === r.name) ? [r] : [...stack, r];
     // Tapping the tab you are on returns to its top without adding a step to go back through.
     if (next.length > 1 || stack.length > 1 || stack[0].name !== r.name) {
@@ -148,14 +150,15 @@ export function App() {
       if (Date.now() - lastSlow.current < 500) return null; // double tap
       lastSlow.current = Date.now();
     } else if (answers.has(command.type) && Date.now() - lastSlow.current < 500) return null; // second tap of a double tap
-    // A follow-up closes its list, moving other spend buttons under the thumb: ignore an immediate second tap.
-    if (command.type === 'followUp' || command.type === 'scout') {
+    // Sending, recalling or passing moves other buttons under the thumb: ignore an immediate second tap.
+    // Two regional searches in a row are two different buttons, so those do not hold each other up.
+    if (moves.has(command.type)) {
       if (Date.now() - lastFollow.current < 500) return null;
-      if (command.type === 'followUp') lastFollow.current = Date.now();
     }
     const out = dispatch(live.current!, command, state.rev);
     if (out.error) { setNotice(out.error); return null; }
     if (out.state === live.current) return null;
+    if (moves.has(command.type) && command.type !== 'signTrial' && !(command.type === 'scout' && !command.personId)) lastFollow.current = Date.now();
     setNotice('');
     commit(out.state);
     // On a slow phone the work itself can outlast the guard, with the second tap still waiting behind it.

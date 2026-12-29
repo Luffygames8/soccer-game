@@ -2,6 +2,7 @@
 import type { GameState, Person } from '../sim/types';
 import { age, fullName, ovr } from '../sim/ratings';
 import { ownPotential, widths } from '../sim/scout';
+import { publicView } from '../sim/evidence';
 import { dayOfSeason } from '../sim/money';
 import { MOVE_PREMIUM, priceAt, wageAt } from '../sim/market';
 import { YEAR } from '../sim/rules';
@@ -37,6 +38,20 @@ export function moneyEstimate(s: GameState, p: Person): { price: [number, number
   // Leaving a club costs more than joining one, and the suggestion has to say so.
   const premium = p.clubId ? MOVE_PREMIUM : 1;
   return { price: range((x) => priceAt(s, p, x), 100_000 * 100), wage: range((x) => wageAt(s, p, x) * premium, 100 * 100) };
+}
+
+/**
+ * A scouted senior set beside what anyone can see of them: league minutes, marks, age and level. `edge` says whether
+ * your report puts them above or below that whole range. Null without a report or a senior record to compare it with.
+ */
+export function marketView(s: GameState, p: Person): { low: number; high: number; mine: [number, number]; edge: -1 | 0 | 1; price: [number, number] | null } | null {
+  const e = s.dossiers[p.id]?.estimate;
+  if (!e || !s.dossiers[p.id].observations.some((o) => !o.source.startsWith('first:')) || p.clubId === s.userClub || p.squad !== 'senior' || !p.seasons.some((l) => l.season >= s.season - 2 && l.apps > 0)) return null;
+  const v = publicView(s, p);
+  const low = Math.max(1, Math.round(v.level - v.spread)), high = Math.min(99, Math.round(v.level + v.spread));
+  const step = 100_000 * 100;
+  const price: [number, number] | null = p.contract ? [Math.floor(priceAt(s, p, low) / step) * step, Math.ceil(priceAt(s, p, high) / step) * step] : null;
+  return { low, high, mine: [e.low, e.high], edge: e.current > high ? 1 : e.current < low ? -1 : 0, price };
 }
 
 export const playerAge = (s: GameState, p: Person) => age(p, s.day);

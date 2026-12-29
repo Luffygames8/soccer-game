@@ -81,7 +81,8 @@ export function yardstick(s: GameState, clubId: string, league: Marks = marks(s)
   };
 }
 
-export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yardstick): Judgement {
+/** What the public record alone supports, before any one club's own leaning. */
+function record(f: PublicFacts, y: Yardstick): Judgement {
   const confidence = f.minutes / (f.minutes + 900 * (1.4 - 0.6 * y.quality));
   const where = f.competition === null ? 0 : 0.8 * (f.competition - y.strength);
   // With nothing seen on a senior pitch it is a guess from age and the company he keeps.
@@ -95,7 +96,16 @@ export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yard
   }
   // Being without a club counts against him most where there is little else to go on.
   if (!f.attached) base -= 14 * (1 - confidence);
-  const spread = 2.5 + (6 + (f.age <= 21 ? 2 : 0)) * (1 - confidence);
+  return { level: base, spread: 2.5 + (6 + (f.age <= 21 ? 2 : 0)) * (1 - confidence), confidence };
+}
+
+/** A league first team's usual level and club strength over long careers (seeds 21-23: 67-70 and 65). Fixed, so nobody's squad moves it. */
+const COMMON = { mean: 69, strength: 65, quality: 0.6 };
+/** How an ordinary observer would rate a player from the public record. No club's own squad or leaning, and no hidden figure. */
+export const publicView = (s: GameState, p: Person): Judgement => record(publicFacts(s, p), { ...COMMON, marks: marks(s) });
+
+export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yardstick): Judgement {
+  const { level: base, spread, confidence } = record(f, y);
   const bias = new Rng(s.seed, 'recruit-bias', clubId, f.id).uniform(-1, 1);
   const noise = new Rng(s.seed, 'recruit-noise', clubId, f.id, s.season, s.day % 364 < 100 ? 0 : 1).uniform(-1, 1);
   return { level: base + 0.5 * spread * (1.3 - 0.6 * y.quality) * (0.6 * bias + 0.4 * noise), spread, confidence };
@@ -121,9 +131,10 @@ export function sight(s: GameState, clubId: string): (p: Person) => number {
 }
 
 /**
- * Players a club's staff pass over. The manager's own keep off the shortlist. Under rules 11 other clubs cannot
+ * Players a club's staff pass over. The manager's own keep off the shortlist and
+ * anyone the manager has passed on. Under rules 11 other clubs cannot
  * know it, and also never see a free agent who is still in the game only because the manager shortlisted him.
  */
 export const leftForManager = (s: GameState, clubId: string, p: Person, sameMarket: boolean): boolean =>
   s.rules >= 11 && clubId !== s.userClub ? p.squad === 'free' && p.unattachedSeasons > 2
-    : !!s.dossiers[p.id]?.shortlisted && sameMarket;
+    : (!!s.dossiers[p.id]?.shortlisted || s.dossiers[p.id]?.passed !== undefined) && sameMarket;

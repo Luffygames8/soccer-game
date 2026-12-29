@@ -12,7 +12,7 @@ import { allClubs, sameMarket } from '../src/sim/leagues';
 import { members } from '../src/sim/squad';
 import { lineCounts } from '../src/sim/generate';
 import { age } from '../src/sim/ratings';
-import { ACADEMY_PLACES, COVERAGE, SENIOR_MAX, YEAR } from '../src/sim/rules';
+import { ACADEMY_PLACES, COVERAGE, RULES_VERSION, SENIOR_MAX, YEAR } from '../src/sim/rules';
 import type { Bid, GameState, Person } from '../src/sim/types';
 
 const computers = (s: GameState): string[] => allClubs(s).filter((c) => c !== s.userClub);
@@ -274,9 +274,9 @@ test('5. rules 11: a computer club at the senior maximum with a line below cover
   }
 }, 120_000);
 
-// Characterisation, not a fix check. A rules 10 career is moved to rules 11 at the start of the new season
+// Characterisation, not a fix check. A rules 10 career is moved to the current rules at the start of the new season
 // (season.ts, before squad cover runs), so the at-maximum branch is reached at rollover for every save.
-test('5. rules before 11 (characterisation): the rollover moves the career to rules 11 before squad cover runs', () => {
+test('5. rules before 11 (characterisation): the rollover moves the career to the current rules before squad cover runs', () => {
   for (const seed of [1, 2]) {
     const base = createCareer(seed);
     base.rules = 10;
@@ -285,7 +285,7 @@ test('5. rules before 11 (characterisation): the rollover moves the career to ru
     shortOfKeepers(s, club);
     expect(s.rules).toBe(10);
     s = fullSeasonEnd(s);
-    expect(s.rules, `seed ${seed}: rules after rollover`).toBe(11);
+    expect(s.rules, `seed ${seed}: rules after rollover`).toBe(RULES_VERSION);
   }
 }, 120_000);
 
