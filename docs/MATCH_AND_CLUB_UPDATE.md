@@ -71,6 +71,12 @@ It needs a new rules version and a full simulated check before use.
 
 A separate Opus agent (self-reported `claude-opus-5-6`, run as a general-purpose agent with the code-auditor brief) read `0ab39fa`. No critical finding. Fixed, each with a test: substitutions paired wrongly when two players in one position left together (high); fees due next season taken from this season's forecast (medium); a broken promise of a start shown as frustration with results (medium); and four low ones (an open talk shown as "No complaints", tied title runs, filling the armband after the last match, one overstated verdict). Rules 10 and earlier careers now use the renewal button's own test. The fixes were not re-audited.
 
+## Checks on the final code
+
+- Unit tests: 545 passed, 1 skipped, run with a 60-second limit. At the default 5 seconds, `projects.test.ts` "cannot be bought again after rollovers" timed out once on the untouched baseline, on a slow container.
+- `npm run e2e`, `npm run e2e:two-league`, `scripts/e2e-insight.mjs` and `tools/review/phone.mjs` (Chromium). `e2e` first failed here: the match orders pushed the lineup too far down the Squad screen, so they now sit below the bench. It then timed out once while two long simulations shared the machine, and passed when run alone.
+- **`tests/parity-late.longrun.ts` fails, and also fails on `4912c43` without this work.** The stored snapshot is out of date there: 17 of 24 hashes differ. All 24 hashes from this branch equal those from `4912c43` (seeds 1-3, one and two leagues, years 1, 3, 10 and 25), so nothing here changed those careers. The snapshot was not re-recorded. Whoever owns the rival recruitment closeout should confirm that its changes explain the difference, then record it.
+
 ## Limits
 
 - Forecasts assume current wages, the season's average gate and the present league position. They are not a promise.
