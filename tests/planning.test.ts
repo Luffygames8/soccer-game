@@ -32,6 +32,9 @@ const rebuild = (s: GameState, club: string, expiring: Person[], bar = 0) => {
 function lone(change: (s: GameState, star: Person, club: string) => Person[]) {
   const s = season(), club = 'ashford';
   s.clubs[club].cash = POOR;
+  // Rules 10: these pin what the rebuild does with players it can rate exactly. From rules 11 a computer club
+  // judges outsiders from their record (see recruit-rules).
+  s.rules = 10;
   s.season++; s.day = s.season * 364;
   const squad = members(s, club, 'senior').sort((a, b) => ovr(b) - ovr(a));
   for (const p of squad) p.contract!.until = s.season + 2;

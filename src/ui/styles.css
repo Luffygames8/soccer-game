@@ -65,6 +65,11 @@ button:disabled { opacity: .45; cursor: default; }
 .follow { padding: 4px 12px 8px; border-bottom: 1px solid var(--rule); }
 .follow .wide { margin-top: 0; }
 .found .row { border-bottom: 0; }
+.news .who { justify-content: center; }
+.news button.who { background: none; border: 0; padding: 0; text-align: left; align-items: flex-start; }
+.news .about { color: var(--white); }
+.news .named { color: var(--white); text-decoration: underline; }
+.news > .secondary { flex: none; }
 .portrait { flex: none; border-radius: 8px; }
 .sheet { background: var(--charcoal); border-bottom: 2px solid var(--orange); padding-left: 8px; }
 .tabs { display: flex; border-bottom: 1px solid var(--rule); }

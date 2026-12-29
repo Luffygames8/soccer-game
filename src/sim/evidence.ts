@@ -89,7 +89,8 @@ export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yard
     // Nothing seen on a senior pitch: a guess from age and the company he keeps.
     base = Math.min(y.mean - 6, y.mean - 16 + 2 * (f.age - 17)) + where / 2;
   }
-  if (!f.attached) base -= 14;
+  // Being without a club counts against him most where there is little else to go on.
+  if (!f.attached) base -= 14 * (1 - confidence);
   const spread = 2.5 + (6 + (f.age <= 21 ? 2 : 0)) * (1 - confidence);
   const bias = new Rng(s.seed, 'recruit-bias', clubId, f.id).uniform(-1, 1);
   const noise = new Rng(s.seed, 'recruit-noise', clubId, f.id, s.season, s.day % 364 < 100 ? 0 : 1).uniform(-1, 1);
@@ -98,3 +99,23 @@ export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yard
 
 export const judge = (s: GameState, clubId: string, p: Person, y: Yardstick = yardstick(s, clubId)): Judgement =>
   judgeFacts(s, clubId, publicFacts(s, p), y);
+
+/**
+ * How a club ranks players it might take: its own it knows. From rules 11 a computer club rates anyone else on
+ * public evidence; the manager's staff keep to the manager's own figures. Built once for a pass over many players.
+ */
+export function sight(s: GameState, clubId: string): (p: Person) => number {
+  if (s.rules < 11 || clubId === s.userClub) return ovr;
+  const y = yardstick(s, clubId);
+  const seen = new Map<string, number>();
+  return (p) => {
+    if (p.clubId === clubId) return ovr(p);
+    let v = seen.get(p.id);
+    if (v === undefined) seen.set(p.id, v = judge(s, clubId, p, y).level);
+    return v;
+  };
+}
+
+/** The manager's shortlist keeps their own staff off those players. Other clubs cannot know it (rules 11). */
+export const leftForManager = (s: GameState, clubId: string, p: Person, sameMarket: boolean): boolean =>
+  (s.rules < 11 || clubId === s.userClub) && !!s.dossiers[p.id]?.shortlisted && sameMarket;

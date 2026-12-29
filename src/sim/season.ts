@@ -15,6 +15,7 @@ import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge, localTip } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
 import { agreedDeal, needsCover, wouldRefuse, pauseError, seniorPlaces, completeQueued, expireBids, move, promote, promoteError, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
+import { leftForManager, sight } from './evidence';
 import { aiWindow, approachUser, recruitDay, rivalSignings } from './recruit';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
 import { decideAwards, performances } from './awards';
@@ -251,7 +252,8 @@ function coverSquad(s: GameState, clubId: string): void {
     const thin = (['GK', 'DEF', 'MID', 'FWD'] as Line[]).sort((a, b) => counts[a] / COVERAGE[a] - counts[b] / COVERAGE[b])[0];
     const line = short ?? thin;
     const fits = (p: Person) => ROLE_LINE[p.role] === line;
-    const best = (a: Person, b: Person) => ovr(b) - ovr(a) || a.id.localeCompare(b.id);
+    const level = sight(s, clubId);
+    const best = (a: Person, b: Person) => level(b) - level(a) || a.id.localeCompare(b.id);
     // The manager's squad waits out a refusal like any other offer. A side that would be illegal without the
     // player does not, though someone who has not turned them down is still taken first.
     const waiting = (p: Person) => clubId === s.userClub && pauseError(s, p.id) !== null;
@@ -260,17 +262,33 @@ function coverSquad(s: GameState, clubId: string): void {
     // must stay pure (no writes, no dice), or skipping the rest would change results.
     const graduates = members(s, clubId, 'academy').filter((p) => fits(p) && age(p, s.day) >= 18).sort(best);
     const frees = Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p) && age(p, s.day) >= 18
-      && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id)).sort(best);
+      && !leftForManager(s, clubId, p, sameMarket(s, s.userClub, p)) && !gone.has(p.id)).sort(best);
     const pick = (paused: boolean) => [graduates.find((p) => waiting(p) === paused && !promoteError(s, p)),
       frees.find((p) => waiting(p) === paused && !signTrialError(s, clubId, p, 'senior'))] as const;
     let [graduate, free] = pick(false);
     if (!graduate && !free && illegal) [graduate, free] = pick(true);
     // From rules 11 nobody is talked round by a short squad: an emergency signing covers instead.
     if (!graduate && !free && illegal && !rivalRules(s)) free = frees.find((p) => walkedOut(s, clubId, p.id) && !signTrialError(s, clubId, p, 'senior', true));
-    if (graduate && (!free || ovr(graduate) >= ovr(free) - 3)) promote(s, graduate.id);
+    if (graduate && (!free || ovr(graduate) >= level(free) - 3)) promote(s, graduate.id);
     else if (free) signTrial(s, clubId, free.id, 'senior');
     else if (short) emergencyFor(s, clubId, line);
     else return;
+  }
+}
+
+/**
+ * A manager who builds the squad by hand is left to it, except where a player who walked out took the club
+ * below a legal side: emergency cover takes each such place, so his refusal holds.
+ */
+function coverWalkouts(s: GameState, clubId: string, told: ReadonlySet<string>): void {
+  let owed = [...told].filter((id) => s.done[refusedKey(s.season - 1, clubId, id)]).length;
+  for (; owed > 0; owed--) {
+    const squad = registered(s, clubId);
+    const counts = lineCounts(squad);
+    const short = (Object.keys(COVERAGE) as Line[]).find((l) => counts[l] < COVERAGE[l])
+      ?? (squad.length < SENIOR_MIN ? (Object.keys(COVERAGE) as Line[]).sort((a, b) => counts[a] / COVERAGE[a] - counts[b] / COVERAGE[b])[0] : null);
+    if (!short) return;
+    emergencyFor(s, clubId, short);
   }
 }
 
@@ -499,6 +517,7 @@ export function rollover(s: GameState): void {
     const plan = pending.get(c);
     if (plan) rebuildSquad(s, c, plan.expiring, plan.bar, (line) => emergencyFor(s, c, line));
     else if (c !== s.userClub || s.delegation.squad) coverSquad(s, c);
+    else if (rivalRules(s)) coverWalkouts(s, c, told);
     const club = s.clubs[c];
     if (!club.captainId || s.people[club.captainId].clubId !== c) {
       club.captainId = members(s, c, 'senior').sort((a, b) => (b.attachment[c] ?? 0) - (a.attachment[c] ?? 0) || a.born - b.born)[0]?.id ?? null;

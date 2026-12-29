@@ -14,6 +14,7 @@ import { makeFixtures } from './table';
 import { lineCounts } from './generate';
 import { clubsIn, leagueOf, sameMarket } from './leagues';
 import { move, promote, promoteError, roundWage, seniorPlaces, signTrial, signTrialError, wageDemand } from './market';
+import { leftForManager, sight } from './evidence';
 import { members } from './squad';
 
 /** The least ability worth signing or keeping: that of a player made up for numbers, allowing for rounding. */
@@ -66,12 +67,13 @@ export function rebuildSquad(s: GameState, clubId: string, expiring: Person[], b
   // Cheap filters, then the total order, then the first that passes: `signTrialError` and `promoteError`
   // must stay pure (no writes, no dice), or skipping the rest would change results.
   const cheapest = (line: Line | null, floor: number): Person | undefined => {
-    const fits = (p: Person) => age(p, s.day) >= 18 && (!line || ROLE_LINE[p.role] === line) && ovr(p) >= floor;
+    const level = sight(s, clubId);
+    const fits = (p: Person) => age(p, s.day) >= 18 && (!line || ROLE_LINE[p.role] === line) && level(p) >= floor;
     return [
       ...Object.values(s.people).filter((p) => (p.squad === 'free' || p.squad === 'pool') && fits(p)
-        && !(s.dossiers[p.id]?.shortlisted && sameMarket(s, s.userClub, p)) && !gone.has(p.id)),
+        && !leftForManager(s, clubId, p, sameMarket(s, s.userClub, p)) && !gone.has(p.id)),
       ...members(s, clubId, 'academy').filter(fits),
-    ].sort((a, b) => yearCost(a) - yearCost(b) || ovr(b) - ovr(a) || a.id.localeCompare(b.id))
+    ].sort((a, b) => yearCost(a) - yearCost(b) || level(b) - level(a) || a.id.localeCompare(b.id))
       .find((p) => !(p.squad === 'academy' ? promoteError(s, p) : signTrialError(s, clubId, p, 'senior')));
   };
   const sign = (p: Person) => (p.squad === 'academy' ? promote(s, p.id) : signTrial(s, clubId, p.id, 'senior'));

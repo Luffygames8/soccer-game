@@ -8,6 +8,7 @@ import { deskCovers, tripDays } from '../sim/projects';
 import { members } from '../sim/squad';
 import { Header, PlayerRow, Section, Tabs, useGame } from './common';
 import { ability, dateLabel, playerAge } from './view';
+import { ScoutInterest } from './Interest';
 
 export function Scout() {
   const { s, act, tab } = useGame();
@@ -75,6 +76,7 @@ export function Scout() {
         <div className="controls"><label>Region to search<select value={region} onChange={(e) => setRegion(e.target.value)}>{REGIONS.map((r) => <option key={r}>{r}</option>)}</select></label></div>
         <label className="check"><input type="checkbox" checked={!!s.pauseReports} onChange={(e) => act({ type: 'pauseReports', value: e.target.checked })} />Pause Play when a search returns names</label>
       </Section>
+      <ScoutInterest />
       <Tabs value={view} onChange={setView} items={['Prospects', 'League', 'Shortlist']} />
       <div className="row head"><span className="who">Player</span><span className="col">Est.</span><span className="col wide-col">Pot.</span><span className="col">Seen</span></div>
       {known.map(({ d, p }) => {

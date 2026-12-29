@@ -7,7 +7,7 @@ import { members } from '../src/sim/squad';
 import { renewalRefusal, walkedOut, wishOf } from '../src/sim/personality';
 import { COVERAGE, ROLE_LINE, TALK } from '../src/sim/rules';
 import { ovr } from '../src/sim/ratings';
-import { roundWage, signTrialError, wageDemand, windowOpen } from '../src/sim/market';
+import { move, roundWage, signTrialError, wageDemand, windowOpen } from '../src/sim/market';
 import { dayOfSeason } from '../src/sim/money';
 import type { GameState } from '../src/sim/types';
 
@@ -20,7 +20,10 @@ function walkout(seed: number, skill: number) {
   p.born = s.day - 24 * 364; p.skills = p.skills.map(() => skill); p.contract!.until = s.season; p.trust = 0;
   p.chances = { club: s.userClub, minutes: Array(TALK.sustained).fill(0) };
   expect(renewalRefusal(s, p)).not.toBeNull();
-  return { s: parseSave(serialize(fullSeasonEnd(s))), id: p.id };
+  const next = fullSeasonEnd(s);
+  // CONTROLLED: a computer club may take him at the rollover. These checks are about an unattached player.
+  if (next.people[p.id].clubId) move(next, next.people[p.id], null, 'free', 0);
+  return { s: parseSave(serialize(next)), id: p.id };
 }
 
 /** A copy of the state at the given day, so one test cannot disturb another. */

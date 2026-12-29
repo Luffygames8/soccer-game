@@ -16,6 +16,7 @@ import type { Person } from '../sim/types';
 import { Portrait } from './art';
 import { DevelopmentPlan } from './Plan';
 import { CareerStory } from './Story';
+import { PlayerInterest } from './Interest';
 import { Header, Section, Stats, Tabs, useGame } from './common';
 import { ability, dateLabel, moneyEstimate, name, playerAge, seasonLabel } from './view';
 
@@ -336,6 +337,8 @@ export function Player({ id }: { id: string }) {
               </>}
             </div>
           )}
+
+          {!retired && !mine && <PlayerInterest person={p} />}
 
           {mine && (
             <>
