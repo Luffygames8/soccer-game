@@ -1,6 +1,6 @@
 # Matches, tactics, clubs and history
 
-**Awaiting review.** Branch `claude/project-thread-hsh0dq`, cut from `4912c43`. Rules version 11 and save schema 16 are unchanged. A career that uses neither new choice plays out byte for byte as before (`tests/parity.test.ts`, both legacy lanes, nothing re-recorded).
+**Awaiting review.** Branch `claude/project-thread-hsh0dq`, cut from `4912c43`, with `3bdeb19` merged in. Rules version 11 and save schema 16 are unchanged. A career that uses neither new choice plays out byte for byte as before (`tests/parity.test.ts`, both legacy lanes, nothing re-recorded).
 
 ## What was built
 
@@ -75,7 +75,7 @@ A separate Opus agent (self-reported `claude-opus-5-6`, run as a general-purpose
 
 - Unit tests: 545 passed, 1 skipped, run with a 60-second limit. At the default 5 seconds, `projects.test.ts` "cannot be bought again after rollovers" timed out once on the untouched baseline, on a slow container.
 - `npm run e2e`, `npm run e2e:two-league`, `scripts/e2e-insight.mjs` and `tools/review/phone.mjs` (Chromium). `e2e` first failed here: the match orders pushed the lineup too far down the Squad screen, so they now sit below the bench. It then timed out once while two long simulations shared the machine, and passed when run alone.
-- **`tests/parity-late.longrun.ts` fails, and also fails on `4912c43` without this work.** The stored snapshot is out of date there: 17 of 24 hashes differ. All 24 hashes from this branch equal those from `4912c43` (seeds 1-3, one and two leagues, years 1, 3, 10 and 25), so nothing here changed those careers. The snapshot was not re-recorded. Whoever owns the rival recruitment closeout should confirm that its changes explain the difference, then record it.
+- Late careers (`tests/parity-late.longrun.ts`): all 24 hashes from this branch (seeds 1-3, one and two leagues, years 1, 3, 10 and 25) equal those from `4912c43` and the snapshot recorded in `3bdeb19`. This branch was cut one commit before that snapshot; `3bdeb19` is now merged in.
 
 ## Limits
 
