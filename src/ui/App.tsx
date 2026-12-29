@@ -60,7 +60,14 @@ export function App() {
   }, [adopt, commit]);
 
   const route = stack[stack.length - 1];
-  useLayoutEffect(() => { if (main.current) main.current.scrollTop = restore.current; restore.current = 0; }, [stack]);
+  const shown = useRef(stack);
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = restore.current;
+    restore.current = 0;
+    // The button that was pressed is gone, so keyboard and screen reader focus moves to the new screen.
+    if (shown.current !== stack && document.activeElement === document.body) main.current?.focus({ preventScroll: true });
+    shown.current = stack;
+  }, [stack]);
 
   if (blocked) return (
     <main className="screen">
@@ -85,6 +92,8 @@ export function App() {
   if (!state) return <main className="screen"><p className="empty">Opening your career…</p></main>;
 
   const go = (r: Route) => {
+    // Second tap of a double tap on Play: a card that has just appeared must not whisk the manager off to a player.
+    if (r.name === 'player' && route.name === 'home' && Date.now() - lastSlow.current < 500) return;
     scrolls.current[stack.length - 1] = main.current?.scrollTop ?? 0;
     if (TABS.some(([t]) => t === r.name)) setStack([r]);
     else setStack([...stack, r]);
@@ -137,9 +146,9 @@ export function App() {
   return (
     <GameContext.Provider value={{ s: state, act, go, back, tab, newCareer, loadState: (s) => { tabs.current = {}; commit(s); } }}>
       <div className="app">
-        <main ref={main} className="screen">{page()}</main>
+        <main ref={main} className="screen" tabIndex={-1}>{page()}</main>
         {notice && <button className="toast" role="alert" onClick={() => setNotice('')}>{notice} <span>Dismiss</span></button>}
-        <nav>
+        <nav aria-label="Main">
           {TABS.map(([t, label]) => (
             <button key={t} aria-current={root === t ? 'page' : undefined} onClick={() => go({ name: t })}><Icon name={t} />{label}</button>
           ))}

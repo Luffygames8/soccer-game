@@ -7,9 +7,9 @@ import { veteranCareer } from '../sim/fixtures';
 import type { Delegation } from '../sim/types';
 import { DOMESTIC, leagueOf, marketOf } from '../sim/leagues';
 import { Crest } from './art';
-import { Header, PlayerRow, Section, Stats, Tabs, TEST_WORLD, openRealCareer, openTestWorld, useGame } from './common';
+import { Header, PlayerRow, RowHead, Section, Stats, Tabs, TEST_WORLD, openRealCareer, openTestWorld, useGame } from './common';
 import { TableRows } from './Home';
-import { dateLabel, seasonLabel } from './view';
+import { count, dateLabel, seasonLabel } from './view';
 
 export function TablePage() {
   const { s, go, tab } = useGame();
@@ -19,6 +19,7 @@ export function TablePage() {
     <>
       <Header title="League table" sub={s.leagues ? `${league?.name ?? 'Your league'} · ${seasonLabel(s.season)}` : undefined}>back</Header>
       <TableRows full league={league?.id} />
+      {!league && <p className="meta pad">Tap a club for its results and squad.</p>}
       {s.leagues && <Tabs value={league?.name ?? 'Your league'} onChange={setShown} items={['Your league', ...s.leagues.map((l) => l.name)]} />}
       {league && (
         <>
@@ -36,6 +37,8 @@ export function TablePage() {
     </>
   );
 }
+
+const MATCH = ['Min', 'G', 'A', 'Rating'];
 
 export function Match({ id }: { id: string }) {
   const { s, go, back } = useGame();
@@ -64,8 +67,8 @@ export function Match({ id }: { id: string }) {
       {r.notes.length > 0 && <ul className="notes">{r.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       {r.players.length ? [s.userClub === f.away ? f.away : f.home, s.userClub === f.away ? f.home : f.away].map((c) => (
         <Section key={c} title={`${s.clubs[c].short} ratings`}>
-          <div className="row head"><span className="who">Player</span><span className="col">Min</span><span className="col">G</span><span className="col">A</span><span className="col">Rating</span></div>
-          {r.players.filter((m) => m.clubId === c).map((m) => <PlayerRow key={m.personId} person={s.people[m.personId]} sub={m.started ? m.role : `${m.role} sub`} cols={[m.minutes, m.goals, m.assists, m.rating.toFixed(1)]} />)}
+          <RowHead heads={MATCH} tight />
+          {r.players.filter((m) => m.clubId === c).map((m) => <PlayerRow key={m.personId} person={s.people[m.personId]} sub={m.started ? m.role : `${m.role} sub`} cols={[m.minutes, m.goals, m.assists, m.rating.toFixed(1)]} heads={MATCH} tight />)}
         </Section>
       )) : <p className="meta pad">Player detail for past seasons is kept as season totals.</p>}
       <div className="sticky"><button className="primary" onClick={abroad ? back : () => go({ name: 'home' })}>{abroad ? 'Back' : 'Continue'}</button></div>
@@ -107,7 +110,7 @@ export function AwardPage({ id }: { id: string }) {
       {a.note && <p className="meta pad">{a.note}</p>}
       {a.candidates.map((c, i) => (
         <article key={c.personId} className={a.winners.includes(c.personId) ? 'card honour' : 'card'}>
-          <PlayerRow person={s.people[c.personId]} sub={`${s.clubs[c.clubId].short} · ${c.goals} goals · ${c.assists} assists · ${c.minutes} mins`} cols={[c.total.toFixed(2)]} />
+          <PlayerRow person={s.people[c.personId]} sub={`${s.clubs[c.clubId].short} · ${count(c.goals, 'goal')} · ${count(c.assists, 'assist')} · ${c.minutes} mins`} cols={[c.total.toFixed(2)]} />
           <Stats items={groups.map((g) => [c.shares[g].toFixed(1), `${GROUP_NAMES[g]} ${VOTE_SHARES[g] * 100}%`])} />
           <p className="meta">Merit {c.merit.toFixed(1)}{i > 0 ? ` · ${(a.candidates[0].total - c.total).toFixed(2)} behind first` : ''}</p>
         </article>
@@ -116,6 +119,14 @@ export function AwardPage({ id }: { id: string }) {
     </>
   );
 }
+
+/** What happens while each box is ticked. */
+const WHAT: Record<keyof Delegation, string> = {
+  lineup: 'Staff pick the side for every match.', interviews: 'Staff answer the press and your players. No promises are made.',
+  contracts: 'Staff decide at season end who is renewed or promoted. Off, contracts you do not renew run out, and academy players you do not promote leave at 19.',
+  training: 'Reviewed at the first training. Plans you set yourself are left alone.', squad: 'Between seasons, staff promote or sign players to fill gaps in the squad.',
+  offers: 'Offers no longer pause play. Any you leave unanswered lapse.', coaching: 'Staff name the academy players who get extra coaching.',
+};
 
 export function Settings() {
   const { s, act, newCareer, loadState, go } = useGame();
@@ -140,7 +151,7 @@ export function Settings() {
       )}
       <Section title="Delegate to staff">
         {(Object.keys(labels) as (keyof Delegation)[]).filter((k) => (k !== 'training' || planned(s)) && (k !== 'coaching' || s.rules >= 3)).map((k) => (
-          <label key={k} className="check"><input type="checkbox" checked={k === 'coaching' ? coachingDelegated(s) : !!s.delegation[k]} onChange={(e) => act({ type: 'delegate', key: k, value: e.target.checked })} />{labels[k]}</label>
+          <label key={k} className="check"><input type="checkbox" checked={k === 'coaching' ? coachingDelegated(s) : !!s.delegation[k]} onChange={(e) => act({ type: 'delegate', key: k, value: e.target.checked })} /><span>{labels[k]}<small className="under">{WHAT[k]}</small></span></label>
         ))}
       </Section>
       <Section title="Save">

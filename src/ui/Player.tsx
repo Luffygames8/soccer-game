@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { FAMILIES, FAMILY_NAMES, FAMILY_SKILLS, MONEY, ROLE_NAMES, ROLE_WEIGHTS, SKILLS, TALK, YOUTH } from '../sim/rules';
 import { talksOn, WISH_TEXT, wishOf } from '../sim/personality';
 import { youthLine, youthNudge, youthOn, youthRating } from '../sim/youth';
@@ -211,6 +211,20 @@ export function Player({ id }: { id: string }) {
     if (retry !== null && wasPaused.current === null) pauseNote.current?.focus();
     wasPaused.current = retry;
   }, [retry]);
+  // Signing, promoting or renewing swaps the buttons under the thumb: the second tap of a double tap must not press the new one.
+  const standing = `${p.clubId}:${p.squad}:${p.contract?.until}`;
+  const lastStanding = useRef(standing);
+  const tap = useRef({ x: 0, y: 0 });
+  const swapped = useRef({ x: 0, y: 0, at: 0 });
+  useLayoutEffect(() => {
+    if (lastStanding.current !== standing) swapped.current = { ...tap.current, at: Date.now() };
+    lastStanding.current = standing;
+  }, [standing]);
+  const secondTap = (e: MouseEvent) => {
+    const was = swapped.current;
+    if (Date.now() - was.at < 500 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 24) e.stopPropagation();
+    tap.current = { x: e.clientX, y: e.clientY };
+  };
   const scout = s.scouts.find((x) => !s.assignments.some((y) => y.scoutId === x.id));
   const scoutError = scout ? assignmentError(s, scout.id, id, null) : 'Both scouts are busy';
 
@@ -303,7 +317,7 @@ export function Player({ id }: { id: string }) {
           {(mine || retired) && s.clubs && inducted(s, id, s.userClub) && <div className="card honour"><p>Member of the {s.clubs[s.userClub].short} Hall of Fame.</p></div>}
 
           {!retired && !mine && (
-            <div className="actions">
+            <div className="actions" onClickCapture={secondTap}>
               <button className="secondary" onClick={() => act({ type: 'shortlist', personId: id })}>{d?.shortlisted ? 'Remove from shortlist' : 'Shortlist'}</button>
               <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · {tripDays(s, s.userClub, where)} days · {gbp(MONEY.assignment)}</button>
               <p className="meta">{scoutError ?? `Report due ${dateLabel(s.day + tripDays(s, s.userClub, where))}.`}</p>
@@ -342,12 +356,8 @@ export function Player({ id }: { id: string }) {
 
           {mine && (
             <>
-              <Wants person={p} />
-              <Section title="Development">
-                <p className="pad">{debut !== undefined ? (debut < 0 ? 'Senior debut came before this career.' : `Senior debut ${dateLabel(debut)}.`) : 'No senior debut yet.'} Trust {Math.round(p.trust)} · Confidence {Math.round(p.confidence)}</p>
-              </Section>
-              {(p.squad === 'senior' || p.squad === 'academy') && <DevelopmentPlan key={id} person={p} />}
-              <div className="actions">
+              {/* Decisions first: the development plan below is long. */}
+              <div className="actions" onClickCapture={secondTap}>
                 {p.squad === 'academy' && <>
                   <FormNote person={p} />
                   <p className="meta">Promotion costs {gbp(roundWage(wageDemand(s, p)))} a week. First-team competition: {incumbents.slice(0, 3).map((x) => `${x.last} (${Math.round(ovr(x))})`).join(', ') || 'none'}. A promotion does not guarantee a start.</p>
@@ -371,6 +381,11 @@ export function Player({ id }: { id: string }) {
                 <button className="secondary" onClick={() => go({ name: 'compare', id, other: best?.id })}>Compare players</button>
                 <button className="secondary" disabled={!!releaseError(s, p)} onClick={() => { if (window.confirm(`Release ${name(p)}? This cannot be undone.${releaseBarsReturn(s, p) ? ' They want to leave, and will not come back this season or next.' : ''}`)) act({ type: 'release', personId: id }); }}>Release</button>
               </div>
+              <Wants person={p} />
+              <Section title="Development">
+                <p className="pad">{debut !== undefined ? (debut < 0 ? 'Senior debut came before this career.' : `Senior debut ${dateLabel(debut)}.`) : 'No senior debut yet.'} Trust {Math.round(p.trust)} · Confidence {Math.round(p.confidence)}</p>
+              </Section>
+              {(p.squad === 'senior' || p.squad === 'academy') && <DevelopmentPlan key={id} person={p} />}
             </>
           )}
         </>
