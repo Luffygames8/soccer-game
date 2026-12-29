@@ -3,7 +3,7 @@ import type { GameState } from './types';
 import { FIXTURE_SCHEMA, SCHEMA } from './generate';
 import { isPrice } from './money';
 import { COACHING, SPONSOR_RANGE, PROJECTS } from './rules';
-import { APPROACH, FAMILIES, FORMATIONS, ROLES, ROUND_DAYS, RULES_VERSION, YEAR, TALK, type Role } from './rules';
+import { APPROACH, FAMILIES, FORMATIONS, ROLES, ROUND_DAYS, RULES_VERSION, YEAR, TALK, WATCH, type Role } from './rules';
 
 export class SaveError extends Error {}
 /** Written by a newer version of the game: it must be left exactly as it is. */
@@ -222,9 +222,13 @@ function check(s: Obj): void {
     fields(d, 'dossier', ['knowledge', 'lastObserved'], ['strength', 'risk']);
     if (d.attrs !== null) need(list(d.attrs, 'dossier').length === 30, 'dossier attributes');
     if (d.estimate !== null) fields(obj(d.estimate, 'dossier'), 'estimate', ['current', 'low', 'high', 'potLow', 'potHigh']);
+    need(d.passed === undefined || (Number.isInteger(d.passed) && (d.passed as number) >= 0 && (d.passed as number) <= day), 'passed player');
     for (const o of rows(d.observations, 'observations')) {
       fields(o, 'observation', ['day', 'minutes', 'knowledge', 'currentMid'], ['scout', 'note', 'source']);
       for (const k of ['current', 'potential']) need(list(o[k], 'observation').length === 2, 'observation range');
+      need(o.match === undefined || str(o.match), 'observation match');
+      need((o.call === undefined) === (o.bar === undefined), 'scout advice');
+      if (o.call !== undefined) need(['sign', 'pass', 'again'].includes(o.call as string) && num(o.bar), 'scout advice');
     }
   }
   const busy = new Set<unknown>();
@@ -234,6 +238,8 @@ function check(s: Obj): void {
     fields(a, 'assignment', ['start', 'due'], ['id']);
     need(scoutIds.includes(a.scoutId), 'assignment scout');
     personOrNull(a.personId, 'assignment');
+    if (a.visit === undefined) continue;
+    need(typeof a.personId === 'string' && Number.isInteger(a.visit) && (a.visit as number) >= 1 && (a.visit as number) <= WATCH.visits, 'watching brief');
   }
 
   checkLeagues(s, clubIds as string[], clubs, people, club, person);

@@ -5,7 +5,7 @@ import { youthLine, youthNudge, youthOn, youthRating } from '../sim/youth';
 import { gbp } from '../sim/money';
 import { tripDays } from '../sim/projects';
 import { NAMES } from '../sim/data';
-import { assignmentError } from '../sim/scout';
+import { assignmentError, watching } from '../sim/scout';
 import { offerLimit, pauseError, promoteError, publicSignError, registerError, releaseBarsReturn, releaseError, renewError, retryDay, roundWage, wageDemand, windowOpen } from '../sim/market';
 import { members } from '../sim/squad';
 import { nextFixture } from '../sim/season';
@@ -18,6 +18,7 @@ import { DevelopmentPlan } from './Plan';
 import { CareerStory } from './Story';
 import { PlayerInterest } from './Interest';
 import { Header, Section, Stats, Tabs, useGame } from './common';
+import { AdviceCard, CALL_WORD, Decision, ScoutRows } from './Watch';
 import { ability, dateLabel, moneyEstimate, name, playerAge, seasonLabel } from './view';
 
 /** A binding figure, to the penny: the short form would round a wage a manager is about to commit. */
@@ -172,6 +173,7 @@ function Career({ person }: { person: Person }) {
               <p className="meta">{dateLabel(o.day)} · {o.scout}{i === 0 ? ' · original report' : ''} · {o.minutes} minutes seen</p>
               <p>Current {o.current[0]}–{o.current[1]} · potential {o.potential[0]}–{o.potential[1]} · {Math.round(o.knowledge * 100)}% known</p>
               <p>{o.note}</p>
+              {o.call && <p><b>Advised: {CALL_WORD[o.call]}</b></p>}
             </div>
           ))}
         </Section>
@@ -226,7 +228,9 @@ export function Player({ id }: { id: string }) {
     && s.transfers.some((t) => t.personId === id && t.to === s.userClub);
   const where = abroad ? s.leagues!.find((l) => l.id === p.league)!.region : NAMES[p.nat].region;
 
-  const call = !a.own && d?.estimate
+  const watch = watching(s);
+  const passed = watch && d?.passed !== undefined;
+  const call = !watch && !a.own && d?.estimate
     ? d.knowledge < 0.5 ? ['Watch again', 'Too little has been seen to judge.']
       : closed ? null
       : (d.estimate.potLow + d.estimate.potHigh) / 2 >= (best ? ovr(best) + 3 : 60) ? ['Sign', `Upside looks above your current ${p.role}.`]
@@ -285,6 +289,7 @@ export function Player({ id }: { id: string }) {
         <>
           {closed && !retired && <div className="card"><p><b>Cannot be signed from abroad.</b> You can scout and compare.</p></div>}
           {unpicked && <div className="card urgent"><p><b>Not in your lineup.</b> You pick the team, so they will not start unless you choose them.</p><button className="secondary wide" onClick={() => go({ name: 'squad' })}>Open Squad</button></div>}
+          {watch && !mine && !retired && <AdviceCard person={p} closed={closed} />}
           {call && !retired && <div className="card"><p><b className="verdict">{call[0]}</b> {call[1]}</p></div>}
           {!retired && <Stats items={[[a.currentLabel, a.own ? 'Ability' : 'Current est.'], [a.potentialLabel, 'Potential range'],
             mine ? [`${Math.round(p.fitness)}%`, p.injuredUntil > s.day ? `Injured ${p.injuredUntil - s.day}d` : 'Fitness'] : [a.knowledge === null ? '—' : `${Math.round(a.knowledge * 100)}%`, 'Knowledge']]} />}
@@ -304,9 +309,11 @@ export function Player({ id }: { id: string }) {
 
           {!retired && !mine && (
             <div className="actions">
-              <button className="secondary" onClick={() => act({ type: 'shortlist', personId: id })}>{d?.shortlisted ? 'Remove from shortlist' : 'Shortlist'}</button>
-              <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · {tripDays(s, s.userClub, where)} days · {gbp(MONEY.assignment)}</button>
-              <p className="meta">{scoutError ?? `Report due ${dateLabel(s.day + tripDays(s, s.userClub, where))}.`}</p>
+              <button className="secondary" onClick={() => act({ type: 'shortlist', personId: id })}>{d?.shortlisted && !passed ? 'Remove from shortlist' : 'Shortlist'}</button>
+              {watch ? <ScoutRows person={p} where={where} /> : <>
+                <button className="secondary" disabled={!!scoutError} onClick={() => act({ type: 'scout', scoutId: scout!.id, personId: id, region: null })}>{d ? 'Scout again' : 'Scout'} · {tripDays(s, s.userClub, where)} days · {gbp(MONEY.assignment)}</button>
+                <p className="meta">{scoutError ?? `Report due ${dateLabel(s.day + tripDays(s, s.userClub, where))}.`}</p>
+              </>}
               {!closed && <>
               {trial && agreed && <p className="meta">Agreed with {s.clubs[agreed.clubId].short}: joins when the window opens. {exact(agreed.fee)} and {exact(agreed.wage)} a week are set aside.</p>}
               {trial && !agreed && <>
@@ -335,6 +342,7 @@ export function Player({ id }: { id: string }) {
                 {s.bids.filter((b) => b.personId === id && b.buyer === s.userClub).slice(-1).map((b) => <p key={b.id} className="meta">Last offer: {b.status}. {b.reason}</p>)}
               </>}
               </>}
+              {watch && <Decision person={p} />}
             </div>
           )}
 

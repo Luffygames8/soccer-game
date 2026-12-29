@@ -121,9 +121,10 @@ export function sight(s: GameState, clubId: string): (p: Person) => number {
 }
 
 /**
- * Players a club's staff pass over. The manager's own keep off the shortlist. Under rules 11 other clubs cannot
+ * Players a club's staff pass over. The manager's own keep off the shortlist and
+ * anyone the manager has passed on. Under rules 11 other clubs cannot
  * know it, and also never see a free agent who is still in the game only because the manager shortlisted him.
  */
 export const leftForManager = (s: GameState, clubId: string, p: Person, sameMarket: boolean): boolean =>
   s.rules >= 11 && clubId !== s.userClub ? p.squad === 'free' && p.unattachedSeasons > 2
-    : !!s.dossiers[p.id]?.shortlisted && sameMarket;
+    : (!!s.dossiers[p.id]?.shortlisted || s.dossiers[p.id]?.passed !== undefined) && sameMarket;
