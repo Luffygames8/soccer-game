@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, type KeyboardEvent, type ReactNode } from 'react';
 import type { Command } from '../sim/commands';
 import type { GameState, Person } from '../sim/types';
 import { Icon, Portrait } from './art';
@@ -37,9 +37,19 @@ export function Header({ title, sub, children }: { title: string; sub?: ReactNod
 }
 
 export function Tabs({ value, onChange, items }: { value: string; onChange: (v: string) => void; items: string[] }) {
+  // One stop for the keyboard; the arrow keys move between tabs.
+  const move = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const at = items.indexOf(value);
+    const to = { ArrowRight: (at + 1) % items.length, ArrowLeft: (at - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    onChange(items[to]);
+    (e.currentTarget.children[to] as HTMLElement).focus();
+  };
   return (
-    <div className="tabs" role="tablist">
-      {items.map((i) => <button key={i} role="tab" aria-selected={value === i} onClick={() => onChange(i)}>{i}</button>)}
+    <div className="tabs" role="tablist" onKeyDown={move}>
+      {items.map((i) => <button key={i} role="tab" aria-selected={value === i} tabIndex={value === i ? 0 : -1} onClick={() => onChange(i)}>{i}</button>)}
     </div>
   );
 }
@@ -52,14 +62,19 @@ export const Stats = ({ items }: { items: [ReactNode, string][] }) => (
   <dl className="stats">{items.map(([v, l]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl>
 );
 
-export function PlayerRow({ person, lead, sub, cols, active, onClick }: { person: Person; lead?: ReactNode; sub?: ReactNode; cols?: ReactNode[]; active?: boolean; onClick?: () => void }) {
+/** Column headings, read out beside each figure by a screen reader. `tight` fits four short columns on a narrow phone. */
+export const RowHead = ({ lead, who = 'Player', heads, tight }: { lead?: string; who?: string; heads: string[]; tight?: boolean }) => (
+  <div className={`row head${tight ? ' tight' : ''}`} aria-hidden="true">{lead && <span className="lead">{lead}</span>}<span className="who">{who}</span><span className="cols">{heads.map((h) => <span key={h} className="col">{h}</span>)}</span></div>
+);
+
+export function PlayerRow({ person, lead, sub, cols, heads, tight, active, expanded, onClick }: { person: Person; lead?: ReactNode; sub?: ReactNode; cols?: ReactNode[]; heads?: string[]; tight?: boolean; active?: boolean; expanded?: boolean; onClick?: () => void }) {
   const { s, go } = useGame();
   return (
-    <button className={`row${active ? ' active' : ''}`} onClick={onClick ?? (() => go({ name: 'player', id: person.id }))}>
+    <button className={`row${active ? ' active' : ''}${tight ? ' tight' : ''}`} aria-expanded={expanded} onClick={onClick ?? (() => go({ name: 'player', id: person.id }))}>
       {lead !== undefined && <span className="lead">{lead}</span>}
       <Portrait person={person} years={playerAge(s, person)} club={person.clubId ? s.clubs[person.clubId] : null} />
       <span className="who"><b>{person.first[0]}. {person.last}</b>{sub && <small>{sub}</small>}</span>
-      {cols?.map((c, i) => <span key={i} className="col">{c}</span>)}
+      {cols && <span className="cols">{cols.map((c, i) => <span key={i} className="col">{heads && <span className="sr">{heads[i]} </span>}{c}</span>)}</span>}
     </button>
   );
 }

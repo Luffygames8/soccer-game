@@ -12,7 +12,7 @@ import { DOMESTIC, leagueOf } from '../sim/leagues';
 import { academyRecognition, alumni, appearances, creditDay, goalsScored } from '../sim/careers';
 import { youthLeaders, youthLine, youthOn, youthRating, youthTable } from '../sim/youth';
 import { Portrait, Stadium } from './art';
-import { Header, PlayerRow, Section, Stats, Tabs, useGame } from './common';
+import { Header, PlayerRow, RowHead, Section, Stats, Tabs, useGame } from './common';
 import { story } from './Story';
 import { ability, name, playerAge, seasonLabel, shortName, dateLabel } from './view';
 
@@ -179,8 +179,8 @@ function Competition() {
         </table>
       </Section>
       <Section title="Your players this season">
-        {squad.length > 0 && <div className="row head"><span className="who">Player · apps, minutes</span><span className="col">G</span><span className="col">A</span><span className="col">Avg</span></div>}
-        {squad.map(({ p, line }) => <PlayerRow key={p.id} person={p} sub={`${line.apps} ${line.apps === 1 ? 'app' : 'apps'} · ${line.minutes} min`} cols={[line.goals, line.assists, youthRating(line).toFixed(1)]} />)}
+        {squad.length > 0 && <RowHead who="Player · apps, minutes" heads={['G', 'A', 'Avg']} tight />}
+        {squad.map(({ p, line }) => <PlayerRow key={p.id} person={p} sub={`${line.apps} ${line.apps === 1 ? 'app' : 'apps'} · ${line.minutes} min`} cols={[line.goals, line.assists, youthRating(line).toFixed(1)]} heads={['Goals', 'Assists', 'Average mark']} tight />)}
         {!squad.length && <p className="empty">No academy matches played yet.</p>}
       </Section>
       <Section title="League leaders">
@@ -272,7 +272,7 @@ export function Academy() {
       {view === 'Prospects' && <>
         <Coaching />
         <div className="row head"><span className="who">Player</span><span className="col">Age</span><span className="col">OVR</span><span className="col wide-col">Pot.</span></div>
-        {kids.map((p) => <PlayerRow key={p.id} person={p} sub={p.role} cols={[playerAge(s, p), Math.round(ovr(p)), <span className="range">{ability(s, p).potentialLabel}</span>]} />)}
+        {kids.map((p) => <PlayerRow key={p.id} person={p} sub={p.role} cols={[playerAge(s, p), Math.round(ovr(p)), <span className="range">{ability(s, p).potentialLabel}</span>]} heads={['Age', 'Ability', 'Potential']} />)}
         {kids[0] && <p className="note">Coach: {ready[0] ? `${ready[0].last} could handle senior minutes.` : `${kids[0].last} leads the group but needs more time.`}</p>}
         {!kids.length && <p className="empty">New players arrive at the end of each season. You can also sign trialists from Scout.</p>}
         {kids[0] && <div className="sticky"><button className="primary" disabled={!!promoteError(s, ready[0] ?? kids[0])} onClick={() => go({ name: 'player', id: (ready[0] ?? kids[0]).id })}>Review promotion</button></div>}

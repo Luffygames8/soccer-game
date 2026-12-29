@@ -1,14 +1,16 @@
+import { useState } from 'react';
 import { FORMATIONS, LAST_DAY, TALK, YEAR } from '../sim/rules';
 import { fairTalks } from '../sim/personality';
 import { blocking, expiringContracts } from '../sim/decisions';
 import { table } from '../sim/table';
 import { DOMESTIC, leagueOf } from '../sim/leagues';
 import { nextFixture } from '../sim/season';
+import { windowOpen } from '../sim/market';
 import { lineupProblems } from '../sim/squad';
 import { gbp, spendable } from '../sim/money';
 import { Crest, Stadium } from './art';
 import { PlayerRow, Section, Stats, useGame } from './common';
-import { dateLabel, ordinal, weekLabel } from './view';
+import { count, dateLabel, daysLeft, ordinal, playerAge, weekLabel } from './view';
 
 export function TableRows({ full, league }: { full?: boolean; league?: string }) {
   const { s, go } = useGame();
@@ -22,8 +24,8 @@ export function TableRows({ full, league }: { full?: boolean; league?: string })
         {(full ? rows : rows.slice(from, from + 3)).map((r) => (
           <tr key={r.clubId} className={r.clubId === s.userClub ? 'active' : ''}>
             <td>{rows.indexOf(r) + 1}</td>
-            <td className="left">{league && league !== DOMESTIC
-              ? <button className="club-cell club-link" aria-label={`${s.clubs[r.clubId].name}: results and squad`} onClick={() => go({ name: 'club-view', id: r.clubId })}><Crest club={s.clubs[r.clubId]} size={20} /><span>{s.clubs[r.clubId].short}</span></button>
+            <td className="left">{full
+              ? <button className="club-cell club-link" aria-label={`${s.clubs[r.clubId].name}: ${r.clubId === s.userClub ? 'results and fixtures' : 'results and squad'}`} onClick={() => go({ name: 'club-view', id: r.clubId })}><Crest club={s.clubs[r.clubId]} size={20} /><span>{s.clubs[r.clubId].short}</span></button>
               : <span className="club-cell"><Crest club={s.clubs[r.clubId]} size={20} />{s.clubs[r.clubId].short}</span>}</td>
             <td>{r.played}</td>{full && <><td>{r.won}</td><td>{r.drawn}</td><td>{r.lost}</td></>}
             <td>{r.gd > 0 ? `+${r.gd}` : r.gd}</td><td><b>{r.points}</b></td>
@@ -43,7 +45,9 @@ function consequence(choice: string, staffPick: boolean, weighed: boolean) {
 }
 
 export function Home() {
-  const { s, act, go } = useGame();
+  const { s, act, go, tab } = useGame();
+  const [, setSquadView] = tab('squad', 'Lineup');
+  const [inboxShown, setInboxShown] = tab('inbox', 'few');
   const club = s.clubs[s.userClub];
   const rows = table(s);
   const rank = rows.findIndex((r) => r.clubId === s.userClub);
@@ -62,7 +66,8 @@ export function Home() {
   // The inbox shows three items, so a recent arrival from abroad is named here until their debut.
   const arrivals = s.leagues ? s.transfers.filter((t) => t.to === s.userClub && t.from && leagueOf(s, t.from) !== DOMESTIC && s.day - t.day <= 28
     && s.people[t.personId].clubId === s.userClub && s.people[t.personId].debut[s.userClub] === undefined) : [];
-  const inbox = [...s.inbox].sort((a, b) => a.rank - b.rank || b.day - a.day).slice(0, 3);
+  const messages = [...s.inbox].sort((a, b) => a.rank - b.rank || b.day - a.day);
+  const inbox = inboxShown === 'all' ? messages : messages.slice(0, 3);
   const last = [...s.fixtures].reverse().find((f) => f.result && (f.home === s.userClub || f.away === s.userClub) && f.season === s.season);
   const summary = s.history.at(-1);
   const home = next?.home === s.userClub;
@@ -75,7 +80,30 @@ export function Home() {
     if (!link) return;
     const [kind, id] = link.split(':');
     if (kind === 'player' || (kind === 'scout' && id)) go({ name: 'player', id });
-    else go({ name: kind as 'scout' | 'academy' });
+    else {
+      // The only message about the squad is the one on contracts running out.
+      if (kind === 'squad') setSquadView('Contracts');
+      go({ name: kind as 'squad' | 'scout' | 'academy' });
+    }
+  };
+
+  const leaves = windowOpen(s) ? 'now' : 'when the window opens, if the deal still stands then';
+  /** What came of asking for more, so the card does not just vanish. */
+  const [answered, setAnswered] = useState('');
+  const sales = s.bids.filter((b) => b.status === 'agreed' && b.seller === s.userClub);
+  /** A sale cannot be taken back, so one stray tap must not make it. */
+  const sell = (b: (typeof offers)[number]) => {
+    const p = s.people[b.personId];
+    if (window.confirm(`Sell ${p.first} ${p.last} to ${s.clubs[b.buyer].short} for ${gbp(b.fee)}?\n\nThey leave ${leaves}. This cannot be undone.`)) act({ type: 'answerBid', bidId: b.id, answer: 'accept' });
+  };
+  const higher = (b: (typeof offers)[number]) => Math.round((b.fee * 1.15) / 100_000) * 100_000;
+  const ask = (b: (typeof offers)[number]) => {
+    const p = s.people[b.personId], club = s.clubs[b.buyer].short;
+    if (window.confirm(`Ask ${club} for ${gbp(higher(b))} for ${p.first} ${p.last}?\n\nIf they agree, the sale is made and ${p.last} leaves ${leaves}. If not, the offer is gone.`)) {
+      const next = act({ type: 'answerBid', bidId: b.id, answer: 'counter', counter: higher(b) });
+      const now = next?.bids.find((x) => x.id === b.id);
+      if (now) setAnswered(now.status === 'withdrawn' ? `${p.first} ${p.last} stays. ${now.reason}.` : `${club} agreed to pay ${gbp(now.fee)} for ${p.first} ${p.last}.`);
+    }
   };
 
   return (
@@ -89,17 +117,19 @@ export function Home() {
 
       {offers.map((b) => (
         <div key={b.id} className="card urgent">
-          <p><b>{s.clubs[b.buyer].short} offer {gbp(b.fee)}</b> for {s.people[b.personId].first} {s.people[b.personId].last}. Answer by {dateLabel(b.deadline)}: {Math.max(0, b.deadline - s.day)} days left, then it lapses.</p>
+          <p><b>{s.clubs[b.buyer].short} offer {gbp(b.fee)}</b> for {s.people[b.personId].first} {s.people[b.personId].last}. Answer by {dateLabel(b.deadline)}: {daysLeft(s, b.deadline)}, then it lapses.</p>
           <p className="meta">{b.reason}</p>
+          <PlayerRow person={s.people[b.personId]} sub={`${s.people[b.personId].role} · age ${playerAge(s, s.people[b.personId])} · open player`} cols={[<span aria-hidden="true">›</span>]} />
           <div className="btn-row">
-            <button className="secondary" onClick={() => act({ type: 'answerBid', bidId: b.id, answer: 'accept' })}>Accept</button>
-            {!b.countered && <button className="secondary" onClick={() => act({ type: 'answerBid', bidId: b.id, answer: 'counter', counter: Math.round((b.fee * 1.15) / 100_000) * 100_000 })}>Ask {gbp(Math.round((b.fee * 1.15) / 100_000) * 100_000)}</button>}
+            <button className="secondary" onClick={() => sell(b)}>Accept</button>
+            {!b.countered && <button className="secondary" onClick={() => ask(b)}>Ask {gbp(higher(b))}</button>}
             <button className="secondary" onClick={() => act({ type: 'answerBid', bidId: b.id, answer: 'decline' })}>Decline</button>
           </div>
+          {!b.countered && <p className="meta">Asking for more settles it: they pay and sign the player, or walk away.</p>}
         </div>
       ))}
       {decisions.map((d) => {
-        const due = <p className="meta">Answer by {dateLabel(d.decision!.deadline)}: {Math.max(0, d.decision!.deadline - s.day)} days left, then staff handle it.</p>;
+        const due = <p className="meta">Answer by {dateLabel(d.decision!.deadline)}: {daysLeft(s, d.decision!.deadline)}, then staff handle it.</p>;
         const answer = (choice: string) => act({ type: 'decide', storyId: d.id, choice });
         if (d.type !== 'talk') return (
           <div key={d.id} className="card urgent">
@@ -130,6 +160,8 @@ export function Home() {
         </button>
       ))}
 
+      {answered && <p className="note" role="status">{answered}</p>}
+      {sales.length > 0 && <p className="meta pad">Agreed sales, to complete when the window opens: {sales.map((b) => `${s.people[b.personId].last} to ${s.clubs[b.buyer].short} (${gbp(b.fee)})`).join(', ')}.</p>}
       {queued.length > 0 && <p className="meta pad">Agreed, joining when the window opens: {queued.map((x) => `${s.people[x.personId].last} (${gbp(x.fee)})`).join(', ')}. Their fees and wages are set aside.</p>}
 
       {arrivals.map((t) => (
@@ -154,7 +186,7 @@ export function Home() {
 
       {next && opponent ? (
         <div className="fixture">
-          <div className="versus"><Crest club={club} size={44} /><div><h2>{club.short} v {opponent.short}</h2><p className="meta">League · Round {next.round + 1} of 14 · {home ? 'Home' : 'Away'} · {dateLabel(next.day)}</p></div><Crest club={opponent} size={44} /></div>
+          <div className="versus"><Crest club={club} size={44} /><div><h2>{club.short} v {opponent.short}</h2><p className="meta">Round {next.round + 1} of 14 · {home ? 'Home' : 'Away'} · {dateLabel(next.day)}</p></div><Crest club={opponent} size={44} /></div>
           {problems.length
             ? <><p className="warn" role="alert">{problems[0]}</p><button className="primary" onClick={() => go({ name: 'squad' })}>Fix lineup</button></>
             : <button className="primary" disabled={pausing.length > 0} onClick={() => {
@@ -168,7 +200,10 @@ export function Home() {
       ) : (
         <div className="fixture">
           <h2 className="center">Season {s.season + 1} is complete</h2>
-          {expiring.length > 0 && <p className="warn">Contracts ending: {expiring.map((p) => p.last).join(', ')}. Renew them from the squad, or let them leave.</p>}
+          {expiring.length > 0 && <>
+            <p className="warn">{count(expiring.length, 'contract')} ending. Open a player to renew, or let them leave.</p>
+            {expiring.map((p) => <PlayerRow key={p.id} person={p} sub={`${p.role} · age ${playerAge(s, p)}`} cols={[<span aria-hidden="true">›</span>]} />)}
+          </>}
           <button className="primary" disabled={pausing.length > 0} onClick={() => {
             act({ type: 'endSeason', letContractsLapse: expiring.length > 0 });
             document.querySelector('.screen')?.scrollTo({ top: 0 });
@@ -192,11 +227,16 @@ export function Home() {
         </Section>
       )}
 
-      {last && <button className="row" onClick={() => go({ name: 'match', id: last.id })}><span className="who"><b>Last match: {s.clubs[last.home].short} {last.result!.home.goals}–{last.result!.away.goals} {s.clubs[last.away].short}</b><small>Report and player ratings</small></span></button>}
+      {last && <button className="row" onClick={() => go({ name: 'match', id: last.id })}><span className="who"><b>Last match: {s.clubs[last.home].short} {last.result!.home.goals}–{last.result!.away.goals} {s.clubs[last.away].short}</b><small>Report and player ratings</small></span><span aria-hidden="true">›</span></button>}
+      <button className="row" onClick={() => go({ name: 'club-view', id: s.userClub })}><span className="who"><b>Results and fixtures</b><small>Your season, match by match</small></span><span aria-hidden="true">›</span></button>
 
       <Section title="League table" action={<button className="link" onClick={() => go({ name: 'table' })}>Full table</button>}><TableRows /></Section>
       <Section title={`Inbox (${s.inbox.length})`} action={<button className="link" onClick={() => go({ name: 'feed' })}>Social feed</button>}>
-        {inbox.map((m) => <button key={m.id} className="row" onClick={() => openLink(m.link)}><span className="who"><b>{m.title}</b><small>{m.body}</small></span><span aria-hidden="true">›</span></button>)}
+        {inbox.map((m) => {
+          const text = <span className="who"><b>{m.title}</b><small>{m.body}</small></span>;
+          return m.link ? <button key={m.id} className="row" onClick={() => openLink(m.link)}>{text}<span aria-hidden="true">›</span></button> : <div key={m.id} className="row">{text}</div>;
+        })}
+        {messages.length > 3 && <button className="link pad" aria-expanded={inboxShown === 'all'} onClick={() => setInboxShown(inboxShown === 'all' ? 'few' : 'all')}>{inboxShown === 'all' ? 'Show fewer messages' : `Show all ${messages.length} messages`}</button>}
         {!inbox.length && <p className="empty">Nothing needs you.</p>}
       </Section>
     </>
