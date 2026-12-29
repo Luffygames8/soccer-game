@@ -821,7 +821,10 @@ async function hiddenFigures(width, height) {
   await button('Play match').waitFor();
   const base = await saved();
   const age = (p) => Math.floor((base.day - p.born) / 364);
-  const people = Object.values(base.people).filter((p) => !p.league && !base.dossiers[p.id]).sort((a, b) => a.id.localeCompare(b.id));
+  // Rows are found by the name they show, so take nobody whose shown name is part of another's.
+  const names = Object.values(base.people).map((p) => `${p.first[0]}. ${p.last}`);
+  const alone = (p) => names.filter((n) => n.includes(`${p.first[0]}. ${p.last}`)).length === 1;
+  const people = Object.values(base.people).filter((p) => alone(p) && !p.league && !base.dossiers[p.id]).sort((a, b) => a.id.localeCompare(b.id));
   const senior = people.find((p) => p.squad === 'senior' && p.clubId !== base.userClub && !p.temporary && !sellError(base, p)).id;
   const trial = (people.find((p) => p.squad === 'pool' && age(p) >= 19) ?? people.find((p) => p.squad === 'pool' && age(p) >= 17)).id;
   // Shortlisting is what lists an unwatched trialist: a file with no estimate.

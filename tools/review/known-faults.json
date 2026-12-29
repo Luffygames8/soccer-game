@@ -1,6 +1,12 @@
 [
   {"screen": "squad-Fitness", "fault": "cut off: Status", "why": "Column heading wider than its column. Reported to the phone-screen work on 2026-12-29."},
   {"screen": "squad-Stats", "fault": "cut off: Starts", "why": "As above."},
-  {"screen": "*", "phone": "small", "fault": "word split across lines in a player or list row", "why": "Long names break inside a word at 320 pixels. Reported to the phone-screen work on 2026-12-29."},
-  {"screen": "table", "phone": "small", "fault": "sideways overflow", "sometimes": true, "why": "The full table needs every one of the 318 pixels a 320 phone gives it, so it overflows in the Chromium build GitHub uses and just fits in an older one. Reported 2026-12-29."}
+  {"screen": "table", "phone": "small", "fault": "sideways overflow", "sometimes": true, "why": "The full table needs every one of the 318 pixels a 320 phone gives it, so it overflows in the Chromium build GitHub uses and just fits in an older one. Reported 2026-12-29."},
+  {"screen": "squad-Lineup", "phone": "small", "fault": "word split across lines in a player or list row", "why": "Long names break inside a word at 320 pixels. Reported to the phone-screen work on 2026-12-29."},
+  {"screen": "squad-Fitness", "phone": "small", "fault": "word split across lines in a player or list row", "why": "Long names break inside a word at 320 pixels. Reported to the phone-screen work on 2026-12-29."},
+  {"screen": "squad-Stats", "phone": "small", "fault": "word split across lines in a player or list row", "why": "Long names break inside a word at 320 pixels. Reported to the phone-screen work on 2026-12-29."},
+  {"screen": "squad-swap", "phone": "small", "fault": "word split across lines in a player or list row", "why": "Long names break inside a word at 320 pixels. Reported to the phone-screen work on 2026-12-29."},
+  {"screen": "academy-Prospects", "phone": "small", "fault": "word split across lines in a player or list row", "why": "Long names break inside a word at 320 pixels. Reported to the phone-screen work on 2026-12-29."},
+  {"screen": "shortlist", "phone": "small", "fault": "word split across lines in a player or list row", "why": "Long names break inside a word at 320 pixels. Reported to the phone-screen work on 2026-12-29."},
+  {"screen": "match", "phone": "small", "fault": "word split across lines in a player or list row", "why": "Long names break inside a word at 320 pixels. Reported to the phone-screen work on 2026-12-29."}
 ]

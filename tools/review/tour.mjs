@@ -20,6 +20,8 @@ const problems=[], visited={}
 // shrink. `sometimes` marks one that depends on the browser build.
 const known=JSON.parse(readFileSync('tools/review/known-faults.json','utf8')).map(k=>({...k,seen:0}))
 const waiting=new Set()
+/** The longest any change took to reach the device, to the nearest look: what a reload has to beat. */
+let slowestSave=0
 
 async function tour(browser,engine,[phone,width,height]){
   const tag=engine+'-'+phone
@@ -46,7 +48,7 @@ async function tour(browser,engine,[phone,width,height]){
   async function look(name){
     where=name
     for(const f of await faults(page)){
-      const k=known.find(k=>k.fault===f&&(k.screen==='*'||k.screen===name)&&(!k.phone||k.phone===phone))
+      const k=known.find(k=>k.fault===f&&k.screen===name&&(!k.phone||k.phone===phone))
       if(k){k.seen++;waiting.add(`${tag} ${name}: ${f}`)}
       else problems.push(`${tag} ${name}: ${f}`)
     }
@@ -55,7 +57,12 @@ async function tour(browser,engine,[phone,width,height]){
   }
   /** Wait for the career on the device to become what the screen has just been told to make it. */
   async function saved(what,test){
-    for(let i=0;i<40;i++){const s=await career();if(test(s))return s;await page.waitForTimeout(100)}
+    const from=Date.now()
+    while(Date.now()-from<4000){
+      const s=await career()
+      if(test(s)){slowestSave=Math.max(slowestSave,Date.now()-from);return s}
+      await page.waitForTimeout(20)
+    }
     throw Error(what+' was not saved')
   }
   async function start(text){
@@ -227,6 +234,7 @@ async function tour(browser,engine,[phone,width,height]){
       await reload()
       await tab('Club');await view('Legacy')
       const honour=s.inductions.find(i=>i.personId===id&&i.clubId===s.userClub)
+      assert.ok(honour||kind!=='honoured','the player due to be honoured was not')
       if(honour){
         const plaque=main.locator('.plaque',{hasText:`${p.first} ${p.last}`})
         assert.equal(await plaque.count(),1,'no plaque for an inducted player')
@@ -279,10 +287,10 @@ try{
   }
   for(const k of known)if(!k.seen&&!k.sometimes)problems.push(`known fault no longer happens, remove it from known-faults.json: ${k.screen} ${k.fault}`)
 }finally{
-  const report={problems:[...new Set(problems)],waiting:[...waiting],visited}
+  const report={problems:[...new Set(problems)],waiting:[...waiting],slowestSaveMs:slowestSave,visited}
   writeFileSync(out+'/tour.json',JSON.stringify(report,null,2))
   await new Promise(resolve=>server.httpServer.close(resolve))
 }
 if(waiting.size)console.log('Reported, not yet fixed:\n'+[...waiting].join('\n'))
 if(problems.length){console.error('FAIL\n'+[...new Set(problems)].join('\n'));process.exitCode=1}
-else console.log('Tour passed:',Object.entries(visited).map(([k,v])=>`${k} ${v.length} screens`).join(', '))
+else console.log('Tour passed:',Object.entries(visited).map(([k,v])=>`${k} ${v.length} screens`).join(', ')+`. Slowest save ${slowestSave} ms.`)

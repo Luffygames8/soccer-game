@@ -60,6 +60,36 @@ After the review of `c5d5d6e`: the phone check fails clipped or covered controls
 
 Limits: phone checks are emulation and cover only Home and Club Projects; `diff.mjs` has no stored baselines; the benchmark compares ten first seasons with 48 tournament matches and supports no tuning.
 
+## Wider automated checks (awaiting review, branch `claude/project-thread-8xa3eh`)
+Answers the check requests in the design handoff on issue #1. No change to `src/`. How each works: `tools/review/README.md`.
+
+| Asked for | Built |
+|---|---|
+| Separate CI job for unit tests and browser suites, `scripts/**` trigger, separate ports | `.github/workflows/game-tests.yml`; every browser check has its own port |
+| Command chains with exact replay | `tools/review/chains.mjs`; all 27 commands must be accepted at least once |
+| Small and large screens; scouting, focus, contract, match, awards, retirement, old saves | `tools/review/tour.mjs`: 44 screens at three sizes, Chromium and WebKit in CI |
+| Old-save migration | `tests/old-saves.test.ts`: a save written by the build of every schema 1–15, played past a rollover |
+| Picture references, reproduced twice, per-frame diffs | `tools/review/visual.mjs` against `c5d5d6e`. Report only. The stored frames could not be downloaded here, so the reference is a commit rebuilt in the same browser. No frame differs |
+| 100-season soak | `tests/soak.longrun.ts`, by hand |
+| Paired cohorts | Already covered by `cohort`, `paired` and `recruit-balance`; nothing added |
+
+Existing browser suites reloaded at once after a tap and failed at random when the save had not landed (seen on GitHub as a lost club project; likely also the lost focus change). They now wait for the stored career. They therefore no longer look for open question 4; the slowest save in the tour here took about 0.2 s.
+
+**Soak, seeds 31–32, 100 seasons.** Books balance, reloads are identical, no squad falls short of cover, and published awards never change.
+
+| | Years 1–25 | 26–50 | 51–75 | 76–100 |
+|---|---|---|---|---|
+| Median senior ability | 67.9 / 67.4 | 68.8 / 68.9 | 68.8 / 68.9 | 68.3 / 67.9 |
+| Lowest computer club cash, £m, mean | 3.5 / 4.2 | 4.7 / 2.6 | 2.8 / 2.6 | 2.9 / 3.6 |
+| Manager's club cash, £m, mean | 12.8 / 16.4 | −1.8 / 8.4 | −17.5 / −1.7 | −20.5 / −4.6 |
+| Most goalkeepers at one club, mean | 5.3 / 4.4 | 6.5 / 5.8 | 6.6 / 6.9 | 6.2 / 6.0 |
+| Save size, mean | 3.3 MB | 6.4 MB | 9.4 MB | 12.4 MB |
+| Time to play a season, mean | 1.2 s | 3.2 s | 5.0 s | 7.6 s |
+
+**For a design decision, nothing changed:** the manager here refuses every offer and leaves the rest to staff. That club goes into debt from year 36 and 54 and stays there with nothing to stop it. No computer club ever did. Save size and season time keep growing with everyone who ever played.
+
+**Audit** (general-purpose agent with the code-auditor brief, requested opus, self-reported `claude-opus-5-6`): two high, four medium and five low findings, all about these checks, all fixed; the fixes were not re-audited. No other specialist was used.
+
 ## Phase 2C: academy and player development
 Built in five checkpoints on issue #1, then audited. A career saved before 2C finishes its season exactly as before (`tests/legacy-lane.test.ts`, hashes recorded from the schema-8 build: never re-record) and takes the new rules at its next rollover. Every new behaviour is gated on `s.rules`.
 

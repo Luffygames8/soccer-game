@@ -23,11 +23,16 @@ test('there is a save from every earlier version', () => {
 });
 
 /** What the documented repairs add or date. Everything else must come through untouched. */
-function withoutRepairs(s: GameState) {
+function withoutRepairs(s: GameState, from: number) {
   const copy = structuredClone(s);
   copy.schema = 0;
-  for (const p of Object.values(copy.people)) { delete p.schooled; delete p.planOwn; delete p.skillStart; }
-  for (const x of copy.coaching ?? []) delete (x as Partial<typeof x>).from;
+  for (const p of Object.values(copy.people)) {
+    if (from < 9) delete p.planOwn;
+    if (from < 14) delete p.schooled;
+    // Only the first schema 15 build's undated comparison is dropped.
+    if (from === 15 && p.skillStart && p.skillStart.day === undefined) delete p.skillStart;
+  }
+  if (from < 5) for (const x of copy.coaching ?? []) delete (x as Partial<typeof x>).from;
   return copy;
 }
 
@@ -37,7 +42,7 @@ test.each(saves)('%s opens, keeps its contents and plays on the same after a rel
   let s = parseSave(text);
   expect(s.schema).toBe(SCHEMA);
   expect(s.rules, 'rules change only at a new season').toBe(raw.rules);
-  expect(withoutRepairs(s)).toEqual(withoutRepairs(raw));
+  expect(withoutRepairs(s, raw.schema)).toEqual(withoutRepairs(raw, raw.schema));
   // Opening twice is opening once.
   expect(serialize(parseSave(serialize(s)))).toBe(serialize(s));
 

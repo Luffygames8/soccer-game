@@ -1,5 +1,5 @@
 // A hundred seasons in one career: does the world stay playable, in balance and small enough to save?
-// Measured and written to test-output/soak.json. The assertions are invariants, never balance targets.
+// Measured and written to test-output/soak-<seed>.json. The assertions are invariants, never balance targets.
 // SEEDS (comma separated) and YEARS shorten or widen a run:
 //   npx vitest run --config vitest.longrun.config.ts tests/soak.longrun.ts --disableConsoleIntercept
 import { expect, test } from 'vitest';

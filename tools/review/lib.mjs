@@ -3,8 +3,10 @@
 /** Everything wrong with the screen now showing: overflow, cut or broken text, and controls a thumb cannot use. */
 export const faults=page=>page.evaluate(()=>{
   const main=document.querySelector('.screen'), bad=[]
+  // Not innerWidth: a phone browser widens that to fit whatever sticks out.
+  const {clientWidth:wide,clientHeight:tall}=document.documentElement
   const text=el=>(el.getAttribute('aria-label')||el.textContent||el.tagName).trim().replace(/\s+/g,' ').slice(0,40)
-  if(main.scrollWidth>main.clientWidth+1||document.documentElement.scrollWidth>innerWidth+1)bad.push('sideways overflow')
+  if(main.scrollWidth>main.clientWidth+1||document.documentElement.scrollWidth>wide+1)bad.push('sideways overflow')
   if(!main.querySelector('h1'))bad.push('no heading')
   const words=main.innerText
   if(/\b(undefined|NaN|Infinity|null)\b|\[object /.test(words))bad.push('broken text: '+/.{0,30}(\b(undefined|NaN|Infinity|null)\b|\[object ).{0,20}/.exec(words)[0])
@@ -25,7 +27,8 @@ export const faults=page=>page.evaluate(()=>{
   for(const el of [...document.querySelectorAll('.screen button, .screen select, .screen input, nav button')]){
     const label=el.closest('label'), target=el.matches('input[type=checkbox]')&&label?label:el
     if(!el.checkVisibility())continue
-    if(!text(el)||(el.matches('select, input')&&!label&&!el.getAttribute('aria-label')))bad.push('no name: '+el.outerHTML.slice(0,60))
+    const named=(el.getAttribute('aria-label')||el.textContent||'').trim()
+    if((el.matches('button')&&!named)||(el.matches('select, input')&&!label&&!el.getAttribute('aria-label')))bad.push('no name: '+el.outerHTML.slice(0,60))
     if(main.contains(el)){
       const r=target.getBoundingClientRect(), box=main.getBoundingClientRect()
       main.scrollTop+=r.top-box.top-(box.height-r.height)/2
@@ -33,9 +36,9 @@ export const faults=page=>page.evaluate(()=>{
     const r=target.getBoundingClientRect()
     // Links beside a section title are the one agreed exception to the 44 pixel target.
     if((r.width<44||r.height<44)&&!el.closest('.section-head'))bad.push(`small target ${Math.round(r.width)}x${Math.round(r.height)}: ${text(el)}`)
-    if(r.left<-1||r.right>innerWidth+1||r.top<-1||r.bottom>innerHeight+1){
+    if(r.left<-1||r.right>wide+1||r.top<-1||r.bottom>tall+1){
       // Something taller than the screen can still be used if its middle shows.
-      if(r.height<innerHeight*0.6||r.left<-1||r.right>innerWidth+1){bad.push('out of reach: '+text(el));continue}
+      if(r.height<tall*0.6||r.left<-1||r.right>wide+1){bad.push('out of reach: '+text(el));continue}
     }
     const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)
     if(!hit||!(target.contains(hit)||hit.contains(target)&&hit===label))bad.push(`covered by ${hit?.tagName}.${hit?.className}: ${text(el)}`)
