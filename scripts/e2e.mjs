@@ -1,7 +1,8 @@
 // Ordinary career through the real UI at phone widths. No debug hooks. Needs `npm run build` first.
 // The browser comes from the pinned `playwright` dev dependency: run `npx playwright install chromium` once.
+// `--figures` runs only the hidden-rating pairs, and `--webkit` uses WebKit; the other steps are written for Chromium.
 import { mkdirSync } from 'node:fs';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { createServer, preview } from 'vite';
 import { patient } from './patient.mjs';
 import { listed, rowOf, shownPlayer } from './players.mjs';
@@ -17,7 +18,7 @@ mkdirSync(shots, { recursive: true });
 // The simulation's own selling rule, so the offer test picks a player whose club will hear one.
 const sim = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
 const { sellError } = await sim.ssrLoadModule('/src/sim/market.ts');
-const browser = await chromium.launch();
+const browser = await (process.argv.includes('--webkit') ? webkit : chromium).launch();
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
 
@@ -1388,19 +1389,21 @@ async function playerTalk(width, height) {
   await context.close();
 }
 
-await beforeCompetition(375, 812);
-await playerTalk(375, 812);
-await playerTalk(430, 932);
 await hiddenFigures(375, 812);
 await hiddenFigures(430, 932);
-await run(375, 812, true);
-await run(430, 932, false);
-await scoutingTrial(375, 812);
-await scoutingTrial(430, 932);
-await developmentPlans(375, 812);
-await developmentPlans(430, 932);
+if (!process.argv.includes('--figures')) {
+  await beforeCompetition(375, 812);
+  await playerTalk(375, 812);
+  await playerTalk(430, 932);
+  await run(375, 812, true);
+  await run(430, 932, false);
+  await scoutingTrial(375, 812);
+  await scoutingTrial(430, 932);
+  await developmentPlans(375, 812);
+  await developmentPlans(430, 932);
+}
 await browser.close();
 await sim.close();
 server.httpServer.close();
-console.log(failures.length ? `FAIL\n${failures.join('\n')}` : 'PASS: 375x812 recruit/counter path (scout out) and 430x932 decline-all path (no scout), plus the desk scouting trial and the hidden-figure pairs at both widths');
+console.log(failures.length ? `FAIL\n${failures.join('\n')}` : process.argv.includes('--figures') ? 'PASS: hidden-figure pairs' : 'PASS: 375x812 recruit/counter path (scout out) and 430x932 decline-all path (no scout), plus the desk scouting trial and the hidden-figure pairs at both widths');
 process.exit(failures.length ? 1 : 0);
