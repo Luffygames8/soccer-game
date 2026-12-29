@@ -30,7 +30,8 @@ const cashOf = (s: GameState): string => JSON.stringify(s.clubs);
 
 /** Pick the first foreign senior whose manager bid the command accepts into one of the `want` outcomes. Nothing is forced. */
 function firstBid(s: GameState, want: Bid['status'][], pick: (p: Person) => boolean = () => true): { s: GameState; bid: Bid; p: Person } {
-  for (const p of foreignSeniors(s).filter(pick)) {
+  // A first crossing: computer clubs now trade more among themselves, and these checks start from a player who has not moved.
+  for (const p of foreignSeniors(s).filter((x) => !s.transfers.some((m) => m.personId === x.id)).filter(pick)) {
     const out = dispatch(s, { type: 'bid', personId: p.id, fee: sellerFloor(s, p), wage: bidWage(s, p) });
     if (out.error) continue;
     const bid = out.state.bids.at(-1)!;

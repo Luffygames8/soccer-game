@@ -38,6 +38,8 @@ export function wishOf(seed: number, p: Person): Wish {
 
 /** Rules 10: chances are counted match by match, computer clubs hear refusals too, and promises are weighed. */
 export const fairTalks = (s: GameState): boolean => s.rules >= 10;
+/** From rules 11 clubs recruit on their own evidence, and willingness to stay no longer bends to squad numbers. */
+export const rivalRules = (s: GameState): boolean => s.rules >= 11;
 
 /** Matches the player could have played in since joining, newest last. */
 const chances = (p: Person): number[] => (p.chances && p.chances.club === p.clubId ? p.chances.minutes : []);

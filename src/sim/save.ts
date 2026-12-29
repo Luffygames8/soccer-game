@@ -262,6 +262,19 @@ function check(s: Obj): void {
     if (x.status === 'queued') need(!settled(`queued:${x.id}`), 'signing already paid');
   }
   need(new Set(signings.map((x) => x.id)).size === signings.length, 'duplicate signing');
+  const interest = s.interest === undefined ? [] : rows(s.interest, 'interest');
+  for (const x of interest) {
+    fields(x, 'interest', ['season', 'window', 'day'], ['id', 'clubId', 'role']);
+    club(x.clubId, 'interest');
+    need(x.clubId !== s.userClub && x.season === s.season && (x.window === 0 || x.window === 1) && (x.day as number) <= (s.day as number)
+      && (ROLES as readonly unknown[]).includes(x.role) && x.id === `${x.season}:${x.window}:${x.clubId}:${x.role}`, 'interest');
+    need(['gap', 'expiry', 'age', 'upgrade', 'prospect'].includes(x.reason as string) && ['watching', 'bid', 'signed', 'walked'].includes(x.status as string), 'interest');
+    need(x.status === 'walked' ? ['price', 'wages', 'player', 'unavailable'].includes(x.walk as string) : x.walk === undefined, 'interest');
+    for (const id of list(x.tried, 'interest')) person(id, 'interest');
+    personOrNull(x.personId, 'interest');
+    need((x.personId === null) === (x.status === 'watching'), 'interest');
+  }
+  need(new Set(interest.map((x) => x.id)).size === interest.length, 'duplicate interest');
   const built = s.projects === undefined ? [] : rows(s.projects, 'projects');
   for (const x of built) {
     club(x.clubId, 'project');

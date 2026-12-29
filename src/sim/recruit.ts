@@ -1,14 +1,20 @@
 /** Computer clubs' own market business: approaches for the manager's players, deals among themselves and trialists. */
-import { SENIOR_MAX, WINDOWS, type Role, YEAR } from './rules';
-import type { GameState } from './types';
+import { COVERAGE, PHILOSOPHY, POOL, RECRUIT, ROLE_LINE, ROLES, SENIOR_MAX, WINDOWS, type Role, YEAR } from './rules';
+import type { GameState, Interest, Person } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
 import { members } from './squad';
 import { gbp, spendable, dayOfSeason } from './money';
+import { judge, marks, yardstick, type Judgement, type Marks, type Yardstick } from './evidence';
+import { lineCounts, wageFor } from './generate';
+import { marketFactor } from './media';
+import { rivalRules } from './personality';
+import { projectReserve } from './projects';
+import { stretched } from './planning';
 import { clubsIn, keyTail, leagueIds, sameMarket } from './leagues';
 import {
-  agreedDeal, completeSale, declines, move, newBid, roundWage, sellError, sellerFloor, seniorPlaces, signTrial,
-  signTrialError, valuation, wageDemand,
+  agreedDeal, completeSale, declines, move, newBid, priceAt, registered, roundWage, sellError, sellerFloor,
+  seniorPlaces, signTrial, signTrialError, valuation, wageAt, wageDemand, windowOpen,
 } from './market';
 
 function weakestRole(s: GameState, clubId: string): { role: Role; level: number } {
@@ -89,6 +95,7 @@ function leagueWindow(s: GameState, league: string): void {
 
 /** A rival may take a trialist whose deadline has passed. */
 export function rivalSignings(s: GameState): void {
+  if (rivalRules(s)) { trialDays(s); return; }
   for (const p of Object.values(s.people)) {
     if (p.squad !== 'pool' || !p.poolDeadline || s.day <= p.poolDeadline) continue;
     const rng = new Rng(s.seed, 'rival', p.id, p.poolDeadline);
@@ -104,3 +111,207 @@ export function rivalSignings(s: GameState): void {
 }
 
 
+
+// ---- Rules 11: clubs recruit to their own plans, on their own days, from public evidence ----
+
+/** The day an unattached youngster's future is first settled, fixed by when they appeared. */
+export function trialDay(s: GameState, personId: string): number | null {
+  const at = /^y(\d+)\.(\d+)\./.exec(personId);
+  if (!at) return null;
+  const entered = Number(at[1]) * YEAR + Number(at[2]) * POOL.midSeasonDay;
+  return entered + new Rng(s.seed, 'deadline', personId, entered).int(20, 45);
+}
+
+function trialDays(s: GameState): void {
+  for (const p of Object.values(s.people)) {
+    if (p.squad !== 'pool' || trialDay(s, p.id) !== s.day - 1) continue;
+    const rng = new Rng(s.seed, 'recruit-trial', p.id);
+    if (!rng.chance(RECRUIT.trialChance)) continue;
+    const to = age(p, s.day) <= 18 ? 'academy' : 'senior';
+    // Clubs that set store by youth are likelier to move, but not certain to.
+    const keen = s.fixtureClubs.filter((c) => c !== s.userClub && sameMarket(s, c, p))
+      .map((c) => ({ c, pull: PHILOSOPHY[s.clubs[c].policy].youth + rng.uniform(0, 0.4) }))
+      .sort((a, b) => b.pull - a.pull || a.c.localeCompare(b.c));
+    const taker = keen.find((x) => !signTrialError(s, x.c, p, to))?.c;
+    if (!taker) continue;
+    signTrial(s, taker, p.id, to);
+    if (s.dossiers[p.id]) s.inbox.push({ id: `in-rival-${p.id}`, day: s.day, title: `${fullName(p)} signed elsewhere`, body: `${s.clubs[taker].name} moved first. Your report stays on file.`, rank: 2, link: `scout:${p.id}` });
+  }
+}
+
+/** The two days of each window on which a club does its business. */
+export function recruitDates(s: GameState, clubId: string, window: 0 | 1): [number, number] {
+  const rng = new Rng(s.seed, 'recruit-day', clubId, s.season, window);
+  const open = WINDOWS[window][0];
+  return [open + rng.int(2, 12), open + rng.int(14, 25)];
+}
+
+export function recruitDay(s: GameState): void {
+  if (!windowOpen(s)) return;
+  const d = dayOfSeason(s);
+  const window: 0 | 1 = d < WINDOWS[1][0] ? 0 : 1;
+  let league: Marks | undefined;
+  for (const l of leagueIds(s)) {
+    const due = clubsIn(s, l).filter((c) => c !== s.userClub && recruitDates(s, c, window).includes(d));
+    for (const club of new Rng(s.seed, 'recruit-order', s.day, ...keyTail(l)).shuffle(due)) recruit(s, club, window, league ??= marks(s));
+  }
+}
+
+export interface Need { role: Role; reason: Interest['reason']; severity: number; incumbent: Person | null }
+
+/** What a club sees it is missing: its own squad it knows properly. At most three places, most pressing first. */
+export function needs(s: GameState, clubId: string): Need[] {
+  const squad = registered(s, clubId);
+  const counts = lineCounts(squad);
+  const eleven = squad.map(ovr).sort((a, b) => b - a)[10] ?? 0;
+  const { policy } = s.clubs[clubId];
+  const out: Need[] = [];
+  const add = (role: Role, reason: Interest['reason'], severity: number, incumbent: Person | null) => out.push({ role, reason, severity, incumbent });
+  for (const role of ROLES) {
+    const at = squad.filter((p) => p.role === role).sort((a, b) => ovr(b) - ovr(a) || a.id.localeCompare(b.id));
+    const best = at[0] ?? null;
+    const line = ROLE_LINE[role];
+    if (!best || counts[line] < COVERAGE[line]) add(role, 'gap', (counts[line] < COVERAGE[line] ? 1 : 0.8) - at.length / 100, best);
+    if (!best) continue;
+    if (best.contract!.until <= s.season) add(role, 'expiry', 0.6, best);
+    if (age(best, s.day) >= (role === 'GK' ? 33 : 31)) add(role, 'age', policy === 'veteran' ? 0.7 : 0.5, best);
+    if (ovr(best) < eleven + 1) add(role, 'upgrade', (policy === 'challenger' ? 0.75 : 0.4) + (eleven - ovr(best)) / 100, best);
+    if (policy === 'academy' || policy === 'trader') add(role, 'prospect', (policy === 'academy' ? 0.65 : 0.5) - ovr(best) / 1000, best);
+  }
+  const taken = new Set<Role>();
+  const lines = new Set<string>();
+  return out.sort((a, b) => b.severity - a.severity || ROLES.indexOf(a.role) - ROLES.indexOf(b.role))
+    // One entry a place, and one gap a line: two names for the same shortage help nobody.
+    .filter((n) => {
+      if (taken.has(n.role) || (n.reason === 'gap' && lines.has(ROLE_LINE[n.role]))) return false;
+      if (n.reason === 'gap') lines.add(ROLE_LINE[n.role]);
+      taken.add(n.role);
+      return true;
+    }).slice(0, RECRUIT.needs);
+}
+
+export interface Target { person: Person; judgement: Judgement; score: number }
+
+const unit = (v: number) => clamp(v, -1, 1);
+
+/** The players a club rates for one need, best first. Only public evidence about outsiders goes in. */
+export function shortlist(s: GameState, clubId: string, need: Need, skip: ReadonlySet<string>, y: Yardstick = yardstick(s, clubId)): Target[] {
+  const club = s.clubs[clubId];
+  const plan = PHILOSOPHY[club.policy];
+  // Two clubs with one policy still do not weigh a player quite alike.
+  const style = new Rng(s.seed, 'recruit-style', clubId);
+  const w = {
+    now: plan.now * style.uniform(0.7, 1.3), youth: plan.youth * style.uniform(0.7, 1.3), experience: plan.experience * style.uniform(0.7, 1.3),
+    resale: plan.resale * style.uniform(0.7, 1.3), cost: plan.cost * style.uniform(0.7, 1.3) * (stretched(s, clubId) ? 2 : 1), need: plan.need,
+  };
+  const money = Math.max(1, spendable(s, clubId).fee);
+  const own = need.incumbent ? ovr(need.incumbent) : 0;
+  // A club that rebuilt short of money does not take back, this window, a player it let go then.
+  const released = new Set(dayOfSeason(s) <= WINDOWS[0][1]
+    ? s.transfers.filter((t) => t.from === clubId && !t.to && t.day === s.season * YEAR).map((t) => t.personId) : []);
+  const out: Target[] = [];
+  for (const p of Object.values(s.people)) {
+    if ((p.squad !== 'senior' && p.squad !== 'free') || p.clubId === clubId || p.temporary || skip.has(p.id) || released.has(p.id)) continue;
+    const natural = p.role === need.role;
+    if (!natural && !p.secondary.includes(need.role)) continue;
+    const years = age(p, s.day);
+    if (years < 17 || (need.reason === 'prospect' && years > 21) || !sameMarket(s, clubId, p) || agreedDeal(s, p.id)) continue;
+    if (marketFactor(s, clubId, p).standing < club.minStanding) continue;
+    const j = judge(s, clubId, p, y);
+    const level = j.level - (natural ? 0 : 3);
+    const safe = level - plan.doubt * j.spread * 0.25;
+    if (need.reason === 'gap' && level < 50) continue;
+    if (need.reason === 'upgrade' && safe < own + 1) continue;
+    if ((need.reason === 'age' || need.reason === 'expiry') && (level < own - 4 || years > age(need.incumbent!, s.day) - 3)) continue;
+    const price = p.clubId ? priceAt(s, p, j.level) : 0;
+    const score = 0.6 * unit((level - y.mean + 4) / 10) + w.now * unit((level - own) / 8) + w.youth * unit((24 - years) / 6)
+      + w.experience * unit((years - 25) / 5) + w.resale * unit((27 - years) / 7) * (0.5 + j.confidence / 2)
+      - w.cost * clamp(price / money, 0, 1.5) + w.need * need.severity - plan.doubt * j.spread / 30;
+    out.push({ person: p, judgement: j, score });
+  }
+  return out.sort((a, b) => b.score - a.score || a.person.id.localeCompare(b.person.id)).slice(0, RECRUIT.shortlist);
+}
+
+type Outcome = 'signed' | 'bid' | NonNullable<Interest['walk']>;
+
+/** Put a club's interest to a player and whoever holds him. Their real terms only come out now. */
+function approach(s: GameState, clubId: string, { person: p, judgement: j }: Target, need: Need, offersLeft: number): Outcome {
+  const club = s.clubs[clubId];
+  const plan = PHILOSOPHY[club.policy];
+  if (declines(s, p, clubId)) return 'player';
+  const wage = roundWage(wageDemand(s, p) * (p.clubId ? 1.1 : 1));
+  if (wage > Math.max(wageAt(s, p, j.level + j.spread), wageFor(50)) * 1.25) return 'wages';
+  const m = spendable(s, clubId, wage);
+  if (m.wageRoom < 0) return 'wages';
+  if (!p.clubId) {
+    move(s, p, clubId, 'senior', 0);
+    p.contract = { wage, until: s.season + 2 };
+    return 'signed';
+  }
+  if (sellError(s, p)) return 'unavailable';
+  const value = valuation(s, clubId, p).value;
+  const limit = stretched(s, clubId) ? 0 : m.fee * plan.feeShare;
+  const reason = `${club.short} want ${need.reason === 'prospect' ? 'a young' : 'a'} ${need.role}`;
+  if (p.clubId === s.userClub) {
+    if (offersLeft <= 0 || s.bids.some((b) => b.personId === p.id && b.buyer === clubId && b.status === 'open')) return 'unavailable';
+    const fee = Math.min(value, m.fee);
+    // The offer is the buyer's own figure. A token one is not made.
+    if (fee < priceAt(s, p, j.level) * 0.75) return 'price';
+    newBid(s, clubId, p, fee, wage, reason);
+    s.inbox.push({ id: `in-bid-${s.serial}`, day: s.day, title: `${club.short} bid ${gbp(fee)}`, body: `For ${fullName(p)}. You have 10 days to answer before it lapses.`, rank: 1, link: `player:${p.id}` });
+    return 'bid';
+  }
+  const floor = sellerFloor(s, p);
+  if (floor > Math.min(value, limit)) return 'price';
+  // What is left must still carry the wage and the club's reserve.
+  if (club.cash - floor - plan.cushion * wage < projectReserve(s, clubId) * 0.5) return 'price';
+  const bid = newBid(s, clubId, p, floor, wage, reason);
+  completeSale(s, bid);
+  return bid.status === 'completed' ? 'signed' : 'unavailable';
+}
+
+/** One club's day of business: the most pressing need it can actually fill, and no more than one deal. */
+export function recruit(s: GameState, clubId: string, window: 0 | 1, league: Marks = marks(s)): void {
+  const here = () => (s.interest ?? []).filter((x) => x.season === s.season && x.window === window);
+  const mine = () => here().filter((x) => x.clubId === clubId);
+  if (seniorPlaces(s, clubId) >= SENIOR_MAX) return;
+  let y: Yardstick | undefined;
+  for (const need of needs(s, clubId)) {
+    let row = mine().find((x) => x.role === need.role);
+    if (row && (row.status === 'signed' || row.status === 'bid')) continue;
+    if (!row) {
+      if (mine().length >= RECRUIT.needs) continue;
+      row = { id: `${s.season}:${window}:${clubId}:${need.role}`, season: s.season, window, day: s.day, clubId, role: need.role, personId: null, tried: [], reason: need.reason, status: 'watching' };
+      (s.interest ??= []).push(row);
+    }
+    const tried = new Set(mine().flatMap((x) => x.tried));
+    for (const target of shortlist(s, clubId, need, tried, y ??= yardstick(s, clubId, league)).slice(0, RECRUIT.tries)) {
+      const offers = RECRUIT.offers - here().filter((x) => x.status === 'bid').length;
+      const outcome = approach(s, clubId, target, need, offers);
+      Object.assign(row, { day: s.day, personId: target.person.id, reason: need.reason });
+      row.tried.push(target.person.id);
+      if (outcome === 'signed' || outcome === 'bid') { row.status = outcome; delete row.walk; return; }
+      row.status = 'walked';
+      row.walk = outcome;
+    }
+  }
+}
+
+export interface PublicInterest {
+  id: string; clubId: string; role: Role; reason: Interest['reason']; day: number;
+  status: 'looking' | 'offer' | 'signed' | 'no agreement';
+  /** Named only once there is an offer or a signing to see. */
+  personId: string | null;
+}
+
+/**
+ * What anyone can read about other clubs' business this season, newest first. Why talks failed and who was
+ * merely considered are not public: both follow a club's private judgement.
+ */
+export function publicInterest(s: GameState): PublicInterest[] {
+  return (s.interest ?? []).filter((x) => x.season === s.season).map((x): PublicInterest => ({
+    id: x.id, clubId: x.clubId, role: x.role, reason: x.reason, day: x.day,
+    status: x.status === 'watching' ? 'looking' : x.status === 'bid' ? 'offer' : x.status === 'signed' ? 'signed' : 'no agreement',
+    personId: x.status === 'bid' || x.status === 'signed' ? x.personId : null,
+  })).sort((a, b) => b.day - a.day || a.id.localeCompare(b.id));
+}

@@ -3,7 +3,7 @@
  * carried out as they are decided, by what a player costs over a year (development fee plus 52 weeks
  * of wages), never by the weekly wage alone.
  */
-import { fairTalks, refusedKey, renewalRefusal } from './personality';
+import { fairTalks, refusedKey, renewalRefusal, rivalRules } from './personality';
 import { COVERAGE, MONEY, ROLE_LINE, SENIOR_MAX, SENIOR_MIN, type Line } from './rules';
 import type { GameState, Person } from './types';
 import { Rng } from './rng';
@@ -109,7 +109,7 @@ export function rebuildSquad(s: GameState, clubId: string, expiring: Person[], b
     const counts = lineCounts(squad());
     const short = (Object.keys(COVERAGE) as Line[]).find((l) => counts[l] < COVERAGE[l]) ?? null;
     if ((!short && squad().length >= SENIOR_MIN) || room() <= 0) break;
-    const fit = [...held.values()].filter((p) => ovr(p) >= EMERGENCY_STANDARD && (!short || ROLE_LINE[p.role] === short))
+    const fit = [...held.values()].filter((p) => ovr(p) >= EMERGENCY_STANDARD && (!short || ROLE_LINE[p.role] === short) && !(rivalRules(s) && refuses(p)))
       .sort((a, b) => weeklyWage(s, a) - weeklyWage(s, b) || a.id.localeCompare(b.id));
     const own = fit.find((p) => !refuses(p));
     const other = cheapest(short, EMERGENCY_STANDARD);

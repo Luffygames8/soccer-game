@@ -35,10 +35,28 @@ function defeat(s: GameState, id: string, n: number): Fixture {
   return f;
 }
 
+/** Rules 10, where every computer club approaches on day 8: these pin what a pause does on a known day. */
+const fixedOffers = (seed: number): GameState => ({ ...createCareer(seed), rules: 10 });
+
+test('offers made on a computer club\'s own day still pause Play until answered', () => {
+  let paused = 0;
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const r = dispatch(createCareer(seed), { type: 'play' });
+    expect(r.error, `seed ${seed}`).toBeNull();
+    const open = r.state.bids.filter((b) => b.status === 'open' && b.seller === r.state.userClub);
+    if (!open.length) continue;
+    paused++;
+    expect(open.every((b) => b.deadline >= r.state.day), `seed ${seed}: no deadline passed`).toBe(true);
+    expect(dispatch(r.state, { type: 'play' }).error).toMatch(/Answer what is waiting/);
+    expect(played(must(must(r.state, { type: 'declineOffers' }), { type: 'play' }))).toBeLessThanOrEqual(1);
+  }
+  expect(paused).toBeGreaterThan(0);
+});
+
 // 1. Offers do not lapse during Play.
 test('play pauses on live offers for seeds 1-5 and resumes only after they are answered', () => {
   for (const seed of [1, 2, 3, 4, 5]) {
-    const r = dispatch(createCareer(seed), { type: 'play' });
+    const r = dispatch(fixedOffers(seed), { type: 'play' });
     expect(r.error, `seed ${seed}`).toBeNull();
     const s = r.state;
     const open = s.bids.filter((b) => b.status === 'open' && b.seller === s.userClub);
@@ -63,7 +81,7 @@ test('play pauses on live offers for seeds 1-5 and resumes only after they are a
 // 2. A scout out does not let offers lapse, and the report still arrives.
 test('a scout out does not let offers lapse, and the scout report still arrives', () => {
   for (const seed of [1, 2, 3]) {
-    let s = createCareer(seed);
+    let s = fixedOffers(seed);
     const target = Object.values(s.people).find((p) => p.squad === 'pool' && s.dossiers[p.id])!;
     expect(target, `seed ${seed}: a trialist is on the desk`).toBeDefined();
     const before = dossier(s, target.id).observations.length;
@@ -89,7 +107,7 @@ test('a scout out does not let offers lapse, and the scout report still arrives'
 // 3. Pause, save, reload and continue is byte-identical to continuing without reload.
 test('a paused career reloads and continues byte-identically', () => {
   for (const seed of [1, 2, 3]) {
-    const paused = must(createCareer(seed), { type: 'play' });
+    const paused = must(fixedOffers(seed), { type: 'play' });
     expect(pendingDecisions(paused).length, `seed ${seed}: paused on a decision`).toBeGreaterThan(0);
     const reloaded = parseSave(serialize(paused));
     expect(serialize(reloaded)).toBe(serialize(paused));
@@ -103,7 +121,7 @@ test('a paused career reloads and continues byte-identically', () => {
 // 4. Delegated offers: Play goes straight to the match.
 test('with offers delegated, Play goes straight to the match', () => {
   for (const seed of [1, 2, 3]) {
-    const s = must(createCareer(seed), { type: 'delegate', key: 'offers', value: true });
+    const s = must(fixedOffers(seed), { type: 'delegate', key: 'offers', value: true });
     const r = dispatch(s, { type: 'play' });
     expect(r.error, `seed ${seed}`).toBeNull();
     expect(played(r.state), `seed ${seed}`).toBe(1);
@@ -170,7 +188,8 @@ test('a deal that fails at settlement is withdrawn and releases every hold', () 
   expect(b.status).toBe('withdrawn');
   expect(b.reason).toBe('Buyer can no longer fund the fee');
   expect(feeTxns(done, bid.id)).toHaveLength(0);
-  expect(done.people['p37'].clubId).toBe('kingsport');
+  // He stays where he was or is bought by someone who can pay; he does not come here.
+  expect(done.people['p37'].clubId).not.toBe(done.userClub);
   expect(commitments(done, done.userClub)).toEqual({ fees: 0, wages: 0, places: 0 });
 });
 

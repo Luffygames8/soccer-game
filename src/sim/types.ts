@@ -192,6 +192,21 @@ export interface League { id: string; name: string; region: string; clubIds: str
 
 export interface Delegation { lineup: boolean; interviews: boolean; contracts: boolean; training: boolean; squad: boolean; offers?: boolean; coaching?: boolean }
 
+/**
+ * What a computer club went looking for in one window (rules 11): at most one record for each place it wants to
+ * fill, at most three a window. Kept for the current season only.
+ */
+export interface Interest {
+  id: string; season: number; window: 0 | 1; day: number; clubId: string; role: Role;
+  /** The last player approached; null while the club is still looking. */
+  personId: string | null;
+  /** Everyone approached this window, so nobody is asked twice. */
+  tried: string[];
+  reason: 'gap' | 'expiry' | 'age' | 'upgrade' | 'prospect';
+  status: 'watching' | 'bid' | 'signed' | 'walked';
+  walk?: 'price' | 'wages' | 'player' | 'unavailable';
+}
+
 /** A senior trial signing agreed outside a window. Holds its fee, wage and squad place until it settles. */
 export interface Signing {
   id: string; day: number; personId: string; clubId: string; fee: number; wage: number;
@@ -230,6 +245,7 @@ export interface GameState {
   emergencies: { day: number; clubId: string; personId: string }[];
   serial: number;
   signings?: Signing[];
+  interest?: Interest[];
   projects?: Project[];
   coaching?: CoachingPlace[];
   /** This season's academy results by senior fixture id. */

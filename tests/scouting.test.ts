@@ -59,7 +59,8 @@ test('two scouts back the same day make one pause, and nothing is spent or sent 
 });
 
 test('results on match day hold the match, and an offer due then is not lost', () => {
-  let s = must(createCareer(1), { type: 'pauseReports', value: true });
+  // Rules 10: no other club has business on these days, so only the offer under test is in play.
+  let s = must({ ...createCareer(1), rules: 10 }, { type: 'pauseReports', value: true });
   s.day = 14;
   s = trip(s);
   const me = s.userClub, player = Object.values(s.people).find((p) => p.clubId === me && p.squad === 'senior')!;

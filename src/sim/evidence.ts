@@ -1,0 +1,100 @@
+/**
+ * What a computer club can know about a player it does not employ (rules 11). `publicFacts` is the only reader
+ * of the player; `judge` turns those facts into an estimate. Hidden figures (skills, ceiling, curve, traits,
+ * spells, wishes) and private ones (trust, chances, the manager's files, other clubs' wages) are never read.
+ */
+import { ROLE_LINE, type Line, type Role } from './rules';
+import type { GameState, Person, SeasonLine } from './types';
+import { Rng, clamp } from './rng';
+import { age, ovr } from './ratings';
+import { members } from './squad';
+
+export interface PublicFacts {
+  id: string; age: number; role: Role;
+  /** Senior minutes over three seasons, the older ones counting for less. */
+  minutes: number;
+  /** Share of this season's matches played, or last season's before a match has been. */
+  share: number | null;
+  /** Average match mark over the same minutes. */
+  rating: number | null;
+  /** The level of football it was played at: the strength of the club he played most for. */
+  competition: number | null;
+  contractLeft: number | null;
+  /** On a club's books. Being without one says something. */
+  attached: boolean;
+}
+
+const WEIGHT = [1, 0.6, 0.3];
+
+export function publicFacts(s: GameState, p: Person): PublicFacts {
+  const lines = p.seasons.filter((l) => l.season >= s.season - 2 && l.apps > 0);
+  const weight = (l: SeasonLine) => WEIGHT[s.season - l.season];
+  const minutes = lines.reduce((t, l) => t + l.minutes * weight(l), 0);
+  const apps = lines.reduce((t, l) => t + l.apps * weight(l), 0);
+  const main = [...lines].sort((a, b) => b.minutes * weight(b) - a.minutes * weight(a) || a.clubId.localeCompare(b.clubId))[0];
+  const played = (season: number, clubId: string) => s.fixtures.filter((f) => f.season === season && f.result && (f.home === clubId || f.away === clubId)).length;
+  let share: number | null = null;
+  const now = p.clubId ? played(s.season, p.clubId) : 0;
+  if (now) share = (p.seasons.find((l) => l.season === s.season && l.clubId === p.clubId)?.minutes ?? 0) / (now * 90);
+  else {
+    const last = p.seasons.filter((l) => l.season === s.season - 1);
+    if (last.length) share = last.reduce((t, l) => t + l.minutes, 0) / (14 * 90);
+  }
+  return {
+    id: p.id, age: age(p, s.day), role: p.role, minutes, share: share === null ? null : clamp(share, 0, 1),
+    rating: apps ? lines.reduce((t, l) => t + l.ratingSum * weight(l), 0) / apps : null,
+    competition: main ? s.clubs[main.clubId]?.strength ?? null : p.clubId ? s.clubs[p.clubId].strength : null,
+    contractLeft: p.contract ? p.contract.until - s.season : null, attached: p.clubId !== null,
+  };
+}
+
+/** Each line's ordinary match mark and its spread, over the last two seasons of public marks. */
+export type Marks = Record<Line, { mean: number; sd: number }>;
+export function marks(s: GameState): Marks {
+  const seen: Record<Line, number[]> = { GK: [], DEF: [], MID: [], FWD: [] };
+  for (const p of Object.values(s.people)) {
+    for (const l of p.seasons) if (l.season >= s.season - 1 && l.apps >= 3) seen[ROLE_LINE[p.role]].push(l.ratingSum / l.apps);
+  }
+  const of = (v: number[]) => {
+    const mean = v.length ? v.reduce((a, b) => a + b, 0) / v.length : 6.5;
+    return { mean, sd: v.length > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length) : 0.5 };
+  };
+  return { GK: of(seen.GK), DEF: of(seen.DEF), MID: of(seen.MID), FWD: of(seen.FWD) };
+}
+
+/** How good a club's recruitment staff are, fixed for the career. */
+export const recruitmentQuality = (s: GameState, clubId: string): number => new Rng(s.seed, 'recruit-dept', clubId).uniform(0.35, 0.9);
+
+export interface Judgement { level: number; spread: number; confidence: number }
+
+/** What the judging club knows of itself: its own players it can rate properly. */
+export interface Yardstick { mean: number; strength: number; quality: number; marks: Marks }
+export function yardstick(s: GameState, clubId: string, league: Marks = marks(s)): Yardstick {
+  const own = members(s, clubId, 'senior').map(ovr).sort((a, b) => b - a).slice(0, 14);
+  return {
+    mean: own.length ? own.reduce((a, b) => a + b, 0) / own.length : 60,
+    strength: s.clubs[clubId].strength, quality: recruitmentQuality(s, clubId), marks: league,
+  };
+}
+
+export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yardstick): Judgement {
+  const confidence = f.minutes / (f.minutes + 900 * (1.4 - 0.6 * y.quality));
+  const where = f.competition === null ? 0 : 0.8 * (f.competition - y.strength);
+  let base: number;
+  if (f.minutes > 0 && f.rating !== null) {
+    const line = y.marks[ROLE_LINE[f.role]];
+    const form = clamp((f.rating - line.mean) / Math.max(line.sd, 0.25), -2, 2);
+    base = y.mean - 2 + where + (f.share === null ? 0 : 5 * (f.share - 0.45)) + 2.5 * form * confidence;
+  } else {
+    // Nothing seen on a senior pitch: a guess from age and the company he keeps.
+    base = Math.min(y.mean - 6, y.mean - 16 + 2 * (f.age - 17)) + where / 2;
+  }
+  if (!f.attached) base -= 14;
+  const spread = 2.5 + (6 + (f.age <= 21 ? 2 : 0)) * (1 - confidence);
+  const bias = new Rng(s.seed, 'recruit-bias', clubId, f.id).uniform(-1, 1);
+  const noise = new Rng(s.seed, 'recruit-noise', clubId, f.id, s.season, s.day % 364 < 100 ? 0 : 1).uniform(-1, 1);
+  return { level: base + 0.5 * spread * (1.3 - 0.6 * y.quality) * (0.6 * bias + 0.4 * noise), spread, confidence };
+}
+
+export const judge = (s: GameState, clubId: string, p: Person, y: Yardstick = yardstick(s, clubId)): Judgement =>
+  judgeFacts(s, clubId, publicFacts(s, p), y);

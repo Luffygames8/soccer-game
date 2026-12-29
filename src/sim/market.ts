@@ -1,6 +1,7 @@
-import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, WAGE_PAUSE, SENIOR_MIN, WINDOWS, YEAR } from './rules';
+import { ACADEMY_PLACES, COVERAGE, PHILOSOPHY, ROLE_LINE, SENIOR_MAX, WAGE_PAUSE, SENIOR_MIN, WINDOWS, YEAR } from './rules';
 import { joinedAcademy } from './careers';
-import { fairTalks, moveRefusal, refusedKey, renewalRefusal, walkedOut } from './personality';
+import { fairTalks, moveRefusal, refusedKey, renewalRefusal, rivalRules, walkedOut } from './personality';
+import { judge } from './evidence';
 import type { Bid, GameState, Person, Signing } from './types';
 import { Rng } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -35,9 +36,15 @@ function staying(s: GameState, clubId: string, except?: string): Person[] {
 
 const ageFactor = (years: number) => (years <= 21 ? 1.1 : years <= 27 ? 1 : years <= 31 ? 0.75 : 0.45);
 
-/** The level a club believes a player is at. The hidden ceiling is never read here. */
+/**
+ * The level a club believes a player is at. The hidden ceiling is never read here. From rules 11 an outsider is
+ * judged on public evidence alone, marked down by how doubtful it is and how much the club minds doubt.
+ */
 export function perceived(s: GameState, clubId: string, p: Person): number {
-  return ovr(p) + (p.clubId === clubId ? 0 : new Rng(s.seed, 'view', clubId, p.id, s.season).uniform(-3, 3));
+  if (p.clubId === clubId) return ovr(p);
+  if (!rivalRules(s)) return ovr(p) + new Rng(s.seed, 'view', clubId, p.id, s.season).uniform(-3, 3);
+  const j = judge(s, clubId, p);
+  return j.level - PHILOSOPHY[s.clubs[clubId].policy].doubt * j.spread * 0.25;
 }
 
 const anchor = (r: number) => 1_200_000 * 100 * 1.115 ** (r - 64);
@@ -256,7 +263,9 @@ export function renewError(s: GameState, p: Person): string | null {
   if (seniorPlaces(s, p.clubId) > SENIOR_MAX && s.emergencies.some((e) => e.personId === p.id)) return 'The squad is over its maximum';
   if (p.contract.until > s.season) return 'Their contract is not expiring this season';
   // A refusal never leaves a club short of cover.
-  const refused = needsCover(s, p.clubId, p) ? null : renewalRefusal(s, p);
+  // Before rules 11 a player the club could not do without did not refuse. Willingness is now his own affair,
+  // and a squad left short is filled by others.
+  const refused = !rivalRules(s) && needsCover(s, p.clubId, p) ? null : renewalRefusal(s, p);
   if (refused) return refused;
   const rise = roundWage(wageDemand(s, p)) - p.contract.wage;
   if (spendable(s, p.clubId, rise).wageRoom < 0) return 'No room under the weekly wage cap';
@@ -286,10 +295,10 @@ export function renew(s: GameState, personId: string): void {
   p.contract = { wage: roundWage(wageDemand(s, p)), until: s.season + 2 };
 }
 
-/** Would this expiring player turn down the renew button today? Cover the club cannot do without never does. */
+/** Would this expiring player turn down the renew button today? */
 export const wouldRefuse = (s: GameState, p: Person): boolean =>
   p.squad === 'senior' && !p.temporary && !!p.contract && p.contract.until <= s.season
-  && !needsCover(s, p.clubId!, p) && renewalRefusal(s, p) !== null;
+  && (rivalRules(s) || !needsCover(s, p.clubId!, p)) && renewalRefusal(s, p) !== null;
 
 /** The manager lets a player go. Releasing one who would not renew anyway is the same walkout. */
 export function release(s: GameState, personId: string): void {
@@ -329,6 +338,9 @@ export function dealError(s: GameState, b: Bid): string | null {
   return null;
 }
 
+/** Had he made it known he wanted to go: he would not have renewed, or said so publicly this window. */
+const wantedAway = (s: GameState, p: Person): boolean => renewalRefusal(s, p) !== null || !!s.done[pleaKey(s, p.id)];
+
 export function completeSale(s: GameState, b: Bid): void {
   const p = s.people[b.personId];
   const note = (body: string) => {
@@ -342,6 +354,8 @@ export function completeSale(s: GameState, b: Bid): void {
   const seller = s.clubs[b.seller];
   seller.board = Math.min(seller.board + Math.round(b.fee * 0.7), Math.max(0, seller.cash));
   b.status = 'completed';
+  // Someone who wanted to leave is not bought straight back: the dissatisfaction outlasts the sale.
+  if (rivalRules(s) && wantedAway(s, p)) s.done[refusedKey(s.season, b.seller, p.id)] = true;
   move(s, p, b.buyer, 'senior', b.fee);
   p.contract = { wage: b.wage, until: s.season + 3 };
   // Abroad, the price follows the true rating and would give it away.

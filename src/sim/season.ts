@@ -1,6 +1,6 @@
 import { aiCoaching, coachingDelegated, fillPlaces, hasPlaces } from './coaching';
 import { graduateReport, joinedAcademy, matchMoments } from './careers';
-import { closeTalks, refusedKey, renewalRefusal, talkRound, walkedOut } from './personality';
+import { closeTalks, refusedKey, renewalRefusal, rivalRules, talkRound, walkedOut } from './personality';
 import { honourPromotions } from './careers';
 import { closeYouthSeason, playYouthRound, pruneYouth, youthNudge } from './youth';
 import { quietSeasons, setback } from './spells';
@@ -14,8 +14,8 @@ import { makeFixtures, table, type Row } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge, localTip } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
-import { agreedDeal, wouldRefuse, pauseError, seniorPlaces, completeQueued, expireBids, move, promote, promoteError, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
-import { aiWindow, approachUser, rivalSignings } from './recruit';
+import { agreedDeal, needsCover, wouldRefuse, pauseError, seniorPlaces, completeQueued, expireBids, move, promote, promoteError, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
+import { aiWindow, approachUser, recruitDay, rivalSignings } from './recruit';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
 import { decideAwards, performances } from './awards';
 import { assessRetired, boostsFor, stampScores } from './legacy';
@@ -58,8 +58,11 @@ export function tick(s: GameState): void {
   expireDecisions(s);
   rivalSignings(s);
   completeQueued(s);
-  if (d === 8 || d === 172) approachUser(s);
-  if (d === 14 || d === 180) aiWindow(s);
+  if (rivalRules(s)) recruitDay(s);
+  else {
+    if (d === 8 || d === 172) approachUser(s);
+    if (d === 14 || d === 180) aiWindow(s);
+  }
   if (d === POOL.midSeasonDay && s.rules >= 4) {
     fillPool(s, 1, takenNames(s));
     localTip(s, 1);
@@ -262,7 +265,8 @@ function coverSquad(s: GameState, clubId: string): void {
       frees.find((p) => waiting(p) === paused && !signTrialError(s, clubId, p, 'senior'))] as const;
     let [graduate, free] = pick(false);
     if (!graduate && !free && illegal) [graduate, free] = pick(true);
-    if (!graduate && !free && illegal) free = frees.find((p) => walkedOut(s, clubId, p.id) && !signTrialError(s, clubId, p, 'senior', true));
+    // From rules 11 nobody is talked round by a short squad: an emergency signing covers instead.
+    if (!graduate && !free && illegal && !rivalRules(s)) free = frees.find((p) => walkedOut(s, clubId, p.id) && !signTrialError(s, clubId, p, 'senior', true));
     if (graduate && (!free || ovr(graduate) >= ovr(free) - 3)) promote(s, graduate.id);
     else if (free) signTrial(s, clubId, free.id, 'senior');
     else if (short) emergencyFor(s, clubId, line);
@@ -353,7 +357,9 @@ export function rollover(s: GameState): void {
 
   // For a manager renewing by hand, a refusal is what the renew button would have told them, so it is judged
   // before retirements and other expiries leave the squad thin.
-  const told = new Set(s.delegation.contracts ? [] : members(s, s.userClub, 'senior').filter((p) => wouldRefuse(s, p)).map((p) => p.id));
+  // From rules 11 every club is judged this way, whoever handles its contracts.
+  const judged = rivalRules(s) ? allClubs(s) : s.delegation.contracts ? [] : [s.userClub];
+  const told = new Set(judged.flatMap((c) => members(s, c, 'senior')).filter((p) => wouldRefuse(s, p)).map((p) => p.id));
 
   // 3. Retirement, archive and induction.
   for (const p of Object.values(s.people)) {
@@ -388,12 +394,12 @@ export function rollover(s: GameState): void {
       const user = c === s.userClub && !s.delegation.contracts;
       const wage = roundWage(wageDemand(s, p));
       const counts = lineCounts(members(s, c, 'senior'));
-      const needed = counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]];
+      const needed = rivalRules(s) ? needsCover(s, c, p) : counts[ROLE_LINE[p.role]] <= COVERAGE[ROLE_LINE[p.role]];
       const rise = wage - p.contract!.wage;
       const room = spendable(s, c, rise).wageRoom >= 0;
       // An extra body brought in to field a side is not renewed into a squad above the maximum.
       // Someone who will not stay goes, unless the club cannot do without them.
-      const refused = user ? told.has(p.id) : !needed && renewalRefusal(s, p) !== null;
+      const refused = user || rivalRules(s) ? told.has(p.id) : !needed && renewalRefusal(s, p) !== null;
       if (!user && refused) {
         move(s, p, null, 'free', 0);
         s.done[refusedKey(s.season, c, p.id)] = true;
@@ -569,6 +575,8 @@ function compact(s: GameState): void {
   for (const k of Object.keys(s.cooldowns)) if (!(k.startsWith('wage:') && s.day - s.cooldowns[k] < WAGE_PAUSE)) delete s.cooldowns[k];
   s.stories = capStories(s, s.stories.filter((x) => (x.type !== 'talk' || x.day >= cut) && (x.day >= cut - YEAR || x.type === 'award' || x.clubId === s.userClub)));
   s.bids = s.bids.filter((b) => b.day >= cut || b.status === 'completed' || b.status === 'agreed');
+  // Clubs' plans are this season's news and nothing more.
+  delete s.interest;
   if (s.signings) s.signings = s.signings.filter((x) => x.day >= cut || x.status === 'queued');
   s.promises = s.promises.filter((x) => x.made >= cut - YEAR || x.status === 'open');
   pruneYouth(s);

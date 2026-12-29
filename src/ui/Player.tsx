@@ -292,7 +292,7 @@ export function Player({ id }: { id: string }) {
             [wageShown, mine && p.contract ? 'Wage' : p.contract ? 'Wage est.' : 'Senior wage est.'],
             [p.contract ? `S${p.contract.until + 1}` : '—', 'Contract to'],
           ]} />}
-          {trial && p.poolDeadline && <p className="warn pad">Another club may move after {dateLabel(p.poolDeadline)} ({p.poolDeadline - s.day} days){s.assignments.some((x) => x.personId === id && x.due > p.poolDeadline!) ? '. Your scout will not report in time.' : '.'}</p>}
+          {trial && s.rules < 11 && p.poolDeadline && <p className="warn pad">Another club may move after {dateLabel(p.poolDeadline)} ({p.poolDeadline - s.day} days){s.assignments.some((x) => x.personId === id && x.due > p.poolDeadline!) ? '. Your scout will not report in time.' : '.'}</p>}
           {!retired && a.attrs && <Attributes person={p} only={keySkills(p)} />}
           {!mine && p.temporary && <p className="meta pad"><b>Temporary cover.</b> Holds no squad place and cannot be bought.</p>}
           {d && !mine && <Section title="Scout notes"><ul className="notes"><li><b>Strength:</b> {d.strength}</li><li><b>Risk:</b> {d.risk}</li></ul></Section>}

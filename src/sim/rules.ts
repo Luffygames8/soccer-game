@@ -1,6 +1,6 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
 /** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. 8: player conversations. 9: career stories. A career moves up only at a season boundary. */
-export const RULES_VERSION = 10;
+export const RULES_VERSION = 11;
 /** Rules 2 keeper effect: half of the old influence on shot volume now acts on each shot on target. */
 export const KEEPER = { average: 65, span: 20, conversion: 0.15, scale: 28 };
 /** The chance a shot of this quality would have against an average keeper, given it is on target. */
@@ -162,4 +162,25 @@ export const PLAN_NAMES: Record<Role, Partial<Record<Family, string>>> = {
   AM: { C: 'Creator', T: 'Close control', A: 'Second striker', M: 'Burst', D: 'Pressing', P: 'Strength' },
   W: { M: 'Speed', T: 'Dribbler', A: 'Inside forward', C: 'Crosser', D: 'Tracking back', P: 'Strength' },
   ST: { A: 'Finisher', P: 'Target forward', M: 'Runner in behind', T: 'Link play', C: 'Deep-lying forward' },
+};
+
+/**
+ * Rival recruitment (rules 11). Each club policy weighs a target differently: what he adds now, his youth, his
+ * experience, what he might be sold for, what he costs and how badly the place needs filling. `doubt` is how
+ * much an uncertain judgement counts against him, `feeShare` the most of its transfer money one deal may take,
+ * and `cushion` the weeks of his wage a club wants left over its reserve.
+ */
+export const PHILOSOPHY = {
+  academy: { now: 0.2, youth: 0.4, experience: 0, resale: 0.1, cost: 0.15, need: 0.15, doubt: 0.3, feeShare: 0.5, cushion: 52 },
+  trader: { now: 0.15, youth: 0.15, experience: 0, resale: 0.4, cost: 0.2, need: 0.1, doubt: 0.5, feeShare: 0.6, cushion: 26 },
+  challenger: { now: 0.5, youth: 0.25, experience: 0.05, resale: 0, cost: 0.05, need: 0.15, doubt: 0.7, feeShare: 0.9, cushion: 8 },
+  veteran: { now: 0.2, youth: 0, experience: 0.35, resale: 0, cost: 0.25, need: 0.2, doubt: 1, feeShare: 0.4, cushion: 52 },
+};
+export const RECRUIT = {
+  /** Targets kept per need, and contacted per need on one action day. */
+  shortlist: 5, tries: 2, needs: 3,
+  /** New approaches the manager can receive in one window. */
+  offers: 2,
+  /** The chance a computer club takes an unattached youngster when their time comes. */
+  trialChance: 0.25,
 };
