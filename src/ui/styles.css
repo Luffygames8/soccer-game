@@ -136,6 +136,8 @@ nav button[aria-current='page'] { color: var(--orange); border-bottom-color: var
 .data .total td { border-top: 2px solid var(--silver); }
 /* The smallest phones: tighter columns leave the name its room. */
 @container (max-width: 21rem) {
+  .data th, .data td { padding-inline: 3px; }
+  .data th:first-child, .data td:first-child { padding-left: 10px; } .data th:last-child, .data td:last-child { padding-right: 10px; }
   .row { gap: 5px; padding-inline: 8px; }
   .row:not(.tight) .col { width: 2.5rem; } .row:not(.tight) .wide-col, .row:not(.tight) .col:has(.range) { width: 3.5rem; }
 }

@@ -113,6 +113,15 @@ async function walk(size) {
   await nav('Home');
   await button('Full table').click();
   await layout('table');
+  // Browsers differ by a pixel or two in text width, and a long career has two-digit figures: keep room to spare.
+  const spare = await page.evaluate(() => {
+    const table = document.querySelector('.screen table.data');
+    for (const row of table.tBodies[0].rows) for (const i of [2, 3, 4, 5]) row.cells[i].textContent = '14';
+    for (const row of table.tBodies[0].rows) row.cells[6].textContent = '-28';
+    table.style.width = 'min-content';
+    return table.parentElement.clientWidth - table.getBoundingClientRect().width;
+  });
+  check(spare >= 8, `${size.width} wide: the league table has only ${spare}px to spare`);
   await nav('Home');
   await button('Results and fixtures').click();
   await layout('own results');
