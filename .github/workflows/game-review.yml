@@ -2,7 +2,7 @@ name: Game review
 on:
   workflow_dispatch:
   push:
-    branches: [codex/mobile-review-kit, claude/awesome-thompson-el0eox]
+    branches: [codex/mobile-review-kit, claude/awesome-thompson-el0eox, 'claude/project-thread-*']
     paths: ['src/**', 'tools/review/**', '.github/workflows/game-review.yml', 'package*.json', 'tests/**', 'public/**', 'index.html', 'vite.config.ts', 'tsconfig.json']
 permissions:
   contents: read

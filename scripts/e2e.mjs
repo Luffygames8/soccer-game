@@ -1,11 +1,16 @@
 // Ordinary career through the real UI at phone widths. No debug hooks. Needs `npm run build` first.
 // The browser comes from the pinned `playwright` dev dependency: run `npx playwright install chromium` once.
+// `--figures` runs only the hidden-rating pairs, and `--webkit` uses WebKit; the other steps are written for Chromium.
 import { mkdirSync } from 'node:fs';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { createServer, preview } from 'vite';
+import { patient } from './patient.mjs';
+import { listed, rowOf, shownPlayer } from './players.mjs';
 
-const server = await preview({ preview: { port: 4173, strictPort: true } });
-const url = 'http://localhost:4173/';
+// Each browser suite has its own port, and E2E_PORT moves it, so suites can run side by side.
+const port = Number(process.env.E2E_PORT ?? 4173);
+const server = await preview({ preview: { port, strictPort: true } });
+const url = `http://localhost:${port}/`;
 const out = 'test-output';
 mkdirSync(out, { recursive: true });
 const shots = process.env.SHOTS_DIR ?? out;
@@ -13,7 +18,7 @@ mkdirSync(shots, { recursive: true });
 // The simulation's own selling rule, so the offer test picks a player whose club will hear one.
 const sim = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
 const { sellError } = await sim.ssrLoadModule('/src/sim/market.ts');
-const browser = await chromium.launch();
+const browser = await (process.argv.includes('--webkit') ? webkit : chromium).launch();
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
 
@@ -22,7 +27,7 @@ async function run(width, height, recruit) {
   // Clubs bid on their own days, so the career is pinned to one where one offer is due before round 1
   // and no second club bids before kick-off. (A second bid rightly pauses Play again.)
   await context.addInitScript(() => { crypto.getRandomValues = (a) => { a[0] = 5 * 2; return a; }; });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   let asked = '';
   page.on('dialog', (d) => { asked = d.message(); d.accept(); });
   page.on('pageerror', (e) => failures.push(`${width}: ${e.message}`));
@@ -163,6 +168,7 @@ async function run(width, height, recruit) {
     await page.getByRole('tab', { name: 'Prospects' }).click();
   };
   const reloadTwiceUnchanged = async (when) => {
+    await page.settled();
     const before = await records();
     check(!!before.current && !!before.backup, `${tag} ${when}: missing current or backup record`);
     for (let i = 1; i <= 2; i++) {
@@ -624,7 +630,7 @@ async function scoutingTrial(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
   // A career where no computer club bids before the first match, so the report is what stops Play.
   await context.addInitScript(() => { crypto.getRandomValues = (a) => { a[0] = 2 * 2; return a; }; });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   page.on('dialog', (d) => d.accept());
   page.on('pageerror', (e) => failures.push(`${width} scouting: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width} scouting: console ${m.text()}`); });
@@ -768,7 +774,7 @@ async function scoutingTrial(width, height) {
  */
 async function hiddenFigures(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   const asked = [];
   let answer = true;
   page.on('dialog', (d) => { asked.push(d.message()); if (answer) d.accept(); else d.dismiss(); });
@@ -818,23 +824,32 @@ async function hiddenFigures(width, height) {
   const base = await saved();
   const age = (p) => Math.floor((base.day - p.born) / 364);
   const people = Object.values(base.people).filter((p) => !p.league && !base.dossiers[p.id]).sort((a, b) => a.id.localeCompare(b.id));
-  const senior = people.find((p) => p.squad === 'senior' && p.clubId !== base.userClub && !p.temporary && !sellError(base, p)).id;
-  const trial = (people.find((p) => p.squad === 'pool' && age(p) >= 19) ?? people.find((p) => p.squad === 'pool' && age(p) >= 17)).id;
+  const shortlisted = (id) => ({ personId: id, knowledge: 0.15, lastObserved: base.day, observations: [], attrs: null, estimate: null, strength: 'Unknown', risk: 'Unknown', shortlisted: true });
+  // Each is given a namesake who is listed first, so a check that goes by name opens the wrong player.
+  const others = people.filter((p) => p.squad === 'senior' && p.clubId !== base.userClub && !p.temporary);
+  const firstClub = others.map((p) => p.clubId).sort((a, b) => a.localeCompare(b))[0];
+  const senior = others.find((p) => p.clubId !== firstClub && !sellError(base, p)).id;
+  const pool = people.filter((p) => p.squad === 'pool');
+  const trial = (pool.slice(1).find((p) => age(p) >= 19) ?? pool.slice(1).find((p) => age(p) >= 17)).id;
+  const twins = { [senior]: others.find((p) => p.clubId === firstClub).id, [trial]: pool[0].id };
+  for (const [id, twin] of Object.entries(twins)) Object.assign(base.people[twin], { first: base.people[id].first, last: base.people[id].last });
   // Shortlisting is what lists an unwatched trialist: a file with no estimate.
-  base.dossiers[trial] = { personId: trial, knowledge: 0.15, lastObserved: base.day, observations: [], attrs: null, estimate: null, strength: 'Unknown', risk: 'Unknown', shortlisted: true };
+  for (const id of [trial, twins[trial]]) base.dossiers[id] = shortlisted(id);
   const copy = (level) => {
     const s = structuredClone(base);
     for (const id of [senior, trial]) s.people[id].skills = s.people[id].skills.map(() => level);
     s.people[senior].contract.wage = level * 100_000;
     return s;
   };
-  const who = (id) => `${base.people[id].first} ${base.people[id].last}`;
   const open = async (id) => {
     await tab('Scout');
     await page.getByRole('tab', { name: id === senior ? 'League' : base.dossiers[id].shortlisted ? 'Shortlist' : 'Prospects' }).click();
-    const rows = page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[id].first[0]}. ${base.people[id].last}` });
-    await rows.first().click();
-    check((await page.locator('.identity h2').textContent()) === who(id), `${tag}: opened the wrong player`);
+    const row = await rowOf(page, id);
+    const ids = await listed(page);
+    // Until a report lands, which moves its player up the list.
+    if (!base.dossiers[id] || !(await saved()).dossiers[id]?.estimate) check(ids.indexOf(twins[id]) >= 0 && ids.indexOf(twins[id]) < ids.indexOf(id), `${tag}: the namesake is not listed first, so this proves nothing`);
+    await row.click();
+    check(await shownPlayer(page) === id, `${tag}: opened the wrong player`);
   };
   /** Everything the three views render, with each control's state. */
   const snapshot = async () => {
@@ -884,7 +899,7 @@ async function hiddenFigures(width, height) {
     await load(state);
     await tab('Scout');
     await page.getByRole('tab', { name: 'Shortlist' }).click();
-    await page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[senior].first[0]}. ${base.people[senior].last}` }).first().click();
+    await (await rowOf(page, senior)).click();
     const profile = (await snapshot()).Overview;
     await button('Compare').click();
     const compare = await screen.innerText();
@@ -1022,11 +1037,11 @@ async function hiddenFigures(width, height) {
   const young = people.find((p) => p.squad === 'pool' && age(p) === 17 || p.squad === 'pool' && age(p) === 18)?.id;
   if (young) {
     const s = rich(75);
-    s.dossiers[young] = { ...base.dossiers[trial], personId: young };
+    s.dossiers[young] = shortlisted(young);
     await load(s);
     await tab('Scout');
     await page.getByRole('tab', { name: 'Shortlist' }).click();
-    await page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[young].first[0]}. ${base.people[young].last}` }).first().click();
+    await (await rowOf(page, young)).click();
     const academy = button(/^Sign to academy/);
     if (await academy.count()) {
       await wageField().fill('50');
@@ -1063,7 +1078,7 @@ async function hiddenFigures(width, height) {
     await loaded();
     await tab('Scout');
     await page.getByRole('tab', { name: label === 'senior' ? 'League' : 'Shortlist' }).click();
-    await page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[id].first[0]}. ${base.people[id].last}` }).first().click();
+    await (await rowOf(page, id)).click();
     check(JSON.stringify(await figures()) === JSON.stringify(shown), `${tag}: ${label} range changed on reload`);
     await shoot(`${label}-scouted`);
   }
@@ -1073,7 +1088,7 @@ async function hiddenFigures(width, height) {
 /** A development plan set, followed through a match, handed back to the staff and kept through a reload. */
 async function developmentPlans(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   page.on('dialog', (d) => d.accept());
   page.on('pageerror', (e) => failures.push(`${width} plans: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width} plans: console ${m.text()}`); });
@@ -1123,7 +1138,7 @@ async function developmentPlans(width, height) {
   const open = async () => {
     await tab('Academy');
     await page.getByRole('tab', { name: 'Prospects' }).click();
-    await page.locator('.screen .row:has(.portrait)', { hasText: `${kid.first[0]}. ${kid.last}` }).first().click();
+    await (await rowOf(page, kid.id)).click();
   };
   await open();
   await plan.waitFor();
@@ -1209,7 +1224,7 @@ async function developmentPlans(width, height) {
 /** A career still on rules 6, made by importing a re-stamped save: the competition waits for the next season. */
 async function beforeCompetition(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   page.on('dialog', (d) => d.accept());
   page.on('pageerror', (e) => failures.push(`${width} rules6: ${e.message}`));
   const tag = `${width}-rules6`;
@@ -1246,7 +1261,7 @@ async function playerTalk(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true });
   // A repeatable career, so the talk turns up in the same place every run.
   await context.addInitScript(() => { crypto.getRandomValues = (a) => { a[0] = 2026 * 2; return a; }; });
-  const page = await context.newPage();
+  const page = patient(await context.newPage());
   page.on('dialog', (d) => d.accept());
   page.on('pageerror', (e) => failures.push(`${width} talk: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(`${width} talk: console ${m.text()}`); });
@@ -1339,7 +1354,7 @@ async function playerTalk(width, height) {
   const show = async () => {
     await tab(person.squad === 'academy' ? 'Academy' : 'Squad');
     if (person.squad === 'academy') await page.getByRole('tab', { name: 'Prospects' }).click();
-    await page.locator('.screen .row:has(.portrait)', { hasText: `${person.first[0]}. ${person.last}` }).first().click();
+    await (await rowOf(page, person.id)).click();
     // A starter's row opens the swap list first.
     if (await button('Open profile').count()) await button('Open profile').click();
   };
@@ -1372,19 +1387,21 @@ async function playerTalk(width, height) {
   await context.close();
 }
 
-await beforeCompetition(375, 812);
-await playerTalk(375, 812);
-await playerTalk(430, 932);
 await hiddenFigures(375, 812);
 await hiddenFigures(430, 932);
-await run(375, 812, true);
-await run(430, 932, false);
-await scoutingTrial(375, 812);
-await scoutingTrial(430, 932);
-await developmentPlans(375, 812);
-await developmentPlans(430, 932);
+if (!process.argv.includes('--figures')) {
+  await beforeCompetition(375, 812);
+  await playerTalk(375, 812);
+  await playerTalk(430, 932);
+  await run(375, 812, true);
+  await run(430, 932, false);
+  await scoutingTrial(375, 812);
+  await scoutingTrial(430, 932);
+  await developmentPlans(375, 812);
+  await developmentPlans(430, 932);
+}
 await browser.close();
 await sim.close();
 server.httpServer.close();
-console.log(failures.length ? `FAIL\n${failures.join('\n')}` : 'PASS: 375x812 recruit/counter path (scout out) and 430x932 decline-all path (no scout), plus the desk scouting trial and the hidden-figure pairs at both widths');
+console.log(failures.length ? `FAIL\n${failures.join('\n')}` : process.argv.includes('--figures') ? 'PASS: hidden-figure pairs' : 'PASS: 375x812 recruit/counter path (scout out) and 430x932 decline-all path (no scout), plus the desk scouting trial and the hidden-figure pairs at both widths');
 process.exit(failures.length ? 1 : 0);
