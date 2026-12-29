@@ -1,15 +1,16 @@
 import type { GameState } from '../sim/types';
 import { NewerSaveError, parseSave, serialize } from '../sim/save';
-import { SCHEMA } from '../sim/generate';
+import { FIXTURE_SCHEMA, SCHEMA } from '../sim/generate';
 
 /** The two-league test world has a database of its own, so it can never touch a real career. */
 export type Store = 'career' | 'two-league';
 const DB: Record<Store, string> = { career: 'football-annual', 'two-league': 'football-annual-two-league' };
 const storeFor = (state: GameState): Store => (state.fixtureMode === 'two-league' ? 'two-league' : 'career');
 const STORE = 'career';
+/** The save version this build writes to a store. */
+const own = (which: Store): number => (which === 'two-league' ? FIXTURE_SCHEMA : SCHEMA);
 /** A parked change is filed under the save version that wrote it, so an older build can never write over a newer one's. */
-const parkedKey = `pending:${SCHEMA}`;
-const version = (key: IDBValidKey) => /^pending:(\d+)$/.exec(String(key))?.[1];
+const parkedKey = (which: Store) => `pending:${own(which)}`;
 
 /** The save this session last read or wrote successfully, so it need not be re-checked on every action. */
 const trusted: Partial<Record<Store, string>> = {};
@@ -74,13 +75,59 @@ function committed(tx: IDBTransaction, refused: () => Error | null = () => null)
   });
 }
 
+/** The version a stored text says it is, readable or not by this build. 0 when it says nothing. */
+function claimed(text: string | undefined): number {
+  try {
+    const found = (JSON.parse(text ?? '') as { schema?: unknown }).schema;
+    return typeof found === 'number' ? found : 0;
+  } catch { return 0; }
+}
+
+type Parked = { key: string; version: number; text: string };
+
+/**
+ * Ask for every parked change. The answer can be read from any request made after this one has succeeded.
+ * `pending` with no version is what an earlier trial build wrote: its own text says which version it is.
+ */
+function parkedIn(store: IDBObjectStore, then: () => void): () => Parked[] {
+  let asked: { key: string; req: IDBRequest }[] = [];
+  const keys = store.getAllKeys();
+  keys.onsuccess = () => {
+    asked = keys.result.map(String).filter((k) => /^pending(:\d+)?$/.test(k)).map((key) => ({ key, req: store.get(key) }));
+    then();
+  };
+  return () => asked.map(({ key, req }) => ({ key, version: Number(key.split(':')[1] ?? claimed(req.result)), text: req.result as string }))
+    // Newest first, and a versioned one before the unversioned.
+    .sort((a, b) => b.version - a.version || b.key.length - a.key.length);
+}
+
+/** Whether a text with no version on its key was made after the save: the same career, further on. */
+function follows(text: string, current: string): boolean {
+  try {
+    const a = JSON.parse(text) as { seed?: number; rev?: number }, b = JSON.parse(current) as { seed?: number; rev?: number };
+    return a.seed === b.seed && a.rev! > b.rev!;
+  } catch { return false; }
+}
+
+/**
+ * The parked change that may still become the current save: whole, and not from an older version than the saves
+ * already there, so that one left by a page a later build has since overtaken is not recovered. The unversioned
+ * `pending` of an earlier trial build may have been passed over by saves of its own version, which never cleared
+ * it, so it is recovered only when it is further on than the current save.
+ */
+function recoverable(which: Store, parked: Parked[], current: string | undefined, backup: string | undefined): string | undefined {
+  const floor = Math.max(claimed(current), claimed(backup));
+  return parked.find((x) => x.version >= floor && inspect(which, x.text) === 'valid'
+    && (x.key !== 'pending' || current === undefined || follows(x.text, current)))?.text;
+}
+
 /**
  * The change goes to a place of its own, put and committed with no answer awaited: a reload that follows at once
  * cannot stop it, and nothing already stored is touched. `promote` then makes it the current save.
  */
-function park(db: IDBDatabase, text: string): void {
+function park(db: IDBDatabase, which: Store, text: string): void {
   const tx = db.transaction(STORE, 'readwrite');
-  tx.objectStore(STORE).put(text, parkedKey);
+  tx.objectStore(STORE).put(text, parkedKey(which));
   tx.commit?.();
 }
 
@@ -94,25 +141,22 @@ function promote(db: IDBDatabase, which: Store, text?: string): Promise<void> {
   const store = tx.objectStore(STORE);
   let refused: Error | null = null;
   const refuse = () => { refused = new NewerSaveError('A newer version of the game has saved this career. Reload to update.'); };
-  const keys = store.getAllKeys();
-  keys.onsuccess = () => {
-    const parked = keys.result.filter((k) => version(k) !== undefined).sort((a, b) => Number(version(b)) - Number(version(a)));
-    if (parked.some((k) => Number(version(k)) > SCHEMA)) return refuse();
-    const waiting = parked.length ? store.get(parked[0]) : null;
-    const prior = store.get('current');
-    prior.onsuccess = () => {
+  const parked = parkedIn(store, () => {
+    const prior = store.get('current'), behind = store.get('backup');
+    behind.onsuccess = () => {
       const current = prior.result as string | undefined;
-      const left = waiting?.result as string | undefined;
-      const next = text ?? (left !== undefined && inspect(which, left) === 'valid' ? left : undefined);
+      const left = parked();
+      if (left.some((x) => x.version > own(which))) return refuse();
+      const next = text ?? recoverable(which, left, current, behind.result);
       const found = inspect(which, current);
-      for (const k of parked) store.delete(k);
+      for (const x of left) store.delete(x.key);
       if (found === 'newer') return refuse();
       if (next === undefined) return;
       if (found === 'valid') store.put(current, 'backup');
       if (found === 'damaged') store.put(current, 'damaged');
       store.put(next, 'current');
     };
-  };
+  });
   return committed(tx, () => refused);
 }
 
@@ -123,7 +167,7 @@ export async function writeCareer(state: GameState): Promise<void> {
   const which = storeFor(state);
   try {
     await connected(which, (db) => {
-      park(db, text);
+      park(db, which, text);
       return promote(db, which, text);
     });
   } catch (e) {
@@ -134,39 +178,38 @@ export async function writeCareer(state: GameState): Promise<void> {
   trusted[which] = text;
 }
 
-/** Both saves and any parked change (the newest version's first), read together in one transaction. */
-function pair(which: Store): Promise<{ current?: string; backup?: string; parked?: { version: number; text: string } }> {
+/** Both saves and every parked change, read together in one transaction. */
+function pair(which: Store): Promise<{ current?: string; backup?: string; parked: Parked[] }> {
   return connected(which, (db) => {
     const tx = db.transaction(STORE);
     const store = tx.objectStore(STORE);
-    const current = store.get('current'), backup = store.get('backup'), keys = store.getAllKeys();
-    let at = 0, text: IDBRequest | undefined;
-    keys.onsuccess = () => {
-      at = Math.max(0, ...keys.result.map((k) => Number(version(k) ?? 0)));
-      if (at) text = store.get(`pending:${at}`);
-    };
-    return committed(tx).then(() => ({ current: current.result, backup: backup.result, parked: text && { version: at, text: text.result as string } }));
+    const current = store.get('current'), backup = store.get('backup');
+    const parked = parkedIn(store, () => {});
+    return committed(tx).then(() => ({ current: current.result, backup: backup.result, parked: parked() }));
   });
 }
 
 /** The stored text exactly as it is, so a career that will not open can still be exported. */
 export async function rawCareer(which: Store = 'career'): Promise<string | null> {
-  const { current, backup } = await pair(which);
-  return current === undefined ? null : JSON.stringify({ current, backup: backup ?? null });
+  const { current, backup, parked } = await pair(which);
+  if (current === undefined && backup === undefined && !parked.length) return null;
+  return JSON.stringify({ current: current ?? null, backup: backup ?? null, ...(parked.length ? { parked: Object.fromEntries(parked.map((x) => [x.key, x.text])) } : {}) });
 }
 
-/** Reads only, unless the last page left a change unfinished: opening a career otherwise changes nothing. */
-export async function loadCareer(which: Store = 'career'): Promise<{ state: GameState | null; warning: string | null }> {
+/**
+ * Reads only, unless the last page left a change unfinished: opening a career otherwise changes nothing.
+ * `unsaved` says that what was opened is such a change and it still could not be made the current save.
+ */
+export async function loadCareer(which: Store = 'career'): Promise<{ state: GameState | null; warning: string | null; unsaved?: boolean }> {
   let { current, backup, parked } = await pair(which);
-  if (parked) {
+  if (parked.length) {
     // A newer version's parked change is left exactly where it is, like a newer current save.
-    if (parked.version > SCHEMA) throw new NewerSaveError('A newer version of the game has saved this career. Reload to update.');
+    if (parked.some((x) => x.version > own(which))) throw new NewerSaveError('A newer version of the game has saved this career. Reload to update.');
     // A newer current save refuses this and is reported below; any other failure leaves the change parked.
     await connected(which, (db) => promote(db, which)).catch(() => {});
     ({ current, backup, parked } = await pair(which));
-    if (parked && inspect(which, current) !== 'newer' && inspect(which, parked.text) === 'valid') {
-      return { state: parseSave(parked.text), warning: 'Your last change could not be saved yet.' };
-    }
+    const waiting = inspect(which, current) === 'newer' ? undefined : recoverable(which, parked, current, backup);
+    if (waiting !== undefined) return { state: parseSave(waiting), warning: 'Your last change is not saved yet.', unsaved: true };
   }
   if (current === undefined) return { state: null, warning: null };
   try {

@@ -93,8 +93,10 @@ export function App() {
   }, [adopt, persist]);
 
   useEffect(() => {
-    loadCareer(STORE).then(({ state: saved, warning }) => {
-      if (warning) setNotice(warning);
+    loadCareer(STORE).then(({ state: saved, warning, unsaved }) => {
+      // A change that could not be finished is shown as not saved, with the way to try again.
+      if (unsaved) setSaving({ status: 'failed', why: warning! });
+      else if (warning) setNotice(warning);
       if (saved) adopt(saved);
       else commit(freshWorld());
     }).catch((e: Error) => setBlocked(e.message));

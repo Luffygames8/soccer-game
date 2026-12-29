@@ -7,16 +7,22 @@
 import {chromium,webkit} from 'playwright'
 import {preview} from 'vite'
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {brotliDecompressSync} from 'node:zlib'
 const port=Number(process.env.SAVES_PORT??4179), trials=Number(process.env.TRIALS??15)
 const out='tools/review/reports'
 mkdirSync(out,{recursive:true})
 const known=JSON.parse(readFileSync('tools/review/known-save-faults.json','utf8')).map(k=>({...k,seen:0}))
 const problems=[], notes=[]
+/** A career written by the last build of an earlier save version. */
+const earlier=brotliDecompressSync(readFileSync('tests/fixtures/old-saves/schema16-rules11-3bdeb19.json.br')).toString()
 
 /** Runs in the page before the game. Each write takes the next entry of `plan`, or `rest` when none is left. */
 function meddle(){
   const own=name=>String(name).startsWith('football-annual')
-  const ctl=window.__save={plan:[],rest:{},lateOpen:0,connections:new Set(),person:null,events:[],writes:0}
+  // A device that is already refusing writes when the page opens, for one load.
+  const full=sessionStorage.getItem('save-full')
+  sessionStorage.removeItem('save-full')
+  const ctl=window.__save={plan:[],rest:full?{fail:true}:{},lateOpen:0,connections:new Set(),person:null,events:[],writes:0}
   const mark=()=>document.querySelector('[data-save]')?.getAttribute('data-save')??null
   const shown=()=>[...document.querySelectorAll('.choice')].findIndex(b=>b.getAttribute('aria-pressed')==='true')
   let last
@@ -130,6 +136,24 @@ async function check(engine){
       kept:async n=>focusIn((await stored()).current)===t.families[n],
       fault:what=>fault(name,what),
       toast:()=>page.locator('.toast').count(),
+      /** Every record as stored, with the given ones written or (null) removed first. */
+      records:(change={})=>page.evaluate(change=>new Promise((resolve,reject)=>{
+        window.__save.quiet=true
+        const q=indexedDB.open('football-annual',1)
+        q.onerror=()=>reject(q.error)
+        q.onsuccess=()=>{
+          const db=q.result, tx=db.transaction('career','readwrite'), store=tx.objectStore('career'), found={}
+          for(const [key,value] of Object.entries(change))value===null?store.delete(key):store.put(value,key)
+          store.openCursor().onsuccess=e=>{const c=e.target.result;if(c){found[c.key]=c.value;c.continue()}}
+          tx.oncomplete=()=>{db.close();window.__save.quiet=false;resolve(found)}
+        }
+      }),change),
+      /** The recovery file offered when a career will not open. */
+      async download(){
+        const [file]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download the stored save'}).tap()])
+        return JSON.parse(readFileSync(await file.path(),'utf8'))
+      },
+      blocked:()=>page.getByRole('heading',{name:'Your save was left untouched'}).waitFor(),
     }
     try{await page.goto(host);await t.ready();await t.quiet();await t.learn();await body(t)}
     catch(e){fault(name,'could not finish: '+e.message.split('\n')[0]);await page.screenshot({path:`${out}/${tag}-saves-failure.png`}).catch(()=>{})}
@@ -284,6 +308,59 @@ async function check(engine){
       await t.page.reload()
       await t.page.getByRole('heading',{name:'Your save was left untouched'}).or(t.page.locator('.clubbar')).first().waitFor()
       if((await t.stored()).current!==text)t.fault('a newer save was lost')
+    })
+    // A page of an older version can leave a parked change behind after a later build has saved.
+    for(const key of ['older','unversioned'])await run(`${key} change left behind`,async t=>{
+      const {current}=await t.stored(), name=key==='older'?`pending:${JSON.parse(earlier).schema}`:'pending'
+      await t.records({[name]:earlier})
+      await t.page.reload()
+      await t.ready()
+      await t.quiet()
+      const found=await t.records()
+      if(found.current!==current)t.fault('the older change replaced the later save')
+      if(name in found)t.fault('the older change is still parked')
+      await t.plan()
+      await t.tap(1)
+      await t.quiet()
+      if(!await t.kept(1))t.fault('the next change was not stored')
+      if((await t.stored()).backup!==current)t.fault('the later save did not become the backup')
+    })
+    await run('newer change parked',async t=>{
+      const {current}=await t.stored()
+      const theirs=JSON.stringify({...JSON.parse(current),schema:9999})
+      await t.records({'pending:9999':theirs})
+      await t.page.reload()
+      await t.blocked()
+      let found=await t.records()
+      if(found['pending:9999']!==theirs||found.current!==current)t.fault('a newer parked change was not left as it was')
+      if((await t.download()).parked?.['pending:9999']!==theirs)t.fault('the download does not hold the newer change')
+      await t.records({current:null,backup:null})
+      await t.page.reload()
+      await t.blocked()
+      if((await t.download()).parked?.['pending:9999']!==theirs)t.fault('nothing to download when only the newer change is stored')
+      found=await t.records()
+      if(found['pending:9999']!==theirs||found.current!==undefined)t.fault('a career was written beside a newer parked change')
+    })
+    await run('recovered change that cannot be written',async t=>{
+      await t.tap(1)
+      await t.quiet()
+      const first=(await t.stored()).current
+      await t.tap(2)
+      await t.quiet()
+      const second=(await t.stored()).current
+      await t.records({current:first,[`pending:${JSON.parse(second).schema}`]:second})
+      await t.page.evaluate(()=>sessionStorage.setItem('save-full','1'))
+      await t.page.reload()
+      await t.ready()
+      await t.quiet()
+      if(await t.mark()!=='failed')t.fault('a change still waiting is not marked as not saved')
+      if((await t.events()).some(e=>e.mark==='saved'))t.fault('a change still waiting read as saved')
+      if((await t.stored()).current!==first)t.fault('the refused write changed what was stored')
+      await t.set({rest:{}})
+      await t.page.getByRole('button',{name:'Try again'}).tap()
+      await t.quiet()
+      if((await t.stored()).current!==second)t.fault('trying again did not store the recovered change')
+      if(await t.mark()!=='saved')t.fault('no saved mark after trying again')
     })
   }finally{await browser.close()}
 }

@@ -43,6 +43,20 @@ Merged since `143aa86`: checks `874a747`, phone screens `3588d2d`, scouting `759
 
 **Recruitment offers, verified, not changed.** An offer for your player opens at the buyer's lower limit, so sometimes there is no room to counter and any counter ends the deal: 7 of 18 offers in 80 sampled first seasons. The design handoff asks for a paired trial of 90 to 95% openings; that changes rules and has not been done.
 
+## After the review of `57ff6ab` (29 December)
+
+Both findings reproduced as failing tests first, then fixed.
+
+- **High:** a change parked by an older version could become current over a later build's save. A parked change is now recovered only if its version is at least that of the current save and backup. An equal version or a genuine upgrade is still finished.
+- **Medium:** the recovery download left parked changes out. It now includes each one, with or without a current save.
+- **Also:** a recovered change still waiting to be written now reads as not saved, with "Try again", never "Saved". The unversioned `pending` of the earlier trial builds is recovered only when it is further on than the current save.
+- **Intentional screen difference:** in that one case the save line shows the failure where it used to show "Saved". No reference image was changed.
+
+Still open, found by the independent audit (`code-auditor`, requested model opus), all older than this fix:
+
+- Two open tabs of one version: the last writer wins.
+- A rules change without a save version change would let an older page discard a newer parked change. No build so far has done that.
+
 ## For the reviewer to decide
 
 - Settled after review: "Your view and theirs" no longer uses rivals' match marks. See `MATCH_AND_CLUB_UPDATE.md`.
