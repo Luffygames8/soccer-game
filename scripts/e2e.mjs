@@ -72,6 +72,8 @@ async function run(width, height, recruit) {
       // A talk or an interview: take its first answer, which for a talk is the promise.
       if (await interview.count()) { await interview.first().locator('.options button').first().click(); counts.interviews++; }
       else { await button('Decline all offers').click(); counts.declinedAll++; }
+      // A second answer straight after the first is ignored too.
+      await page.waitForTimeout(520);
     }
   };
   const counts = { pauses: 0, interviews: 0, declinedAll: 0 };
