@@ -1,6 +1,6 @@
 # Proposed next milestone: rival recruitment
 
-**Status: proposal only.** Nothing here is built. It needs Phase 2C's integrated approval, a design handoff and the owner's agreement.
+**Status: approved and built** (rules 11; see `STATUS.md`). Kept as the record of what was proposed. Next proposal: `SCOUTING_EXPANSION_PROPOSAL.md`.
 
 ## Why this one
 `07` §4 describes an AI recruitment cycle that is only partly built. Today a computer club fills one weakest role per window, ignores its own recruitment policy, and judges every player as true ability ±3 however little they have played (`src/sim/market.ts`). Better rivals give the manager's scouting and academy decisions real competition.

@@ -1,29 +1,27 @@
 # Status
 
-**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 15 · **Rules version** 10 · `main` untouched.
+**Branch** `claude/awesome-thompson-el0eox` · **Save schema** 16 · **Rules version** 11 · `main` untouched.
 
 ## Current state (read this first)
-Phase 2C is built and awaiting integrated approval on issue #1. No wider gameplay work starts before it. A proposal for the next milestone is in `docs/NEXT_MILESTONE_PROPOSAL.md` (not approved).
+Rival Recruitment Intelligence (owner-approved) and the three remaining Phase 2C matters are built and submitted for review on issue #1. The next milestone, `docs/SCOUTING_EXPANSION_PROPOSAL.md`, is a proposal only.
 
-The return restriction as it now stands (rules 10; design handoffs on issue #1):
+A career saved on an earlier version finishes its season as before and takes rules 11 at its next rollover (`tests/legacy-lane.test.ts`, `tests/legacy-lane-10.test.ts`: recorded on earlier builds, never re-record). The parity snapshots were re-recorded for this deliberate change.
 
-| Route | Behaviour |
+| Rules 11 | Code |
 |---|---|
-| Refused renewal at rollover | No voluntary return to that club in the following season |
-| Releasing an expiring senior who would refuse to renew, with or without tapping Renew | Same walkout: no return for the rest of that season and all of the next |
-| Signing (immediate or queued, any wage), academy signing, bid, computer clubs | All blocked. Other clubs, existing agreements and last-resort legal cover are not |
+| Computer clubs rate outsiders from senior minutes, marks, age, competition and contract length, with their own recruitment quality. No hidden figure is read; the estimate is wider for the young and unproven | `evidence.ts` |
+| Each club has two dates of its own per window, up to three needs and a policy that weighs youth, experience, resale, cost and immediate improvement. One deal a day, two offers to the manager per window | `recruit.ts` |
+| One spending limit for fees, whoever sells: policy share of transfer money, nothing when stretched, wage cushion and reserve kept | `market.ts` `buyerLimit` |
+| Willingness to renew ignores squad numbers, for every club. Legality is kept by replacements or temporary cover | `season.ts`, `planning.ts` |
+| Selling a player who had wanted to leave bars buying him back for the rest of that season and the next | `market.ts` `completeSale` |
+| A full computer squad short of a line releases its weakest spare player | `season.ts` `coverSquad` |
+| Public rival interest on the Scout, club and player screens; reasons for failed talks are not shown | `ui/Interest.tsx` |
 
-Latest corrections: explicit-wage signing (`offerTrial`); refusals on hand-run contracts judged before retirements and other expiries thin the squad; manual release. Tests: `phase2c-return`, `phase2c-release`.
+**Open design questions**
+1. Releasing (not selling) an unhappy player who is not expiring is still an ordinary release, as earlier handoffs asked. It also lets the manager drop him and sign him back with trust reset. Should release follow the sale rule?
+2. Computer clubs do not pay the development cost the manager pays for a pool youngster (as before).
 
-Checks: typecheck, 473 unit tests (1 opt-in skipped), build, both browser suites and all 12 long-run files (15 tests) pass. Late-career and refusal figures match the Phase 2C table below.
-
-**Open design questions (for the reviewer)**
-1. Release an ordinary team-mate so the refuser becomes needed cover, renew them, then sign a replacement. This follows from the approved cover exception.
-2. Accept a computer club's bid for a refuser and bid to buy them back. A sale is not a release and records nothing.
-
-**Known and unchanged:** staff and computer clubs protect line cover but not the 18-player minimum when judging a refusal at rollover, so they are slightly stricter than the renew button.
-
-**Specialists, this checkpoint.** All five `.claude/agents` names now run by name (requested alias / self-reported model): football-architect (opus / `claude-opus-5-6`, milestone proposal), simulation-developer and mobile-ui-developer (sonnet / `claude-sonnet-5-6`, proposal scoping), testing-specialist (haiku / `claude-haiku-5-5`, release tests), code-auditor (opus / `claude-opus-5-6`, audit; found the retirement gap). No transcript records were available to confirm the models independently. The lead wrote the product code.
+**Known limits.** A manager's squad at 26 with a line short and delegated contracts is left as it is: no player is released for them. With squad delegation off and many contracts lapsing, the manager's squad can fall below 18, as before. Surplus goalkeepers (up to seven) were seen in long computer squads under rules 10 and 11; not investigated. Phone checks are emulation.
 
 ## Review toolkit
 `codex/mobile-review-kit` (`b194406`) is integrated in `tools/review` with `.github/workflows/game-review.yml`; `CLAUDE.md` says when to run it. Changed on integration, after an independent audit (general-purpose agent with the code-auditor brief, requested alias opus, observed model unverified):

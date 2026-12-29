@@ -622,6 +622,8 @@ async function run(width, height, recruit) {
 /** Regional trial with a desk: search, pause, results, follow-up, and an offer due the same day. */
 async function scoutingTrial(width, height) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
+  // A career where no computer club bids before the first match, so the report is what stops Play.
+  await context.addInitScript(() => { crypto.getRandomValues = (a) => { a[0] = 2 * 2; return a; }; });
   const page = await context.newPage();
   page.on('dialog', (d) => d.accept());
   page.on('pageerror', (e) => failures.push(`${width} scouting: ${e.message}`));
@@ -697,6 +699,8 @@ async function scoutingTrial(width, height) {
   const edited = await saved();
   const mine = Object.values(edited.people).find((p) => p.clubId === edited.userClub && p.squad === 'senior');
   const bidId = `b${++edited.serial}`;
+  // Clubs bid on their own days, so a real offer may also be open. This step is about the injected one alone.
+  edited.bids = edited.bids.filter((b) => b.status !== 'open');
   edited.bids.push({ id: bidId, day: edited.day, deadline: edited.day, personId: mine.id, buyer: edited.fixtureClubs.find((c) => c !== edited.userClub), seller: edited.userClub,
     fee: 10_000_000, wage: 100_000, countered: false, status: 'open', reason: 'e2e offer', dossier: { estimate: 60, appeal: 50, standing: 50, market: 10_000_000 } });
   const gone = edited.finds[1].personIds[0];
