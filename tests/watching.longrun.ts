@@ -110,7 +110,7 @@ test('careers: one look at each prospect, watching them, or leaving it to the st
 });
 
 /**
- * The same names, the same two scouts and the same number of days, decided three ways, with one academy place to give or
+ * The same names, the same two scouts and the same number of days, decided four ways, with one academy place to give or
  * with four cleared. Each world is copied from one career, so only the habit differs. Followed for four more seasons.
  *   HABIT='watch each' ROOM='one place' npm run longrun -- watching -t pools
  */
@@ -141,6 +141,7 @@ test('pools: identical prospects and scout days', () => {
       openReported: open.reported, openFalsePass: fine(before(passed)), openLost: before(lost).length, openLostGood: fine(before(lost)), openDays: open.scoutDays,
       // Over the whole twelve weeks.
       reported: names.filter(seen).length, falsePass: fine(passed), lost: lost.length, lostGood: fine(lost),
+      waitedAndLost: run.waitedAndLost.size, waitedAndLostGood: fine([...run.waitedAndLost]), openWaitedAndLost: before([...run.waitedAndLost]).length,
       noPlace: ids('no place').length, noPlaceGood: fine(ids('no place')), refused: ids('refused').length, refusedGood: fine(ids('refused')),
       // Unknowns, kept apart from mistakes.
       undecided: run.undecided.size, undecidedSigned: signed.filter((id) => run.undecided.has(id)).length, undecidedFalsePass: fine(passed.filter((id) => run.undecided.has(id))),
