@@ -18,8 +18,10 @@ A career saved on an earlier version finishes its season as before and takes rul
 | Public rival interest on the Scout, club and player screens; reasons for failed talks are not shown | `ui/Interest.tsx` |
 
 **Open design questions**
-1. Releasing (not selling) an unhappy player who is not expiring is still an ordinary release, as earlier handoffs asked. It also lets the manager drop him and sign him back with trust reset. Should release follow the sale rule?
-2. Computer clubs do not pay the development cost the manager pays for a pool youngster (as before).
+1. Settled: from rules 11 releasing a player who wanted to leave bars a return as a sale does (design handoff on issue #1); the release dialog says so.
+2. Computer clubs pay a pool youngster's development cost on every signing path. It is not held to the fee limit, so a stretched club can still pay one.
+3. Countering a computer offer almost always loses it, because the offer opens at the buyer's ceiling. This predates rules 11 and is left for a balance decision.
+4. Saving is asynchronous: a reload within a few milliseconds of a tap can lose that one change (28 of 40 immediate reloads, none after 10 ms in a new career).
 
 **Known limits.** A manager's squad at 26 with a line short and delegated contracts is left as it is: no player is released for them. With squad delegation off and many contracts lapsing, the manager's squad can fall below 18, as before. Surplus goalkeepers (up to seven) were seen in long computer squads under rules 10 and 11; not investigated. Phone checks are emulation.
 

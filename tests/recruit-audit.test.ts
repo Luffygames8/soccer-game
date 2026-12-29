@@ -315,3 +315,26 @@ test('6. after the manager declines a computer offer the public row reads no agr
   expect(shown?.status).toBe('no agreement');
   expect(shown?.personId).toBeNull();
 });
+
+test('7. a stretched computer club at the maximum still ends rollover with every line covered', () => {
+  for (const seed of [1, 2]) {
+    let s = playSeason(createCareer(seed));
+    const club = computers(s)[0];
+    shortOfKeepers(s, club);
+    s.clubs[club].cash = -100_000_000;
+    expect(stretched(s, club)).toBe(true);
+    s = fullSeasonEnd(s);
+    expect(seniorPlaces(s, club), `seed ${seed} places`).toBeLessThanOrEqual(SENIOR_MAX);
+    expect(lineCounts(registered(s, club)).GK, `seed ${seed} keepers`).toBeGreaterThanOrEqual(COVERAGE.GK);
+  }
+}, 120_000);
+
+test('8. a second bid by the same club for the same player is read by its own outcome', () => {
+  const { s, bid } = openOffer();
+  // The club's earlier, declined offer for him, as last window leaves it.
+  s.bids.unshift({ ...bid, id: 'b-old', day: bid.day - 100, status: 'rejected' });
+  // A club can file several plans on one day, so take the one that made this offer.
+  const made = s.interest!.find((x) => x.clubId === bid.buyer && x.personId === bid.personId && x.status === 'bid')!;
+  const row = publicInterest(s).find((x) => x.id === made.id)!;
+  expect(row.status).toBe('offer');
+});

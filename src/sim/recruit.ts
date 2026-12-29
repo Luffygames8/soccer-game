@@ -315,7 +315,7 @@ export interface PublicInterest {
 export function publicInterest(s: GameState): PublicInterest[] {
   return (s.interest ?? []).filter((x) => x.season === s.season).map((x): PublicInterest => {
     // An offer to the manager is followed to what became of it.
-    const bid = x.status === 'bid' ? s.bids.find((b) => b.buyer === x.clubId && b.personId === x.personId)?.status : undefined;
+    const bid = x.status === 'bid' ? s.bids.find((b) => b.buyer === x.clubId && b.personId === x.personId && b.day === x.day)?.status : undefined;
     const status = x.status === 'watching' ? 'looking' : x.status === 'signed' || bid === 'completed' ? 'signed'
       : x.status === 'bid' && (bid === 'open' || bid === 'agreed') ? 'offer' : 'no agreement';
     return { id: x.id, clubId: x.clubId, role: x.role, reason: x.reason, day: x.day, status, personId: status === 'offer' || status === 'signed' ? x.personId : null };

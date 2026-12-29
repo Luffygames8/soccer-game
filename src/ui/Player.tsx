@@ -6,7 +6,7 @@ import { gbp } from '../sim/money';
 import { tripDays } from '../sim/projects';
 import { NAMES } from '../sim/data';
 import { assignmentError } from '../sim/scout';
-import { offerLimit, pauseError, promoteError, publicSignError, registerError, releaseError, renewError, retryDay, roundWage, wageDemand, windowOpen } from '../sim/market';
+import { offerLimit, pauseError, promoteError, publicSignError, registerError, releaseBarsReturn, releaseError, renewError, retryDay, roundWage, wageDemand, windowOpen } from '../sim/market';
 import { members } from '../sim/squad';
 import { nextFixture } from '../sim/season';
 import { inducted } from '../sim/legacy';
@@ -369,7 +369,7 @@ export function Player({ id }: { id: string }) {
                   <p className="meta">{renewError(s, p) ?? (s.delegation.contracts ? 'Staff will decide at season end unless you renew now.' : 'They leave at season end unless you renew.')}</p>
                 </>}
                 <button className="secondary" onClick={() => go({ name: 'compare', id, other: best?.id })}>Compare players</button>
-                <button className="secondary" disabled={!!releaseError(s, p)} onClick={() => { if (window.confirm(`Release ${name(p)}? This cannot be undone.`)) act({ type: 'release', personId: id }); }}>Release</button>
+                <button className="secondary" disabled={!!releaseError(s, p)} onClick={() => { if (window.confirm(`Release ${name(p)}? This cannot be undone.${releaseBarsReturn(s, p) ? ' They want to leave, and will not come back this season or next.' : ''}`)) act({ type: 'release', personId: id }); }}>Release</button>
               </div>
             </>
           )}

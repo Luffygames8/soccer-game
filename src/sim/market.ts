@@ -160,7 +160,7 @@ function trialChecks(s: GameState, clubId: string, p: Person, to: 'senior' | 'ac
 const noReturn = (s: GameState, clubId: string, p: Person): string | null => {
   if (!p || !walkedOut(s, clubId, p.id)) return null;
   const until = s.done[refusedKey(s.season, clubId, p.id)] ? 'this season or next' : 'this season';
-  return `They would not sign again, and will not come back ${until}`;
+  return `They wanted to leave, and will not come back ${until}`;
 };
 
 /** `lastResort` is squad cover's exception, for a side that would not otherwise be legal. */
@@ -308,10 +308,15 @@ export const wouldRefuse = (s: GameState, p: Person): boolean =>
  */
 export function release(s: GameState, personId: string): void {
   const p = s.people[personId];
+  if (releaseBarsReturn(s, p)) s.done[refusedKey(s.season, p.clubId!, p.id)] = true;
+  move(s, p, null, 'free', 0);
+}
+
+/** Would releasing him today keep him from coming back this season and next? The release dialog says so. */
+export function releaseBarsReturn(s: GameState, p: Person): boolean {
   // Judged while still registered: leaving clears the trust and minutes the refusal rests on.
   const wanted = rivalRules(s) && p.squad === 'senior' && !p.temporary && wantedAway(s, p);
-  if (fairTalks(s) && (wanted || wouldRefuse(s, p))) s.done[refusedKey(s.season, p.clubId!, p.id)] = true;
-  move(s, p, null, 'free', 0);
+  return fairTalks(s) && (wanted || wouldRefuse(s, p));
 }
 
 export function releaseError(s: GameState, p: Person, except?: string): string | null {

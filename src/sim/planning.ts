@@ -13,7 +13,7 @@ import { projectReserve } from './projects';
 import { makeFixtures } from './table';
 import { lineCounts } from './generate';
 import { clubsIn, leagueOf, sameMarket } from './leagues';
-import { move, promote, promoteError, roundWage, seniorPlaces, signTrial, signTrialError, wageDemand } from './market';
+import { move, promote, promoteError, roundWage, seniorPlaces, signTrial, signTrialError, wageDemand, releaseError } from './market';
 import { leftForManager, sight } from './evidence';
 import { members } from './squad';
 
@@ -110,7 +110,17 @@ export function rebuildSquad(s: GameState, clubId: string, expiring: Person[], b
   for (let guard = 0; guard < SENIOR_MIN + 4; guard++) {
     const counts = lineCounts(squad());
     const short = (Object.keys(COVERAGE) as Line[]).find((l) => counts[l] < COVERAGE[l]) ?? null;
-    if ((!short && squad().length >= SENIOR_MIN) || room() <= 0) break;
+    if (!short && squad().length >= SENIOR_MIN) break;
+    if (room() <= 0) {
+      // From rules 11 a full squad with a line short of cover lets its weakest spare player go.
+      if (!short || !rivalRules(s)) break;
+      const spare = squad().filter((p) => counts[ROLE_LINE[p.role]] > COVERAGE[ROLE_LINE[p.role]] && !releaseError(s, p))
+        .sort((a, b) => ovr(a) - ovr(b) || a.id.localeCompare(b.id))[0];
+      if (!spare) break;
+      move(s, spare, null, 'free', 0);
+      gone.add(spare.id);
+      continue;
+    }
     const fit = [...held.values()].filter((p) => ovr(p) >= EMERGENCY_STANDARD && (!short || ROLE_LINE[p.role] === short) && !(rivalRules(s) && refuses(p)))
       .sort((a, b) => weeklyWage(s, a) - weeklyWage(s, b) || a.id.localeCompare(b.id));
     const own = fit.find((p) => !refuses(p));

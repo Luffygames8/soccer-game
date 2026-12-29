@@ -1199,6 +1199,7 @@ async function developmentPlans(width, height) {
   const kept = await stored();
   check(!kept.planOwn && kept.retrain?.done === done && kept.focus === after.focus && Number(await bar.getAttribute('aria-valuenow')) === Math.floor(done * 100), `${tag}: plan lost on reload`);
   await plan.getByRole('button', { name: 'Stop position training' }).click();
+  await persisted('position training stopped', (s) => !planOf(s).retrain);
   check(!(await stored()).retrain && await select.count() === 1, `${tag}: position training not stopped`);
   await tab('Squad');
   check(!(await page.locator('.screen').textContent()).includes('undefined'), `${tag}: squad text broken`);

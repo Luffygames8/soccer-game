@@ -39,7 +39,8 @@ export function publicFacts(s: GameState, p: Person): PublicFacts {
   const before = last.length ? clamp(last.reduce((t, l) => t + l.minutes, 0) / (14 * 90), 0, 1) : null;
   let share = before;
   if (now) {
-    const sofar = p.seasons.find((l) => l.season === s.season && l.clubId === p.clubId)?.minutes ?? 0;
+    // Minutes at every club this season, so a mid-season move does not read as a lost place.
+    const sofar = p.seasons.filter((l) => l.season === s.season).reduce((t, l) => t + l.minutes, 0);
     const season = Math.max(now, 14);
     share = (sofar + (before ?? 0.45) * (season - now) * 90) / (season * 90);
   }
