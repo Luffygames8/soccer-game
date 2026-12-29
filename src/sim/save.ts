@@ -129,6 +129,10 @@ function check(s: Obj): void {
     need(Number.isSafeInteger(c.capacity) && (c.capacity as number) > 0, `club ${id} capacity`);
     for (const k of ['reach', 'establishedReach', 'reachGain']) { numberMap(c[k], `club ${id} ${k}`); fields(c[k] as Obj, `club ${id}`, ['home', 'neutral', 'foreign']); }
     need(has(FORMATIONS, c.formation) && has(APPROACH, c.approach), `club ${id} tactics`);
+    if (c.plan !== undefined) {
+      const orders = Object.entries(obj(c.plan, `club ${id} match plan`));
+      need(id === s.userClub && orders.length > 0 && orders.every(([k, v]) => (k === 'behind' || k === 'ahead') && has(APPROACH, v)), `club ${id} match plan`);
+    }
     list(c.colors, `club ${id} colours`);
     personOrNull(c.captainId, `club ${id} captain`);
   }
