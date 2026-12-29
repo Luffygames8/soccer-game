@@ -4,8 +4,10 @@ import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { createServer, preview } from 'vite';
 
-const server = await preview({ preview: { port: 4174, strictPort: true } });
-const url = 'http://localhost:4174/';
+// 4174 belongs to the phone check.
+const port = Number(process.env.E2E_PORT ?? 4177);
+const server = await preview({ preview: { port, strictPort: true } });
+const url = `http://localhost:${port}/`;
 const out = process.env.SHOTS_DIR ?? 'test-output/two-league';
 mkdirSync(out, { recursive: true });
 // The simulation's own team selection, so the script can follow a player who will be on the pitch.

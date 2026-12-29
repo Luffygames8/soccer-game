@@ -1,0 +1,76 @@
+# The project's own tests, run for every pushed change. Game review stays a separate, quick workflow.
+# Long measurements and the football benchmark are run by hand: this repository and its logs are public.
+name: Game tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/awesome-thompson-el0eox, 'claude/project-thread-*']
+    paths: ['src/**', 'tests/**', 'scripts/**', 'tools/review/**', 'public/**', 'index.html', 'package*.json', 'tsconfig.json', 'vite*.ts', '.github/workflows/game-tests.yml']
+permissions:
+  contents: read
+concurrency:
+  group: game-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unit:
+    name: Types, unit tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@ebcb37d84df9ac7f6d8499870d7b519060d3c7f1
+        with: {node-version: 24, cache: npm}
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+  browser:
+    name: Browser · ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ['e2e', 'e2e:two-league']
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@ebcb37d84df9ac7f6d8499870d7b519060d3c7f1
+        with: {node-version: 24, cache: npm}
+      - run: npm ci
+      - run: node_modules/.bin/playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run "$SUITE"
+        env:
+          SUITE: ${{ matrix.suite }}
+          SHOTS_DIR: test-output/shots
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-${{ strategy.job-index }}-${{ github.run_id }}
+          path: test-output/shots/
+          retention-days: 7
+  explore:
+    name: Every screen, random commands, pictures
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-node@ebcb37d84df9ac7f6d8499870d7b519060d3c7f1
+        with: {node-version: 24, cache: npm}
+      - run: npm ci && npm ci --prefix tools/review
+      - run: node tools/review/chains.mjs
+      - run: npm run build
+      - run: tools/review/node_modules/.bin/playwright install --with-deps chromium webkit
+      - if: always()
+        run: node tools/review/tour.mjs --both
+      - if: always()
+        run: node tools/review/visual.mjs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: explore-${{ github.run_id }}
+          path: tools/review/reports/
+          retention-days: 7

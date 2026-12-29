@@ -4,8 +4,10 @@ import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { createServer, preview } from 'vite';
 
-const server = await preview({ preview: { port: 4173, strictPort: true } });
-const url = 'http://localhost:4173/';
+// Each browser suite has its own port, and E2E_PORT moves it, so suites can run side by side.
+const port = Number(process.env.E2E_PORT ?? 4173);
+const server = await preview({ preview: { port, strictPort: true } });
+const url = `http://localhost:${port}/`;
 const out = 'test-output';
 mkdirSync(out, { recursive: true });
 const shots = process.env.SHOTS_DIR ?? out;
