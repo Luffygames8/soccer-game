@@ -1,4 +1,4 @@
-// Three scouting habits played out on copies of one world, for tests/watching.longrun.ts. Everything that changes the
+// Four scouting habits played out on copies of one world, for tests/watching.longrun.ts. Everything that changes the
 // world is a command the manager could give, and `log` keeps them, so tests/pool-habits.test.ts can replay a run by hand.
 import { dispatch, type Command } from '../src/sim/commands';
 import { pendingDecisions } from '../src/sim/decisions';
@@ -9,7 +9,21 @@ import { age } from '../src/sim/ratings';
 import { ACADEMY_PLACES } from '../src/sim/rules';
 import type { GameState, Observation } from '../src/sim/types';
 
-export const HABITS = ['one look', 'follow up if close', 'watch each'] as const;
+export const HABITS = ['one look', 'follow up if close', 'watch each', 'shortlist'] as const;
+/**
+ * The shortlist manager, written down before it was first run (issue #1, 8198645096):
+ * - Every scout takes one ordinary trip to each name in turn, as with one look. No second visits.
+ * - A report that leans "pass" is a pass. One that leans "sign" goes on the shortlist and nothing is signed yet.
+ * - Once SHORTLIST reports have come in since the last decision, the manager signs the best one still available and counts
+ *   again from nothing. Those not chosen stay on the shortlist. If nobody leans "sign", the decision is to sign nobody.
+ * - The last decision is the last stop before the deadline: no scout out is due by then and no match falls before it. It
+ *   also comes when no names are left and no scout is out. It fills every place still open, best first.
+ * - Best means the higher midpoint of the reported future range, then the higher reported estimate today, then id.
+ */
+export const SHORTLIST = 4;
+const middle = (o: Observation): number => (o.potential[0] + o.potential[1]) / 2;
+export const byReport = (a: { id: string; last: Observation }, b: { id: string; last: Observation }): number =>
+  middle(b.last) - middle(a.last) || b.last.currentMid - a.last.currentMid || (a.id < b.id ? -1 : 1);
 export type Habit = (typeof HABITS)[number];
 export type Fate = 'signed' | 'passed' | 'lost' | 'no place' | 'refused';
 export interface Run {
@@ -18,6 +32,8 @@ export interface Run {
   undecided: Set<string>;
   /** Players given a second trip by the selective habit. */
   followed: string[];
+  /** Shortlisted on a report that leaned "sign", then taken by a rival before the manager chose. */
+  waitedAndLost: Set<string>;
   /** Places the manager gave themselves to fill. */
   places: number;
   scoutDays: number;
@@ -59,16 +75,35 @@ export function runHabit(base: GameState, habit: Habit, room: 'one place' | 'fou
   const good = new Set(names.filter((id) => base.people[id].ceiling >= bar(base, base.people[id])));
   const end = base.day + length;
   const fate = new Map<string, Fate>(), undecided = new Set<string>(), followed: string[] = [];
+  const waiting = new Map<string, Observation>(), waitedAndLost = new Set<string>();
+  let fresh = 0;
   const reported = () => names.filter((id) => visitsTo(s, id).some((o) => o.day <= end)).length;
   let scoutDays = 0, signed = 0, open: Run['open'] | null = null;
   const snapshot = () => ({ scoutDays, reported: reported(), decided: new Set(fate.keys()) });
+
+  const sign = (id: string) => {
+    if (give({ type: 'signTrial', personId: id, to: 'academy' })) { fate.set(id, 'refused'); return false; }
+    fate.set(id, 'signed'); waiting.delete(id);
+    if (++signed === places) open = snapshot();
+    return true;
+  };
+  /** The shortlist manager's choice: up to this many of the best still available. */
+  const choose = (most: number) => {
+    fresh = 0;
+    for (const { id } of [...waiting].map(([id, last]) => ({ id, last })).sort(byReport)) {
+      if (most < 1 || signed >= places) break;
+      if (sign(id)) most--; else waiting.delete(id);
+    }
+    if (signed >= places) { for (const id of waiting.keys()) fate.set(id, 'no place'); waiting.clear(); }
+  };
 
   const act = () => {
     for (const id of names) {
       const seen = visitsTo(s, id).filter((o) => o.day <= end), out = s.assignments.some((a) => a.personId === id);
       if (fate.has(id) || !(seen.length || out)) continue;
-      if (s.people[id].squad !== 'pool') { fate.set(id, 'lost'); continue; }
-      if (out) continue;
+      if (s.people[id].squad !== 'pool') { fate.set(id, 'lost'); if (waiting.delete(id)) waitedAndLost.add(id); continue; }
+      if (out || waiting.has(id)) continue;
+      fresh++;
       const last = seen.at(-1)!;
       if (habit === 'follow up if close' && !followed.includes(id) && s.day < end && close(s, id, last)) {
         const scout = s.scouts.find((x) => x.name === last.scout && !s.assignments.some((a) => a.scoutId === x.id));
@@ -77,16 +112,19 @@ export function runHabit(base: GameState, habit: Habit, room: 'one place' | 'fou
       if (last.call === 'again') undecided.add(id);
       if (lean(last) === 'pass') { fate.set(id, 'passed'); continue; }
       if (signed >= places) { fate.set(id, 'no place'); continue; }
-      if (give({ type: 'signTrial', personId: id, to: 'academy' })) { fate.set(id, 'refused'); continue; }
-      fate.set(id, 'signed');
-      if (++signed === places) open = snapshot();
+      if (habit === 'shortlist') waiting.set(id, last); else sign(id);
     }
-    if (s.day >= end) return;
+    if (s.day >= end) { if (habit === 'shortlist') choose(places); return; }
+    if (habit === 'shortlist' && fresh >= SHORTLIST) choose(1);
     for (const sc of s.scouts) {
       if (s.assignments.some((a) => a.scoutId === sc.id)) continue;
       const next = names.find((id) => s.people[id].squad === 'pool' && !fate.has(id) && !visitsTo(s, id).length && !s.assignments.some((a) => a.personId === id));
       if (next) must({ type: 'scout', scoutId: sc.id, personId: next, region: null, watch: habit === 'watch each' });
     }
+    if (habit !== 'shortlist') return;
+    // Due dates and the fixture list are on screen, so the manager can see that nothing more will arrive in time.
+    const next = nextFixture(s);
+    if (!s.assignments.length || (s.assignments.every((a) => a.due > end) && (!next || next.day > end))) choose(places);
   };
 
   act();
@@ -103,5 +141,5 @@ export function runHabit(base: GameState, habit: Habit, room: 'one place' | 'fou
   // last day is used. Whoever is still out comes home, and anyone half watched is decided on the reports so far.
   for (const a of [...s.assignments]) must({ type: 'recall', scoutId: a.scoutId });
   act();
-  return { state: s, log, names, good, fate, undecided, followed, places, scoutDays, open: open ?? snapshot(), end };
+  return { state: s, log, names, good, fate, undecided, followed, waitedAndLost, places, scoutDays, open: open ?? snapshot(), end };
 }
