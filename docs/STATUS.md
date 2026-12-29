@@ -38,7 +38,7 @@ A career saved on an earlier version finishes its season as before and takes rul
 
 No tuning was done on these. Fewer offers to the manager and fewer moves between computer clubs are the main changes to judge.
 
-**Checks.** Typecheck, 509 unit tests (1 opt-in skipped), build, both browser suites, `tools/review` checks and phone check (Chromium only here; WebKit runs in CI). Long runs: all 13 files were run; 11 passed on `5e10774`, and the two that failed (a release-and-re-sign loop in squad cover) pass after the fix, with `measure` and the late-career snapshot. The other ten were not rerun after that last change.
+**Checks.** Typecheck, 509 unit tests (1 opt-in skipped), build, both browser suites, `tools/review` checks and phone check (Chromium only here; WebKit runs in CI). `npm run e2e` failed once on the last commit in the unpinned-career development-plan step (focus change lost on reload) and passed on rerun. Long runs: all 13 files were run; 11 passed on `5e10774`, and the two that failed (a release-and-re-sign loop in squad cover) pass after the fix, with `measure` and the late-career snapshot. The other ten were not rerun after that last change.
 
 **Specialists** (requested alias / self-reported model; no transcript records to confirm): football-architect (opus / `claude-opus-5-6`, design), mobile-ui-developer (sonnet / `claude-sonnet-5-6`, screens), testing-specialist (haiku / `claude-haiku-5-5`, tests and measurement), code-auditor (opus / `claude-opus-5-6`, audit of `9ba2f2c`: no critical or high, four medium). The fixes after the audit were not re-audited. The lead wrote the sim.
 
