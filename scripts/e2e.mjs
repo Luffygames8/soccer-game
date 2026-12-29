@@ -19,6 +19,9 @@ const check = (ok, what) => { if (!ok) failures.push(what); };
 
 async function run(width, height, recruit) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'allow' });
+  // Clubs bid on their own days, so the career is pinned to one where one offer is due before round 1
+  // and no second club bids before kick-off. (A second bid rightly pauses Play again.)
+  await context.addInitScript(() => { crypto.getRandomValues = (a) => { a[0] = 5 * 2; return a; }; });
   const page = await context.newPage();
   let asked = '';
   page.on('dialog', (d) => { asked = d.message(); d.accept(); });
