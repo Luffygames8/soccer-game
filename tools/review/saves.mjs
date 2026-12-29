@@ -41,9 +41,12 @@ function meddle(){
   const transaction=IDBDatabase.prototype.transaction, get=IDBObjectStore.prototype.get, put=IDBObjectStore.prototype.put
   IDBDatabase.prototype.transaction=function(stores,mode,...rest){
     if(!own(this.name)||mode!=='readwrite'||ctl.quiet)return transaction.call(this,stores,mode,...rest)
-    ctl.writes++
-    const how=ctl.plan.shift()??ctl.rest
-    if(how.hold){
+    // One change is two transactions, the one that parks it and the one that makes it current; they share a fate.
+    const first=!ctl.paired
+    const how=first?ctl.plan.shift()??ctl.rest:ctl.paired
+    ctl.paired=first?how:null
+    if(first)ctl.writes++
+    if(how.hold&&first){
       const until=performance.now()+how.hold, store=transaction.call(this,stores,mode).objectStore('career')
       const spin=()=>{const q=get.call(store,'nothing');q.onsuccess=()=>{if(performance.now()<until)spin()}}
       spin()

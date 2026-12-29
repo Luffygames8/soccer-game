@@ -1,28 +1,28 @@
-// The quick write path: taken only while nothing else has written, and never over a newer save.
+// A change survives an immediate reload, and never replaces a newer version's save.
 import 'fake-indexeddb/auto';
 import { IDBDatabase, IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { createCareer, must, playMatch } from './helpers';
+import { createCareer, must } from './helpers';
 import { parseSave, serialize } from '../src/sim/save';
 import { NewerSaveError } from '../src/sim/save';
-import { loadCareer, rawCareer, writeCareer } from '../src/storage/db';
+import { loadCareer, writeCareer } from '../src/storage/db';
 import { SCHEMA } from '../src/sim/generate';
 import type { GameState } from '../src/sim/types';
 
-const marks = new Map<string, string>();
-globalThis.localStorage = { getItem: (k: string) => marks.get(k) ?? null, setItem: (k: string, v: string) => void marks.set(k, v) } as Storage;
-beforeEach(() => { globalThis.indexedDB = new IDBFactory(); marks.clear(); });
+beforeEach(() => { globalThis.indexedDB = new IDBFactory(); });
 
-const stored = async () => JSON.parse((await rawCareer())!) as { current: string; backup: string | null };
-/** Another tab writes, as a build does: it stamps first. */
-function elsewhere(text: string): Promise<void> {
-  marks.set('football-annual:written', 'another-tab:1');
+type Kept = { current?: string; backup?: string; pending?: string };
+/** The store as it is, read past the game. */
+function raw(change?: (store: IDBObjectStore) => void): Promise<Kept> {
   return new Promise((resolve) => {
     const open = indexedDB.open('football-annual', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('career');
     open.onsuccess = () => {
       const tx = open.result.transaction('career', 'readwrite');
-      tx.objectStore('career').put(text, 'current');
-      tx.oncomplete = () => { open.result.close(); resolve(); };
+      const store = tx.objectStore('career');
+      change?.(store);
+      const gets = (['current', 'backup', 'pending'] as const).map((k) => [k, store.get(k)] as const);
+      tx.oncomplete = () => { open.result.close(); resolve(Object.fromEntries(gets.filter(([, r]) => r.result !== undefined).map(([k, r]) => [k, r.result]))); };
     };
   });
 }
@@ -31,66 +31,44 @@ function three(): GameState[] {
   const b = must(a, { type: 'tactics', formation: a.clubs[a.userClub].formation, approach: 'attack' });
   return [a, b, must(b, { type: 'tactics', formation: b.clubs[b.userClub].formation, approach: 'defend' })];
 }
+const newerThan = (s: GameState) => JSON.stringify({ ...parseSave(serialize(s)), schema: SCHEMA + 1 });
 
-test('changes sent without waiting land in order, with the one before as backup', async () => {
+test('a change is with the browser before anything is awaited, and quick ones land in order', async () => {
   const [a, b, c] = three();
   await writeCareer(a);
-  await loadCareer();
   const put = vi.spyOn(IDBObjectStore.prototype, 'put');
   const second = writeCareer(b), third = writeCareer(c);
-  // Both changes are with the browser before anything has been awaited: a reload here loses neither.
-  expect(put.mock.calls.map((x) => x[1])).toEqual(['backup', 'current', 'backup', 'current']);
+  // A reload here loses neither.
+  expect(put.mock.calls.map((x) => x[1])).toEqual(['pending', 'pending']);
   put.mockRestore();
   await Promise.all([third, second]);
-  expect(await stored()).toEqual({ current: serialize(c), backup: serialize(b) });
+  expect(await raw()).toEqual({ current: serialize(c), backup: serialize(b) });
 });
 
-test('after another tab has written, its save is read before anything replaces it', async () => {
+test('a change left unfinished is finished when the career is next opened', async () => {
   const [a, b] = three();
   await writeCareer(a);
-  await loadCareer();
-  const theirs = serialize(playMatch(a));
-  await elsewhere(theirs);
-  await writeCareer(b);
-  expect(await stored()).toEqual({ current: serialize(b), backup: theirs });
+  await raw((store) => store.put(serialize(b), 'pending'));
+  expect(serialize((await loadCareer()).state!)).toBe(serialize(b));
+  expect(await raw()).toEqual({ current: serialize(b), backup: serialize(a) });
 });
 
-test('a newer version of the game is not written over, however often this tab tries', async () => {
-  const [a, b, c] = three();
-  await writeCareer(a);
-  await loadCareer();
-  const newer = JSON.stringify({ ...parseSave(serialize(a)), schema: SCHEMA + 1 });
-  await elsewhere(newer);
-  const tries = [writeCareer(b), writeCareer(c)];
-  for (const t of tries) await expect(t).rejects.toBeInstanceOf(NewerSaveError);
-  await expect(writeCareer(c)).rejects.toBeInstanceOf(NewerSaveError);
-  expect((await stored()).current).toBe(newer);
-});
-
-test('a write that had to reconnect reads first, so a newer save that arrived meanwhile stays', async () => {
+test('a newer save is never written over, whether the older page is writing or was interrupted', async () => {
   const [a, b] = three();
   await writeCareer(a);
-  await loadCareer();
-  const ours = marks.get('football-annual:written')!;
-  const newer = JSON.stringify({ ...parseSave(serialize(a)), schema: SCHEMA + 1 });
-  await elsewhere(newer);
-  // This tab has not heard of the other write yet, and its connection has died without saying so.
-  marks.set('football-annual:written', ours);
+  const newer = newerThan(a);
+  await raw((store) => store.put(newer, 'current'));
+  await expect(writeCareer(b)).rejects.toBeInstanceOf(NewerSaveError);
+  expect((await raw()).current).toBe(newer);
+  await raw((store) => store.put(serialize(b), 'pending'));
+  await expect(loadCareer()).rejects.toBeInstanceOf(NewerSaveError);
+  expect(await raw()).toEqual({ current: newer });
+});
+
+test('a write whose connection has died without saying so goes to a new one', async () => {
+  const [a, b] = three();
+  await writeCareer(a);
   vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementationOnce(() => { throw new Error('connection lost'); });
-  await expect(writeCareer(b)).rejects.toBeInstanceOf(NewerSaveError);
-  expect((await stored()).current).toBe(newer);
-});
-
-test('a newer save left by a writer that stamped nothing is put back, and nothing more is written', async () => {
-  const [a, b, c] = three();
-  await writeCareer(a);
-  await loadCareer();
-  const ours = marks.get('football-annual:written')!;
-  const newer = JSON.stringify({ ...parseSave(serialize(a)), schema: SCHEMA + 1 });
-  await elsewhere(newer);
-  marks.set('football-annual:written', ours);
-  await expect(writeCareer(b)).rejects.toBeInstanceOf(NewerSaveError);
-  expect((await stored()).current).toBe(newer);
-  await expect(writeCareer(c)).rejects.toBeInstanceOf(NewerSaveError);
-  expect((await stored()).current).toBe(newer);
+  await writeCareer(b);
+  expect((await raw()).current).toBe(serialize(b));
 });
