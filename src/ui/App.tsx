@@ -87,6 +87,7 @@ export function App() {
 
   const go = (r: Route) => {
     scrolls.current[stack.length - 1] = main.current?.scrollTop ?? 0;
+    lastFollow.current = 0; // a tap on another screen is not a second tap
     if (TABS.some(([t]) => t === r.name)) setStack([r]);
     else setStack([...stack, r]);
   };
