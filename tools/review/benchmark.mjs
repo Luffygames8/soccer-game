@@ -34,7 +34,7 @@ try{
   }
   const simulation=metrics(matches)
   const delta=Object.fromEntries(['goalsPerMatch','drawRate','nilNilRate'].map(k=>[k,simulation[k]-reference[k]]))
-  const report={source,credit:'StatsBomb Open Data, 2022 World Cup group stage',note:'Private research only. Tournament and fictional league populations differ. No tuning thresholds.',reference,simulation,delta}
+  const report={source:process.argv[2]?'local file supplied by the runner':source,credit:'StatsBomb Open Data, 2022 World Cup group stage',note:'Private research only. Tournament and fictional league populations differ. No tuning thresholds.',reference,simulation,delta}
   console.log(report)
   mkdirSync('tools/review/reports',{recursive:true})
   writeFileSync('tools/review/reports/benchmark.json',JSON.stringify(report,null,2))

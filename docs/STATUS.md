@@ -25,6 +25,14 @@ Checks: typecheck, 473 unit tests (1 opt-in skipped), build, both browser suites
 
 **Specialists, this checkpoint.** All five `.claude/agents` names now run by name (requested alias / self-reported model): football-architect (opus / `claude-opus-5-6`, milestone proposal), simulation-developer and mobile-ui-developer (sonnet / `claude-sonnet-5-6`, proposal scoping), testing-specialist (haiku / `claude-haiku-5-5`, release tests), code-auditor (opus / `claude-opus-5-6`, audit; found the retirement gap). No transcript records were available to confirm the models independently. The lead wrote the product code.
 
+## Review toolkit
+`codex/mobile-review-kit` (`b194406`) is integrated in `tools/review` with `.github/workflows/game-review.yml`; `CLAUDE.md` says when to run it. Changed on integration, after an independent audit (general-purpose agent with the code-auditor brief, requested alias opus, observed model unverified):
+- The property check now compares the whole league table and its order with a separate tally. Before, 11 of 13 injected table faults passed; the nine retried now all fail.
+- The phone check now measures `.screen`, which hides its own sideways overflow, pins the career seed and catches console errors.
+- The StatsBomb benchmark left CI, because this repository is public.
+
+Limits: phone checks are emulation and cover only Home and Club Projects; `diff.mjs` has no stored baselines; the benchmark compares ten first seasons with 48 tournament matches and supports no tuning.
+
 ## Phase 2C: academy and player development
 Built in five checkpoints on issue #1, then audited. A career saved before 2C finishes its season exactly as before (`tests/legacy-lane.test.ts`, hashes recorded from the schema-8 build: never re-record) and takes the new rules at its next rollover. Every new behaviour is gated on `s.rules`.
 

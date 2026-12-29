@@ -11,6 +11,17 @@ Read `docs/STATUS.md` first, then the guide for the system you touch:
 - Before pushing: `npm run typecheck && npm test && npm run build`.
 - Coordination and review: GitHub issue #1. Treat comments as review evidence and verify them.
 
+## Review toolkit (`tools/review`)
+
+Read `tools/review/README.md`. It adds to the checks above and replaces none of them.
+
+- Once per checkout: `npm ci --prefix tools/review`.
+- Before pushing a change to `src/`, `tests/` or the tooling: `npm test --prefix tools/review`.
+- After a phone-screen change, following `npm run build`: `node tools/review/phone.mjs` (`--both` adds WebKit). Run it apart from `npm run e2e:two-league`; both use port 4174. `CHROME_PATH` selects an installed Chromium.
+- After pushing, open the Game review run for that commit. It covers Chromium and WebKit emulation, not a real iPhone.
+- `diff.mjs` compares screenshots. An intended art or screen change needs the owner's or reviewer's approval before its capture becomes a new baseline. Never replace approved artwork.
+- `benchmark.mjs` is run by hand. Keep its output out of commits, comments and CI. A difference from the benchmark is never on its own a reason to change balance.
+
 ## Delegation and specialists (supplement 09)
 
 ### Start and resume
