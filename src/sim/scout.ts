@@ -294,16 +294,19 @@ function endLostBriefs(s: GameState): void {
   });
 }
 
-const SAYS: Record<Call, string> = { sign: 'says sign', pass: 'says pass', again: 'needs to see more' };
+/** Which way a report points, even one whose scout still wants another look. */
+export const lean = (o: Observation): 'sign' | 'pass' => ((o.potential[0] + o.potential[1]) / 2 >= o.bar! ? 'sign' : 'pass');
+/** What a report says, in words: a verdict, or the way an undecided scout is leaning. */
+export const says = (o: Observation): string => (o.call === 'again' ? `needs to see more, leaning ${lean(o)}` : `says ${o.call}`);
 
 /** The news in a watching scout's report: what moved since their last look, and whether it is time to decide. */
 function briefNews(s: GameState, p: Person, scout: string, more: number | null): string {
   const mine = s.dossiers[p.id].observations.filter((o) => o.scout === scout && o.call);
   const now = mine.at(-1)!, before = mine.at(-2);
   const moved = before && before.currentMid !== now.currentMid ? ` Estimate ${before.currentMid} to ${now.currentMid}.` : '';
-  const turned = before && before.call !== now.call ? ' That is a change of mind.' : '';
+  const turned = before && lean(before) !== lean(now) ? ' That is a change of mind.' : '';
   const other = opinions(s.dossiers[p.id]).find((o) => o.scout !== scout);
-  return `${scout} ${SAYS[now.call!]}.${turned}${moved}${more !== null ? ' Still watching.' : `${other ? ` ${other.scout} ${SAYS[other.call!]}.` : ''} The watch is over: sign, pass or look again.`}`;
+  return `${scout} ${says(now)}.${turned}${moved}${more !== null ? ' Still watching.' : `${other ? ` ${other.scout} ${says(other)}.` : ''} The watch is over: sign, pass or look again.`}`;
 }
 
 export function completeAssignments(s: GameState): void {

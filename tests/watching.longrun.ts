@@ -4,7 +4,7 @@
 import { expect, test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCareer, dispatch, fullSeasonEnd, must, playMatch, settle } from './helpers';
-import { bar, judgmentOf } from '../src/sim/scout';
+import { bar, judgmentOf, lean } from '../src/sim/scout';
 import { nextFixture, tick } from '../src/sim/season';
 import { serialize } from '../src/sim/save';
 import { age } from '../src/sim/ratings';
@@ -18,7 +18,7 @@ const pct = (n: number, of: number) => (of ? `${Math.round((100 * n) / of)}% (${
 test('advice: how often it changes, how often two scouts differ, how often it is right', () => {
   const results: Record<string, unknown> = {};
   for (const kind of ['prospect', 'senior'] as const) {
-    const t = { players: 0, visits: 0, days: 0, turned: 0, moved: 0, both: 0, differ: 0, undecided: 0 };
+    const t = { players: 0, visits: 0, days: 0, leaned: 0, turned: 0, moved: 0, both: 0, differ: 0, undecided: 0 };
     const right: Record<string, [number, number]> = {};
     const mark = (k: string, call: Call | undefined, good: boolean) => { if (!call || call === 'again') return; const r = (right[k] ??= [0, 0]); r[1]++; if ((call === 'sign') === good) r[0]++; };
     for (const seed of SEEDS) {
@@ -42,6 +42,7 @@ test('advice: how often it changes, how often two scouts differ, how often it is
         if (!A.length || !B.length) continue;
         t.players++; t.visits += A.length; t.days += A.at(-1)!.day - base.day;
         const verdicts = A.map((o) => o.call).filter((c) => c !== 'again');
+        t.leaned += +(lean(A[0]) !== lean(A.at(-1)!));
         t.turned += +(new Set(verdicts).size > 1);
         t.moved += +(Math.abs(A.at(-1)!.currentMid - A[0].currentMid) >= 2);
         const [x, y] = [A.at(-1)!.call!, B.at(-1)!.call!];
@@ -54,7 +55,7 @@ test('advice: how often it changes, how often two scouts differ, how often it is
         if (x === y) mark('both agree', x, good);
       }
     }
-    results[kind] = { players: t.players, visitsEach: +(t.visits / t.players).toFixed(2), daysEach: +(t.days / t.players).toFixed(1), verdictTurned: pct(t.turned, t.players), estimateMoved2: pct(t.moved, t.players), scoutsDiffer: pct(t.differ, t.both), oneUndecided: pct(t.undecided, t.players), right: Object.fromEntries(Object.entries(right).map(([k, [n, of]]) => [k, pct(n, of)])) };
+    results[kind] = { players: t.players, visitsEach: +(t.visits / t.players).toFixed(2), daysEach: +(t.days / t.players).toFixed(1), leaningChanged: pct(t.leaned, t.players), verdictTurned: pct(t.turned, t.players), estimateMoved2: pct(t.moved, t.players), scoutsDiffer: pct(t.differ, t.both), oneUndecided: pct(t.undecided, t.players), right: Object.fromEntries(Object.entries(right).map(([k, [n, of]]) => [k, pct(n, of)])) };
   }
   save('advice', results);
   expect(Object.keys(results)).toHaveLength(2);

@@ -10,7 +10,8 @@
     "test": "vitest run",
     "longrun": "vitest run --config vitest.longrun.config.ts",
     "e2e": "node scripts/e2e.mjs",
-    "e2e:two-league": "node scripts/e2e-two-league.mjs"
+    "e2e:two-league": "node scripts/e2e-two-league.mjs",
+    "e2e:scouting": "node scripts/e2e-scouting.mjs"
   },
   "repository": {
     "type": "git",

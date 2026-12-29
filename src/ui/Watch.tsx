@@ -4,7 +4,7 @@ import { gbp } from '../sim/money';
 import { agreedDeal } from '../sim/market';
 import { tripDays } from '../sim/projects';
 import { WATCH } from '../sim/rules';
-import { advice, assignmentError, judgmentOf, opinions, pastCalls, scoutFee, watchError, type Outcome } from '../sim/scout';
+import { advice, assignmentError, judgmentOf, lean, opinions, pastCalls, says, scoutFee, watchError, type Outcome } from '../sim/scout';
 import type { Call, Observation, Person } from '../sim/types';
 import { Section, useGame } from './common';
 import { dateLabel, marketView, shortName } from './view';
@@ -40,8 +40,8 @@ export function AdviceCard({ person, closed }: { person: Person; closed: boolean
         return (
           <div key={o.scout} className="opinion">
             <p><b>{o.scout}</b> <small>{dateLabel(o.day)}</small></p>
-            <p>Current {span(o.current)} · potential {span(o.potential)} · says {CALL_WORD[o.call!]}</p>
-            {before && <p className="meta">Since {dateLabel(before.day)}: {before.currentMid === o.currentMid ? `estimate still ${o.currentMid}` : `estimate ${before.currentMid} to ${o.currentMid}`}, {before.call === o.call ? `still ${CALL_WORD[o.call!]}` : `now ${CALL_WORD[o.call!]} (was ${CALL_WORD[before.call!]})`}.</p>}
+            <p>Current {span(o.current)} · potential {span(o.potential)} · {says(o)}</p>
+            {before && <p className="meta">Since {dateLabel(before.day)}: {before.currentMid === o.currentMid ? `estimate still ${o.currentMid}` : `estimate ${before.currentMid} to ${o.currentMid}`}, {lean(before) === lean(o) ? `still points to ${lean(o)}` : `changed from ${lean(before)} to ${lean(o)}`}.</p>}
           </div>
         );
       })}
