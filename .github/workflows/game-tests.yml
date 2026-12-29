@@ -45,6 +45,11 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
           SHOTS_DIR: test-output/shots
+      - if: ${{ !cancelled() && matrix.suite == 'e2e' }}
+        name: Hidden ratings in WebKit
+        run: node_modules/.bin/playwright install --with-deps webkit && node scripts/e2e.mjs --figures --webkit
+        env:
+          SHOTS_DIR: test-output/shots
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

@@ -1,5 +1,5 @@
 // Is a change kept when the page goes away at once, when the device is slow, and when it refuses to save?
-//   node tools/review/saves.mjs [--both]
+//   node tools/review/saves.mjs [--both]     ONLY='slow write' runs one case
 // Unlike the other suites (scripts/patient.mjs), nothing here waits for the save before reloading. The page's own
 // IndexedDB is slowed or made to fail; the game itself is the ordinary build. What counts is what is stored afterwards.
 // Faults waiting for the save fix are listed in known-save-faults.json, so any other one fails the check, and so
@@ -40,22 +40,26 @@ function meddle(){
   }
   const transaction=IDBDatabase.prototype.transaction, get=IDBObjectStore.prototype.get, put=IDBObjectStore.prototype.put
   IDBDatabase.prototype.transaction=function(stores,mode,...rest){
-    const tx=transaction.call(this,stores,mode,...rest)
-    if(!own(this.name)||mode!=='readwrite'||ctl.quiet)return tx
+    if(!own(this.name)||mode!=='readwrite'||ctl.quiet)return transaction.call(this,stores,mode,...rest)
     ctl.writes++
-    const how=tx.__how=ctl.plan.shift()??ctl.rest
+    const how=ctl.plan.shift()??ctl.rest
     if(how.hold){
-      // A transaction stays open as long as it has something to do, so a slow device is one that keeps reading.
-      const until=performance.now()+how.hold, store=tx.objectStore('career')
-      const spin=()=>{const q=get.call(store,'nothing');q.onsuccess=()=>{if(performance.now()<until)spin();else if(how.fail)tx.abort()}}
+      const until=performance.now()+how.hold, store=transaction.call(this,stores,mode).objectStore('career')
+      const spin=()=>{const q=get.call(store,'nothing');q.onsuccess=()=>{if(performance.now()<until)spin()}}
       spin()
     }
+    const tx=transaction.call(this,stores,mode,...rest)
+    tx.__how=how
+    // The game commits its transaction as soon as it has put, so it cannot be held open from outside. A slow
+    // device is one where an earlier transaction on the same store is still busy, and the game's waits behind it.
     tx.addEventListener('complete',()=>{if(tx.__text)ctl.stored=JSON.parse(tx.__text).people[ctl.person]?.focus??null})
     return tx
   }
   IDBObjectStore.prototype.put=function(value,key){
-    const req=put.apply(this,arguments), tx=this.transaction
-    if(key==='current'&&tx.__how){tx.__text=value;if(tx.__how.fail&&!tx.__how.hold)tx.abort()}
+    const tx=this.transaction
+    // A failing write is refused by the store when its turn comes, as a full device would: adding over a record.
+    const req=key==='current'&&tx.__how?.fail?this.add(value,key):put.apply(this,arguments)
+    if(key==='current'&&tx.__how)tx.__text=value
     return req
   }
 }
@@ -71,6 +75,7 @@ async function check(engine){
   }
   /** One case, in a browser of its own with a new career. */
   async function run(name,body){
+    if(process.env.ONLY&&process.env.ONLY!==name)return
     const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'})
     const page=await context.newPage()
     page.setDefaultTimeout(12_000)
@@ -186,6 +191,8 @@ async function check(engine){
       if(after===before&&said==='saved')t.fault('marked saved, then lost')
     })
     await run('older write arrives last',async t=>{
+      // Closed first, or a game that keeps its connection would never open the slow one.
+      await t.page.evaluate(()=>{for(const db of window.__save.connections)db.close()})
       await t.set({lateOpen:700})
       await t.tap(1)
       await t.quiet(60)
@@ -263,6 +270,18 @@ async function check(engine){
       if((await t.stored()).current!==text)t.fault('a newer save was written over')
       if(!await t.toast()&&await t.mark()!=='failed')t.fault('nothing on screen says it was not saved')
     })
+    await run('newer save on the device, reload at once',async t=>{
+      const text=JSON.stringify({...JSON.parse((await t.stored()).current),schema:9999})
+      await t.page.evaluate(text=>new Promise(done=>{
+        window.__save.quiet=true
+        const q=indexedDB.open('football-annual',1)
+        q.onsuccess=()=>{const db=q.result, tx=db.transaction('career','readwrite');tx.objectStore('career').put(text,'current');tx.oncomplete=()=>{db.close();window.__save.quiet=false;done()}}
+      }),text)
+      await t.tap(1)
+      await t.page.reload()
+      await t.page.getByRole('heading',{name:'Your save was left untouched'}).or(t.page.locator('.clubbar')).first().waitFor()
+      if((await t.stored()).current!==text)t.fault('a newer save was lost')
+    })
   }finally{await browser.close()}
 }
 
@@ -270,7 +289,7 @@ const engines=process.argv.includes('--both')?[chromium,webkit]:[chromium]
 const server=await preview({preview:{host:'127.0.0.1',port,strictPort:true,open:false}})
 try{for(const engine of engines)await check(engine)}
 finally{await new Promise(done=>server.httpServer.close(done))}
-for(const k of known)if(!k.seen&&!k.sometimes&&(!k.engine||engines.some(e=>e.name()===k.engine)))problems.push(`known fault no longer happens, remove it from known-save-faults.json: ${k.case}: ${k.fault}`)
+if(!process.env.ONLY)for(const k of known)if(!k.seen&&!k.sometimes&&(!k.engine||engines.some(e=>e.name()===k.engine)))problems.push(`known fault no longer happens, remove it from known-save-faults.json: ${k.case}: ${k.fault}`)
 writeFileSync(out+'/saves.json',JSON.stringify({problems,known:notes},null,2))
 if(notes.length)console.log(`Known faults, waiting for the save fix (${notes.length}):\n  `+notes.join('\n  '))
 if(problems.length){console.error('FAIL\n  '+problems.join('\n  '));process.exitCode=1}
