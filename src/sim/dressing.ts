@@ -2,7 +2,7 @@
  * The dressing room: how the manager's players feel and why, and who leads them. Read from trust, frustration
  * and minutes, which the manager already sees or could count. No trait is read or hinted at.
  */
-import { ROUND_DAYS } from './rules';
+import { ROUND_DAYS, TALK } from './rules';
 import type { GameState, Person } from './types';
 import { fairTalks, minutesShare, renewalRefusal, rivalRules, talksOn, wishOf } from './personality';
 import { needsCover, registered } from './market';
@@ -17,14 +17,27 @@ export interface Feeling { person: Person; mood: Mood; reason: string; /** They 
 const judged = (s: GameState, p: Person): number => (fairTalks(s) ? (p.chances?.club === p.clubId ? p.chances!.minutes.length : 0)
   : s.fixtures.filter((f) => f.season === s.season && f.result && (f.home === p.clubId || f.away === p.clubId)).length);
 
+/** The manager's matches this player has been through since their promises were settled, longest ago first. */
+function settledPromises(s: GameState, p: Person): { broken: boolean; ago: number }[] {
+  const days = s.fixtures.filter((f) => f.result && (f.home === s.userClub || f.away === s.userClub)).map((f) => f.day).sort((a, b) => a - b);
+  const since = (day: number) => days.filter((d) => d > day).length;
+  const mine = (x: { personId: string; clubId: string; status: string }) => x.personId === p.id && x.clubId === s.userClub && (x.status === 'kept' || x.status === 'broken');
+  return [
+    // A start is settled by its match. A promise from a talk runs over several, which are counted off as they pass.
+    ...s.promises.filter(mine).map((x) => ({ broken: x.status === 'broken', ago: since(s.fixtures.find((f) => f.id === x.fixtureId)?.day ?? x.made) })),
+    ...(s.pledges ?? []).filter(mine).map((x) => ({ broken: x.status === 'broken', ago: Math.max(0, since(x.made) - (TALK.rounds - x.roundsLeft)) })),
+  ].sort((a, b) => b.ago - a.ago);
+}
+
 export function feeling(s: GameState, p: Person): Feeling {
   // The renewal button's own test, asked early: it need not be their last season.
   const wouldLeave = (rivalRules(s) || !needsCover(s, p.clubId!, p)) && renewalRefusal(s, p) !== null;
   const seen = judged(s, p);
   const share = minutesShare(s, p);
-  // Promises made in a talk and promises of a start, whichever was settled on the later word.
-  const last = [...(s.pledges ?? []), ...s.promises].filter((x) => x.personId === p.id && x.clubId === s.userClub && (x.status === 'kept' || x.status === 'broken'))
-    .sort((a, b) => a.made - b.made).at(-1);
+  const settled = settledPromises(s, p);
+  const last = settled.at(-1);
+  // A fresh break explains any trouble, even beside a promise kept. An old one explains only trust not yet won back.
+  const wronged = settled.some((x) => x.broken && x.ago <= TALK.rounds) ? p.trust < 50 || p.frustration >= 30 : !!last?.broken && p.trust < 50;
   const asking = s.stories.some((x) => x.type === 'talk' && x.personId === p.id && x.decision && !x.decision.chosen);
   // Only someone who has said they want to play is troubled by not playing.
   const short = talksOn(s) && seen >= 4 && share < 0.35 && ['minutes', 'stage'].includes(wishOf(s.seed, p));
@@ -32,11 +45,11 @@ export function feeling(s: GameState, p: Person): Feeling {
   const football = seen ? `${Math.round(share * 100)}% of the football in their last ${seen} ${seen === 1 ? 'match' : 'matches'}` : 'too little football';
   const reason = wouldLeave ? `Would turn down a new contract: ${football}, and little trust left`
     : asking ? 'Waiting for your answer on Home'
-    : last?.status === 'broken' && (p.trust < 50 || p.frustration >= 30) ? 'You broke a promise to them'
+    : wronged ? 'You broke a promise to them'
       : short ? `Wants to play: ${football}`
         : p.trust < 45 ? 'Has lost some trust in you'
           : p.frustration >= 30 ? 'Frustrated at the moment'
-            : mood === 'Happy' ? (last?.status === 'kept' ? 'You kept your word to them' : 'Trusts you')
+            : mood === 'Happy' ? (last && !last.broken ? 'You kept your word to them' : 'Trusts you')
               : seen < 4 ? 'Too soon to say' : 'No complaints';
   return { person: p, mood, reason, wouldLeave };
 }

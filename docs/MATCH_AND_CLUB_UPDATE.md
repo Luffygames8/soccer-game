@@ -69,11 +69,20 @@ It needs a new rules version and a full simulated check before use.
 
 ## Independent audit
 
-A separate Opus agent (self-reported `claude-opus-5-6`, run as a general-purpose agent with the code-auditor brief) read `0ab39fa`. No critical finding. Fixed, each with a test: substitutions paired wrongly when two players in one position left together (high); fees due next season taken from this season's forecast (medium); a broken promise of a start shown as frustration with results (medium); and four low ones (an open talk shown as "No complaints", tied title runs, filling the armband after the last match, one overstated verdict). Rules 10 and earlier careers now use the renewal button's own test. The fixes were not re-audited.
+A separate Opus agent (self-reported `claude-opus-5-6`, run as a general-purpose agent with the code-auditor brief) read `0ab39fa`. No critical finding. Fixed, each with a test: substitutions paired wrongly when two players in one position left together (high); fees due next season taken from this season's forecast (medium); a broken promise of a start shown as frustration with results (medium); and four low ones (an open talk shown as "No complaints", tied title runs, filling the armband after the last match, one overstated verdict). Rules 10 and earlier careers now use the renewal button's own test. 
+
+**Second audit**, of those fixes at `7e90827` (same arrangement, a fresh agent). Nothing critical or high. Six of the seven hold; the broken-promise reason was only partly fixed. Corrected since:
+
+- **Promises:** the reason went by the day a promise was made, so a start promised later and kept could hide a promise of minutes broken after it. It now goes by when each was settled. A break within the last four matches explains any trouble; an older one explains only trust not yet won back, so it is no longer blamed for later defeats.
+- **Forecast wages (medium):** the forecast took the fee for an agreed signing but not the wages, so real cash could end £16k to £106k below the cautious figure. Wages now count from the day a deal settles, in both directions.
+- **Agreed sales:** a sale can still fall through, so the cautious figure no longer counts on one.
+- **Double tap:** a second tap on the Dressing room link opened a player's page. The new screen ignores taps for its first half second.
+
+The new unit tests and the browser check were each seen to fail without their fix. These corrections have not been audited in turn. When a promise from a talk ran over matches the player missed injured, the screen can treat it as older than it is, because the save does not record the day it was settled.
 
 ## Checks on the final code
 
-- Unit tests: 545 passed, 1 skipped, run with a 60-second limit. At the default 5 seconds, `projects.test.ts` "cannot be bought again after rollovers" timed out once on the untouched baseline, on a slow container.
+- Unit tests: 547 passed, 1 skipped, run with a 60-second limit. At the default 5 seconds, `projects.test.ts` "cannot be bought again after rollovers" timed out once on the untouched baseline, on a slow container.
 - `npm run e2e`, `npm run e2e:two-league`, `scripts/e2e-insight.mjs` and `tools/review/phone.mjs` (Chromium). `e2e` first failed here: the match orders pushed the lineup too far down the Squad screen, so they now sit below the bench. It then timed out once while two long simulations shared the machine, and passed when run alone.
 - Late careers (`tests/parity-late.longrun.ts`): all 24 hashes from this branch (seeds 1-3, one and two leagues, years 1, 3, 10 and 25) equal those from `4912c43` and the snapshot recorded in `3bdeb19`. This branch was cut one commit before that snapshot; `3bdeb19` is now merged in.
 
@@ -82,5 +91,5 @@ A separate Opus agent (self-reported `claude-opus-5-6`, run as a general-purpose
 - Forecasts assume current wages, the season's average gate and the present league position. They are not a promise.
 - "Why it finished this way" describes the chances and the goalkeeping. The engine also logs duels, but they do not affect goals, so the report does not claim they did.
 - When two players in the same position go off together, the stored match does not say who replaced whom, so the report names them as a pair.
-- Forecast fees count only deals that settle this season.
+- Forecast fees and wages count only deals that settle this season.
 - Phone checks are emulation (`scripts/e2e-insight.mjs`, 375 and 430 wide, a new career and a ten-season one).

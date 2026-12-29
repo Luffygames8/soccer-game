@@ -65,7 +65,12 @@ async function run(width, height) {
   await tab('Squad');
   check(await page.getByLabel("Behind at 60'").inputValue() === 'attack', `${width}: plan shown after reload`);
 
-  await button(/^Dressing room/).click();
+  // The second tap of a double tap must not open the player now under the thumb.
+  const link = button(/^Dressing room/);
+  await link.scrollIntoViewIfNeeded();
+  const spot = await link.boundingBox();
+  for (const wait of [150, 700]) { await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2); await page.waitForTimeout(wait); }
+  check(await page.getByRole('heading', { name: 'Dressing room', level: 1 }).isVisible(), `${width}: a double tap stays in the dressing room`);
   await layout('dressing');
   const change = button(/Change captain|Name a captain/);
   // Only an opened career can be past the point where the captain is settled.
