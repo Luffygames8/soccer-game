@@ -274,12 +274,23 @@ export function reopen(s: GameState, personId: string): string | null {
   return null;
 }
 
-/** When a watching scout reports next: after a senior's next match that leaves time to travel. Null when none is left. */
-function nextVisit(s: GameState, p: Person): number | null {
-  const soonest = s.day + tripDays(s, s.userClub, watchedIn(s, p));
+/** When a scout who starts out on `from` reports next: after a senior's next match that leaves time to travel. Null when none is left. */
+function nextVisit(s: GameState, p: Person, from = s.day): number | null {
+  const soonest = from + tripDays(s, s.userClub, watchedIn(s, p));
   if (p.squad !== 'senior') return soonest;
   const days = s.fixtures.filter((f) => f.season === s.season && !f.result && (f.home === p.clubId || f.away === p.clubId) && f.day + 1 >= soonest).map((f) => f.day);
   return days.length ? Math.min(...days) + 1 : null;
+}
+
+/** The day a brief set today would end if it ran to every visit. The first is an ordinary trip. */
+export function watchEnds(s: GameState, p: Person): number {
+  let day = s.day + tripDays(s, s.userClub, watchedIn(s, p));
+  for (let visit = 1; visit < WATCH.visits; visit++) {
+    const next = nextVisit(s, p, day);
+    if (next === null) break;
+    day = next;
+  }
+  return day;
 }
 
 /** A brief stops the day its player can no longer be signed. */
@@ -396,19 +407,29 @@ export function staffScouting(s: GameState): void {
 }
 
 export type Outcome = 'made' | 'not' | 'open';
-export interface PastCall { personId: string; day: number; call: 'sign' | 'pass'; outcome: Outcome }
+/** What settled a call: the level shown at the manager's club, a regular season, leaving the game, or time running out. */
+export type Settled = 'level' | 'regular' | 'left' | 'time';
+export interface PastCall { personId: string; day: number; call: 'sign' | 'pass'; outcome: Outcome; by?: Settled }
+
+/** Whether they played a regular's league minutes in any one season from this one on, counting every club they had in it. */
+export function wasRegular(p: Person, from: number): boolean {
+  const total = new Map<number, number>();
+  for (const l of p.seasons) if (l.season >= from) total.set(l.season, (total.get(l.season) ?? 0) + l.minutes);
+  return [...total.values()].some((minutes) => minutes >= TRACK.regular);
+}
 
 /**
  * What became of a player a scout gave a verdict on, from what the manager can see: league minutes anywhere, and the
  * ability shown for players at the manager's own club. Someone already established elsewhere settles nothing.
  */
-function outcome(s: GameState, p: Person, o: Observation): Outcome {
+function outcome(s: GameState, p: Person, o: Observation): Pick<PastCall, 'outcome' | 'by'> {
   const season = Math.floor(o.day / YEAR);
   // Progress seen at the manager's club counts from the season after the advice, or while they are still there.
-  if ((p.clubId === s.userClub && ovr(p) >= o.bar!) || p.growthLog?.some(([year, , latest]) => year > season && latest / 10 >= o.bar!)) return 'made';
-  if (o.pro) return 'open';
-  if (p.seasons.some((l) => l.season >= season && l.minutes >= TRACK.regular)) return 'made';
-  return p.squad === 'retired' || p.squad === 'departed' || (s.season - season >= TRACK.seasons && age(p, s.day) >= TRACK.age) ? 'not' : 'open';
+  if ((p.clubId === s.userClub && ovr(p) >= o.bar!) || p.growthLog?.some(([year, , latest]) => year > season && latest / 10 >= o.bar!)) return { outcome: 'made', by: 'level' };
+  if (o.pro) return { outcome: 'open' };
+  if (wasRegular(p, season)) return { outcome: 'made', by: 'regular' };
+  if (p.squad === 'retired' || p.squad === 'departed') return { outcome: 'not', by: 'left' };
+  return s.season - season >= TRACK.seasons && age(p, s.day) >= TRACK.age ? { outcome: 'not', by: 'time' } : { outcome: 'open' };
 }
 
 /**
@@ -420,7 +441,7 @@ export function pastCalls(s: GameState, scout: string): PastCall[] {
     const all = d.observations.filter((x) => x.scout === scout && (x.call === 'sign' || x.call === 'pass'));
     const early = all.filter((x) => Math.floor(x.day / YEAR) === Math.floor(all[0].day / YEAR));
     const o = early.filter((x) => !x.pro).at(-1) ?? early.at(-1);
-    return o ? [{ personId: d.personId, day: o.day, call: o.call as 'sign' | 'pass', outcome: outcome(s, s.people[d.personId], o) }] : [];
+    return o ? [{ personId: d.personId, day: o.day, call: o.call as 'sign' | 'pass', ...outcome(s, s.people[d.personId], o) }] : [];
   }).sort((a, b) => b.day - a.day || a.personId.localeCompare(b.personId));
 }
 

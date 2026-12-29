@@ -4,7 +4,7 @@
 import { expect, test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCareer, dispatch, fullSeasonEnd, must, playMatch, settle } from './helpers';
-import { bar, judgmentOf, lean } from '../src/sim/scout';
+import { bar, judgmentOf, lean, ownPotential, settled, wasRegular } from '../src/sim/scout';
 import { nextFixture, tick } from '../src/sim/season';
 import { serialize } from '../src/sim/save';
 import { age } from '../src/sim/ratings';
@@ -99,11 +99,93 @@ test('careers: one look at each prospect, watching them, or leaving it to the st
       }
       t.signed += signed.size; t.bytes += serialize(s).length;
       t.reports += Object.values(s.dossiers).reduce((n, d) => n + d.observations.length, 0);
-      for (const id of signed) { const p = s.people[id]; const m = p.seasons.reduce((n, l) => n + l.minutes, 0); t.ceiling += p.ceiling; t.minutes += m; t.played += +(m >= 900); }
+      for (const id of signed) { const p = s.people[id]; t.ceiling += p.ceiling; t.minutes += p.seasons.reduce((n, l) => n + l.minutes, 0); t.played += +wasRegular(p, 0); }
     }
     const n = SEEDS.length;
     rows.push({ habit, tripsPerSeason: +(t.trips / n / SEASONS).toFixed(1), signedPerSeason: +(t.signed / n / SEASONS).toFixed(2), meanFuture: +(t.ceiling / t.signed).toFixed(1), reached900: pct(t.played, t.signed), minutesEach: Math.round(t.minutes / t.signed), reports: Math.round(t.reports / n), saveMB: +(t.bytes / n / 1e6).toFixed(2) });
   }
   save(`careers-${process.env.HABIT ?? 'all'}`, rows);
+  expect(rows.length).toBeGreaterThan(0);
+});
+
+/**
+ * The same names, the same two scouts and the same number of days, decided three ways. Each world is copied from one
+ * career, with the same four academy places cleared, so only the habit differs. Followed for four more seasons.
+ *   HABIT=watch npm run longrun -- watching -t pools
+ */
+test('pools: identical prospects and scout days', () => {
+  const DAYS = 84, FOLLOW = 4, PLACES = 4;
+  const rows: Record<string, unknown>[] = [];
+  const habits = (['one look', 'watch', 'watch if close'] as const).filter((x) => !process.env.HABIT || x === process.env.HABIT);
+  const bases: GameState[] = [];
+  for (const seed of SEEDS) {
+    let s = createCareer(seed);
+    for (let year = 0; year < 5; year++) {
+      if (year % 2 === 0) bases.push(s);
+      while (nextFixture(s)) s = playMatch(s);
+      s = fullSeasonEnd(s);
+    }
+  }
+  for (const habit of habits) {
+    const t = { worlds: 0, pool: 0, good: 0, reported: 0, signed: 0, signedGood: 0, falsePass: 0, missedUnseen: 0, lostFirst: 0, lostGood: 0, undecided: 0, noPlace: 0, regulars: 0, minutes: 0, scoutDays: 0 };
+    for (const base of bases) {
+      let s = structuredClone(base);
+      const weakest = Object.values(s.people).filter((p) => p.clubId === s.userClub && p.squad === 'academy').sort((a, b) => ownPotential(s, a)[1] - ownPotential(s, b)[1] || a.id.localeCompare(b.id));
+      for (const p of weakest.slice(0, PLACES)) { const r = dispatch(s, { type: 'release', personId: p.id }); if (!r.error) s = r.state; }
+      const names = Object.values(base.people).filter((p) => p.squad === 'pool' && age(p, base.day) <= 18).map((p) => p.id).sort();
+      const good = new Set(names.filter((id) => base.people[id].ceiling >= bar(base, base.people[id])));
+      const end = s.day + DAYS, done = new Map<string, 'signed' | 'passed' | 'lost' | 'blocked'>(), doubt = new Set<string>();
+      const visits = (id: string) => (s.dossiers[id]?.observations ?? []).filter((o) => o.call);
+      const act = () => {
+        for (const id of names) {
+          const seen = visits(id);
+          if (done.has(id) || !(seen.length || s.assignments.some((a) => a.personId === id))) continue;
+          if (s.people[id].squad !== 'pool') { done.set(id, 'lost'); continue; }
+          if (!seen.length || s.assignments.some((a) => a.personId === id)) continue;
+          // Close: the range still covers the bar, so another look could change the answer.
+          if (habit === 'watch if close' && seen.length === 1 && s.day < end && !settled(s, s.people[id]) && seen[0].potential[0] < seen[0].bar! && seen[0].potential[1] >= seen[0].bar!) {
+            const free = s.scouts.find((x) => x.name === seen[0].scout && !s.assignments.some((a) => a.scoutId === x.id));
+            if (free) { s = must(s, { type: 'scout', scoutId: free.id, personId: id, region: null, watch: true }); continue; }
+          }
+          const last = seen.at(-1)!;
+          if (last.call === 'again') doubt.add(id);
+          if (lean(last) === 'pass') { done.set(id, 'passed'); continue; }
+          const r = dispatch(s, { type: 'signTrial', personId: id, to: 'academy' });
+          if (r.error) done.set(id, 'blocked'); else { s = r.state; done.set(id, 'signed'); }
+        }
+        if (s.day >= end) return;
+        for (const sc of s.scouts) {
+          if (s.assignments.some((a) => a.scoutId === sc.id)) continue;
+          const next = names.find((id) => s.people[id].squad === 'pool' && !done.has(id) && !visits(id).length && !s.assignments.some((a) => a.personId === id));
+          if (next) s = must(s, { type: 'scout', scoutId: sc.id, personId: next, region: null, watch: habit === 'watch' });
+        }
+      };
+      for (act(); s.day < end || s.assignments.length; act()) {
+        const out = s.assignments.length, from = s.day;
+        // Time is up: whoever is still out comes home unheard.
+        if (s.day >= end) { s = { ...s, assignments: [] }; continue; }
+        if (nextFixture(s)?.day === s.day) s = playMatch(settle(s));
+        else tick(s);
+        t.scoutDays += out * (s.day - from);
+      }
+      t.worlds++; t.pool += names.length; t.good += good.size;
+      const got = [...done].filter(([, how]) => how === 'signed').map(([id]) => id);
+      for (const id of names) {
+        const how = done.get(id), fine = good.has(id);
+        t.reported += +(visits(id).length > 0);
+        if (how === 'signed') { t.signed++; t.signedGood += +fine; }
+        if (how === 'passed') t.falsePass += +fine;
+        if (how === 'blocked') t.noPlace++;
+        if (how === 'lost') { t.lostFirst++; t.lostGood += +fine; }
+        if (!how && fine) t.missedUnseen++;
+      }
+      t.undecided += doubt.size;
+      const season = s.season;
+      while (s.season < season + FOLLOW) { while (nextFixture(s)) s = playMatch(s); s = fullSeasonEnd(s); }
+      for (const id of got) { t.regulars += +wasRegular(s.people[id], season); t.minutes += s.people[id].seasons.reduce((n, l) => n + l.minutes, 0); }
+    }
+    rows.push({ habit, ...t });
+  }
+  save(`pools-${process.env.HABIT ?? 'all'}`, rows);
   expect(rows.length).toBeGreaterThan(0);
 });
