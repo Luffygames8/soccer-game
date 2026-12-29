@@ -211,6 +211,7 @@ export function App() {
     // The second tap of a double tap, which may land on the arrow of the screen before.
     if (stack.length < 2 || leaving.current || Date.now() - lastBack.current < 350) return;
     lastBack.current = Date.now();
+    lastFollow.current = 0; // a tap on another screen is not a second tap
     const to = stack.slice(0, -1);
     // The browser refused to record this screen, so there is no step of its own to take back.
     if (!same(entry()?.stack ?? [], stack)) { setStack(to); return; }

@@ -77,6 +77,8 @@ export interface Observation {
   call?: Call; bar?: number;
   /** From rules 12: they had already played senior football, so later appearances say nothing about the advice. */
   pro?: true;
+  /** From rules 12: they have since shown that level at the manager's club. Kept, so ageing or a sale cannot undo it. */
+  reached?: true;
 }
 
 export type Call = 'sign' | 'pass' | 'again';

@@ -1,14 +1,14 @@
 // Watching briefs (rules 12): repeat visits, second opinions, and deciding on a player.
 import { expect, test } from 'vitest';
 import { createCareer, dispatch, fullSeasonEnd, must, playMatch, playSeason, settle } from './helpers';
-import { advice, bar, judgmentOf, opinions, pastCalls, regionLeads, scoutFee, settled } from '../src/sim/scout';
+import { advice, bar, judgmentOf, opinions, pastCalls, regionLeads, scoutFee, settled, watchEnds } from '../src/sim/scout';
 import { leftForManager } from '../src/sim/evidence';
 import { nextFixture, tick } from '../src/sim/season';
 import { twoLeagueCareer } from '../src/sim/fixtures';
 import { parseSave, serialize } from '../src/sim/save';
 import { emptyLine } from '../src/sim/generate';
 import { marketView } from '../src/ui/view';
-import { EYE, MONEY, WATCH, YEAR } from '../src/sim/rules';
+import { EYE, MONEY, ROUND_DAYS, WATCH, YEAR } from '../src/sim/rules';
 import type { GameState, Person } from '../src/sim/types';
 
 const prospect = (s: GameState): Person => Object.values(s.dossiers).map((d) => s.people[d.personId]).filter((p) => p.squad === 'pool').sort((a, b) => a.id.localeCompare(b.id))[0];
@@ -202,6 +202,19 @@ test('past calls count each player once, settle only on what can be seen, and ar
   expect(now()).toEqual([['sign', 'made']]);
   say(YEAR * 2, 'pass', true);
   expect(now()).toEqual([['sign', 'made']]);
+  // Two clubs in one season add up; two seasons do not.
+  const other = { ...emptyLine(1, s.fixtureClubs[1]), apps: 5, minutes: 450 };
+  line.minutes = 450; p.seasons.push(other);
+  expect(now()).toEqual([['sign', 'made']]);
+  expect(pastCalls(parseSave(serialize({ ...s, people: { ...s.people, [id]: { ...p, clubId: s.fixtureClubs.find((c) => c !== s.userClub)!, squad: 'academy' } } })), scout)[0]).toMatchObject({ outcome: 'made', by: 'regular' });
+  other.minutes = 449;
+  expect(now()).toEqual([['sign', 'open']]);
+  Object.assign(other, { season: 2, minutes: 899 });
+  expect(now()).toEqual([['sign', 'open']]);
+  // Minutes from before the advice do not count towards it.
+  Object.assign(other, { season: -1, minutes: 2000 });
+  expect(now()).toEqual([['sign', 'open']]);
+  p.seasons.pop();
   p.seasons.pop(); p.squad = 'departed';
   expect(now()).toEqual([['sign', 'not']]);
   p.squad = 'senior'; p.clubId = s.userClub;
@@ -209,11 +222,67 @@ test('past calls count each player once, settle only on what can be seen, and ar
   expect(pastCalls(s, s.scouts[1].name)).toEqual([]);
 });
 
+test('a settled call stays settled, and says why', () => {
+  const s = createCareer(1), id = prospect(s).id, p = s.people[id], scout = s.scouts[0].name, me = s.userClub;
+  const add = (pro?: true) => s.dossiers[id].observations.push({ ...s.dossiers[id].observations[0], source: `a${pro}`, day: pro ? 9 : 3, call: pro ? 'pass' : 'sign', bar: 70, pro });
+  add();
+  const now = () => pastCalls(s, scout)[0];
+  // Reaching the level at your club is kept through a decline and a sale, and through a reload.
+  const mine = structuredClone(s), q = mine.people[id];
+  Object.assign(q, { squad: 'academy', clubId: me, skills: q.skills.map(() => 80) });
+  let later = days(mine, 1);
+  Object.assign(later.people[id], { skills: q.skills.map(() => 40), clubId: s.fixtureClubs.find((c) => c !== me)!, squad: 'academy' });
+  later = parseSave(serialize(later));
+  expect(pastCalls(later, scout)[0]).toMatchObject({ outcome: 'made', by: 'level' });
+  // Time runs out after four seasons and by 22; a regular season after that does not rewrite it.
+  s.season = 6; s.day = 6 * YEAR; p.born = 4 * YEAR - 22 * 365.25;
+  expect(now()).toMatchObject({ outcome: 'not', by: 'time' });
+  p.seasons.push({ ...emptyLine(6, s.fixtureClubs[0]), apps: 14, minutes: 1200 });
+  expect(now()).toMatchObject({ outcome: 'not', by: 'time' });
+  p.seasons[0].season = 3;
+  expect(now()).toMatchObject({ outcome: 'made', by: 'regular' });
+  p.seasons = []; s.season = 1; s.day = YEAR; p.squad = 'retired';
+  expect(now()).toMatchObject({ outcome: 'not', by: 'left' });
+  // A later report in the same season, once they had played, does not replace the one before.
+  add(true);
+  expect(now()).toMatchObject({ call: 'sign', outcome: 'not' });
+});
+
 test('advice on someone already playing senior football stays unknown while they are elsewhere', { timeout: 60_000 }, () => {
   let s = playSeason(createCareer(1));
   const id = Object.values(s.people).find((p) => p.squad === 'senior' && p.clubId !== s.userClub && p.seasons.some((l) => l.minutes >= 1100))!.id;
   for (let i = 0; i < 4; i++) s = days({ ...send(s, id, false) }, 7);
   expect(pastCalls(s, s.scouts[0].name).map((x) => x.outcome)).toEqual(['open']);
+});
+
+test('the end date shown for a watch is the day its third visit reports', { timeout: 60_000 }, () => {
+  const start = playMatch(playMatch(createCareer(2)));
+  let full = 0;
+  const pool = Object.values(start.people).filter((p) => p.squad === 'pool').slice(0, 6), seniors = Object.values(start.people).filter((p) => p.squad === 'senior' && p.clubId !== start.userClub).slice(0, 4);
+  for (const { id } of [...pool, ...seniors]) {
+    const ends = watchEnds(start, start.people[id]);
+    let s = held(send(start, id, true), id), last = 0;
+    for (let i = 0; i < 100 && s.assignments.length; i++) {
+      const visit = s.assignments[0].visit!;
+      s = days(s, 1);
+      if (!s.assignments.length) last = visit;
+    }
+    if (last === WATCH.visits) { full++; expect(s.dossiers[id].observations.at(-1)!.day).toBe(ends); } else expect(s.day).toBeLessThan(ends);
+  }
+  expect(full).toBeGreaterThan(3);
+  // Late in the season the rest of the watch falls on next season's rounds.
+  let late = settle(playSeason(createCareer(2)));
+  late = days(late, 361 - late.day);
+  const shown = seniors.map((p) => late.people[p.id]).filter((p) => p.squad === 'senior' && p.injuredUntil < late.day).map((p) => [p.id, watchEnds(late, p)] as const);
+  expect(shown.length).toBeGreaterThan(0);
+  for (const [, day] of shown) expect(ROUND_DAYS.some((r) => YEAR + r + 1 === day)).toBe(true);
+  let whole = 0;
+  for (const [id, day] of shown) {
+    let s = fullSeasonEnd(send(late, id, true));
+    for (let i = 0; i < 80 && s.assignments.length; i++) s = nextFixture(s)?.day === s.day ? playMatch(settle(s)) : days(s, 1);
+    if (reports(s, id).length === WATCH.visits) { whole++; expect(s.dossiers[id].observations.at(-1)!.day).toBe(day); }
+  }
+  expect(whole).toBeGreaterThan(0);
 });
 
 test('staff scouting is off by default, keeps both scouts busy, decides nothing, and stops when you call one home', { timeout: 60_000 }, () => {

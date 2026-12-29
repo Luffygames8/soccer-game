@@ -4,7 +4,7 @@ import { gbp } from '../sim/money';
 import { agreedDeal } from '../sim/market';
 import { tripDays } from '../sim/projects';
 import { WATCH } from '../sim/rules';
-import { advice, assignmentError, judgmentOf, lean, opinions, pastCalls, says, scoutFee, watchError, type Outcome } from '../sim/scout';
+import { advice, assignmentError, judgmentOf, lean, opinions, pastCalls, says, scoutFee, watchEnds, watchError, type Outcome, type Settled } from '../sim/scout';
 import type { Call, Observation, Person } from '../sim/types';
 import { Section, useGame } from './common';
 import { count, dateLabel, marketView, shortName } from './view';
@@ -87,6 +87,7 @@ export function ScoutRows({ person, where }: { person: Person; where: string }) 
           </div>
         );
       })}
+      {first && !noWatch && !assignmentError(s, first.id, id, null) && <p className="meta">A watch would end by about {dateLabel(watchEnds(s, person))}. Another club may sign them first.</p>}
       {first && !fee && <p className="meta">No fee, scout days only.</p>}
       {first && noWatch && <p className="meta">{noWatch}.</p>}
     </div>
@@ -114,6 +115,7 @@ export function Decision({ person }: { person: Person }) {
 }
 
 const BECAME: Record<Outcome, string> = { made: 'made it', not: 'did not', open: 'not known yet' };
+const WHY: Record<Settled, string> = { level: 'reached your level', regular: 'a league regular', left: 'left the game', time: 'time ran out' };
 
 /** What each scout said before and what became of those players: counts and names, never a rating. */
 export function TrackRecord() {
@@ -138,11 +140,11 @@ export function TrackRecord() {
             {open && <>
               {all.slice(0, 20).map((x) => (
                 <button key={x.personId} className="row" onClick={() => go({ name: 'player', id: x.personId })}>
-                  <span className="who"><b>{shortName(s.people[x.personId])}</b><small>Said {x.call}, {dateLabel(x.day)} · {BECAME[x.outcome]}</small></span><span aria-hidden="true">›</span>
+                  <span className="who"><b>{shortName(s.people[x.personId])}</b><small>Said {x.call}, {dateLabel(x.day)} · {BECAME[x.outcome]}{x.by ? `: ${WHY[x.by]}` : ''}</small></span><span aria-hidden="true">›</span>
                 </button>
               ))}
               {all.length > 20 && <p className="meta pad">The 20 most recent of {all.length}.</p>}
-              <p className="meta pad">Made it: reached the level you needed at your club, or became a league regular anywhere. For players who had already played senior football, only your own club can show it.</p>
+              <p className="meta pad">Made it: reached the level you needed at your club, or played 900 league minutes in a season, at any clubs. For players who had already played senior football, only your own club can show it.</p>
             </>}
           </div>
         );
