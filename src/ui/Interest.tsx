@@ -1,5 +1,5 @@
 // Other clubs' recruitment as public news. Everything shown comes from publicInterest and nothing else from the clubs' books.
-import { DOMESTIC, leagueOf, sameMarket } from '../sim/leagues';
+import { sameMarket } from '../sim/leagues';
 import { windowOpen } from '../sim/market';
 import { publicInterest, type PublicInterest } from '../sim/recruit';
 import { ROLE_NAMES, WINDOWS, YEAR } from '../sim/rules';
@@ -26,8 +26,8 @@ function News({ title, list, at, ownClub }: { title: string; list: PublicInteres
         const club = s.clubs[x.clubId];
         const p = x.personId && at !== `player:${x.personId}` ? s.people[x.personId] : null;
         const role = ROLE_NAMES[x.role];
-        // Clubs have a page only where the league table links to one.
-        const page = !ownClub && !!s.leagues && leagueOf(s, x.clubId) !== DOMESTIC;
+        // The club's page keeps its own limits on what a rival gives away.
+        const page = !ownClub && x.clubId !== s.userClub;
         const text = (
           <>
             <b>{ownClub ? role : `${club.name} · ${role}`}</b>

@@ -1,0 +1,30 @@
+# The phone screens suite in both browser engines: Chromium, and WebKit, which Safari is built on. Emulation, not a real iPhone.
+name: Phone screens
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/awesome-thompson-el0eox, 'claude/project-thread-*']
+    paths: ['src/**', 'scripts/e2e-screens.mjs', 'tests/helpers.ts', 'public/**', 'index.html', 'package*.json', 'vite.config.ts', '.github/workflows/phone-screens.yml']
+permissions:
+  contents: read
+concurrency:
+  group: phone-screens-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screens:
+    name: Screens · ${{ matrix.engine }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@ebcb37d84df9ac7f6d8499870d7b519060d3c7f1
+        with: {node-version: 24, cache: npm}
+      - run: npm ci
+      - run: node_modules/.bin/playwright install --with-deps ${{ matrix.engine }}
+      - run: npm run build
+      - run: npm run e2e:screens -- --${{ matrix.engine }}
