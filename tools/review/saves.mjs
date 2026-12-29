@@ -14,7 +14,7 @@ mkdirSync(out,{recursive:true})
 const known=JSON.parse(readFileSync('tools/review/known-save-faults.json','utf8')).map(k=>({...k,seen:0}))
 const problems=[], notes=[]
 /** A career written by the last build of an earlier save version. */
-const earlier=brotliDecompressSync(readFileSync('tests/fixtures/old-saves/schema16-rules11-3bdeb19.json.br')).toString()
+const earlier=brotliDecompressSync(readFileSync('tests/fixtures/old-saves/schema14-rules9-154a666.json.br')).toString()
 
 /** Runs in the page before the game. Each write takes the next entry of `plan`, or `rest` when none is left. */
 function meddle(){
@@ -361,6 +361,52 @@ async function check(engine){
       await t.quiet()
       if((await t.stored()).current!==second)t.fault('trying again did not store the recovered change')
       if(await t.mark()!=='saved')t.fault('no saved mark after trying again')
+    })
+    await run('slow retry, with a newer change meanwhile',async t=>{
+      await t.set({rest:{fail:true}})
+      await t.tap(1)
+      await t.quiet()
+      await t.set({plan:[{hold:900}],rest:{},events:[]})
+      const again=t.page.getByRole('button',{name:'Try again'})
+      if(!await again.count())return t.fault('no way to try again')
+      await again.tap()
+      await t.quiet(200)
+      if(await t.mark()!=='pending')t.fault('a retry under way is not marked as pending')
+      await t.tap(2)
+      await t.quiet(200)
+      if(await t.mark()!=='pending')t.fault('a change waiting behind a retry is not marked as pending')
+      await t.quiet(1300)
+      if(!await t.kept(2))t.fault('the newest change is not stored after a retry')
+      if(await t.mark()!=='saved')t.fault('no saved mark after a slow retry')
+      if((await t.events()).some(e=>e.mark==='saved'&&e.stored!==t.families[e.shown]))t.fault('marked saved while the change on screen was not stored')
+    })
+    await run('failed save on a turned or small phone',async t=>{
+      await t.set({rest:{fail:true}})
+      await t.tap(1)
+      await t.quiet()
+      const again=t.page.getByRole('button',{name:'Try again'})
+      if(!await again.count())return t.fault('no way to try again')
+      for(const [width,height] of [[844,390],[320,568],[390,844]]){
+        await t.page.setViewportSize({width,height})
+        await t.quiet(250)
+        if(await t.mark()!=='failed')t.fault(`the failure is no longer shown at ${width}x${height}`)
+        const wrong=await again.evaluate(el=>{
+          const r=el.getBoundingClientRect(), box=el.closest('[data-save]'), {clientWidth,clientHeight}=document.documentElement, bad=[]
+          if(r.width<44||r.height<44)bad.push(`target is ${Math.round(r.width)}x${Math.round(r.height)}`)
+          if(r.left<0||r.top<0||r.right>clientWidth+1||r.bottom>clientHeight+1)bad.push('out of reach')
+          for(const [x,y] of [[r.left+r.width/2,r.top+r.height/2],[r.left+6,r.top+r.height/2],[r.right-6,r.top+r.height/2]])if(!el.contains(document.elementFromPoint(x,y))){bad.push('covered');break}
+          if([box,...box.children].some(e=>getComputedStyle(e).display!=='inline'&&e.scrollWidth>e.clientWidth+1))bad.push('message cut off')
+          // The bar at the bottom must stay usable while the message is up.
+          for(const b of document.querySelectorAll('nav button')){const n=b.getBoundingClientRect();if(!b.contains(document.elementFromPoint(n.left+n.width/2,n.top+n.height/2))){bad.push('the message covers the tab bar');break}}
+          return bad
+        })
+        for(const w of wrong)t.fault(`Try again at ${width}x${height}: ${w}`)
+        await t.page.screenshot({path:`${out}/${tag}-saves-failed-${width}.png`})
+      }
+      await t.set({rest:{}})
+      await again.tap()
+      await t.quiet()
+      if(!await t.kept(1)||await t.mark()!=='saved')t.fault('trying again after turning the phone did not store the change')
     })
   }finally{await browser.close()}
 }
