@@ -37,8 +37,6 @@ export function Squad() {
         <label>Formation<select value={club.formation} onChange={(e) => act({ type: 'tactics', formation: e.target.value, approach: club.approach })}>{Object.keys(FORMATIONS).map((f) => <option key={f}>{f}</option>)}</select></label>
         <label>Approach<select value={club.approach} onChange={(e) => act({ type: 'tactics', formation: club.formation, approach: e.target.value as Approach })}><option value="balanced">Balanced</option><option value="attack">Attack</option><option value="defend">Defend</option></select></label>
       </div>
-      <MatchPlan />
-      <button className="link pad" onClick={() => go({ name: 'dressing' })}>Dressing room: morale and captain</button>
       <p className={problems.length ? 'warn pad' : 'meta pad'}>{problems[0] ?? (s.delegation.lineup ? 'Staff are picking the team. Change a player to take over.' : 'Lineup is valid.')}</p>
       <Tabs value={view} onChange={setView} items={['Lineup', 'Fitness', 'Stats']} />
       {head}
@@ -53,6 +51,8 @@ export function Squad() {
         );
       })}
       <Section title={`Bench and reserves (${rest.length})`}>{rest.map((p) => <PlayerRow key={p.id} person={p} lead={p.role} sub={p.temporary ? 'Temporary cover' : injured(p) ? `Injured ${p.injuredUntil - s.day} days` : undefined} cols={cols(p)} />)}</Section>
+      <Section title="Orders for the last half hour"><MatchPlan /></Section>
+      <button className="link pad" onClick={() => go({ name: 'dressing' })}>Dressing room: morale and captain</button>
       <div className="sticky">
         {s.delegation.lineup
           ? <button className="primary" onClick={() => act({ type: 'lineup', xi: s.lineup })}>Confirm lineup</button>
