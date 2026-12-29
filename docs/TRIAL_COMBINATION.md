@@ -61,7 +61,7 @@ Still open, found by the independent audit (`code-auditor`, requested model opus
 
 From the recruitment handoff. A paired trial, not an approved balance change. Old careers keep rules 12 until their season ends.
 
-- Computer offers for the manager's player open at 90–95% of the most the buyer would pay. The manager asks for 8% more (was 15%), so the ask can succeed or fail. The 8% and the £10k rounding are the builder's choice.
+- Computer offers for the manager's player open at 90–95% of the most the buyer would pay. The manager asks for 8% more (was 15%), so the ask can succeed or fail. The ask is rounded up to the next £100. The 8% and the rounding are the builder's choice.
 - An offer held up by the least a serious offer can be is marked firm and cannot be countered. Accepting rechecks what the buyer can afford and says why if it falls through.
 - Computer clubs keep a youngster's development cost within their transfer fee limit. Signings needed to field a legal squad are exempt, including two cases where a free player might also have done (`planning.ts` gap loop, `season.ts` cover when illegal). The manager's spending is not limited.
 - **Paired measurement** (`tests/offers.longrun.ts`, 40 seeds, 3 seasons, the manager asks whenever allowed). Each arm holds its rules for whole careers, rollover included, and every completed sale is matched to both ledger entries. Totals, rules 12 then 13; "seeds" counts those where rules 13 was higher / lower.
@@ -76,10 +76,12 @@ From the recruitment handoff. A paired trial, not an approved balance change. Ol
 | Computer senior players / keepers | 6,822 / 738 | 6,854 / 740 | 11 / 8 (keepers) |
 | Computer youth league minutes (21 and under) | 2,196,465 | 2,220,975 | 25 / 12 |
 
-- **What it changes for the manager:** simply accepting now pays 5–10% less than before, and on average asking pays less than accepting. Keep or reject on that basis.
+- Under rules 13, 223 offers were countered and 103 of those agreed. One offer was no longer open when the manager came to counter it, which accounts for 255 less 31 firm less 223. The two arms use the same strategy under different rules; accepting was not compared with asking.
 - The rules 12 parity hashes matched with the rules held at 12; the file was then re-recorded for rules 13.
 
 - **Long runs** on this build: all passed, after the late-career parity file was re-recorded (the same rules 12 check matched it first). `debt` was not run.
+
+**The computer world over 20 seasons** (`tests/rules-world.longrun.ts`, 8 seeds, the manager declines every offer). Rules 12 and 13 gave the same keepers, youth minutes, debt and cash at seasons 1, 5, 10 and 20: with no sale to the manager's buyers and no computer club stretched, neither change ever bit. Senior keepers per computer club rise 2.34, 2.82, 3.25, 3.88 (31 of 56 club-careers hold four or more at season 20, at most seven), the known open issue under both. No computer club in debt. Youth minutes 20,003 in season 1 and 11,514 in season 20. Save size 0.73, 1.26, 1.87, 3.09 MB. Twenty seasons is too short to reach the long-career debt recorded in the debt investigation.
 
 The scouting comparison (`docs/SCOUTING.md`) and the public-comparison wording (`docs/MATCH_AND_CLUB_UPDATE.md`) from their threads are merged here.
 
