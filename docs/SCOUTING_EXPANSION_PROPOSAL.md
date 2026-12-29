@@ -35,11 +35,14 @@ Paired deterministic careers (same seeds, different scouting habits), 8 or more 
 ## Rules and compatibility
 A new rules version, taken at the next rollover, with legacy lanes recorded before the change. New dossier fields mean a new save schema. All draws keyed through `rng.ts`.
 
-## Questions for review
-1. Should watching a player cost scout days only, or money too?
-2. Should rivals be able to tell that the manager is watching someone? Recommendation: no, as now.
-3. Is a scout's track record shown as plain history (recommended) or as a rating?
-4. Should stage 3 reach ordinary one-league careers, or stay in the test world until the second league is opened?
+## Review direction (issue #1 design handoff)
+These answer the first draft's open questions. They guide planning only; the work is not approved.
+
+- Ordinary repeat visits cost scout days, not money.
+- Watches stay private. Rivals cannot tell who is being watched.
+- A scout's past calls are shown as history, with sample sizes and unresolved outcomes, not as a rating.
+- Senior scouting at home is supported in ordinary careers. Scouting across the border stays in the test world.
+- Start small: one prospect whose report can change after watching, a second opinion, and a sign or pass decision that matters.
 
 ## Specialists
 football-architect reviews the evidence and save design first; simulation-developer builds stage 1 and 2 logic; mobile-ui-developer the screens; testing-specialist fixtures and paired measurements; code-auditor the integrated review.
