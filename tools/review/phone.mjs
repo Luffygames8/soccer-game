@@ -92,6 +92,10 @@ try {
       await nav('landscape')
       await projects.tap()
       const review=button('Review regional scouting desk')
+      // The reviewed return frame shows the project unbuilt. Built, further down, is a frame of its own.
+      await page.setViewportSize({width:390,height:844})
+      await capture('return',review,{scroll:false})
+      await page.setViewportSize({width:844,height:390})
       await capture('projects-landscape',review)
       const before=await stored()
       await review.tap()
@@ -118,7 +122,7 @@ try {
       await projects.tap()
       await built.waitFor()
       assert.deepEqual(bought(await stored()),{projects:1,payments:1},'project lost or doubled on reload')
-      await capture('return',projects,{scroll:false})
+      await capture('return-built',projects,{scroll:false})
     }catch(e){
       errors.push(tag+' '+e.message)
       await page.screenshot({path:out+'/'+tag+'-failure.png'}).catch(()=>{})
