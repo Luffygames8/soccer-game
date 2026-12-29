@@ -34,7 +34,7 @@ try {
       const problem=await locator.evaluate(el=>{
         const r=el.getBoundingClientRect()
         const outside=b=>r.left<b.left-1||r.right>b.right+1||r.top<b.top-1||r.bottom>b.bottom+1
-        if(outside({left:0,top:0,right:innerWidth,bottom:innerHeight}))return 'off screen'
+        if(outside({left:0,top:0,right:document.documentElement.clientWidth,bottom:document.documentElement.clientHeight}))return 'off screen'
         for(let p=el.parentElement;p&&p!==document.body;p=p.parentElement){
           const s=getComputedStyle(p)
           if((s.overflowX!=='visible'||s.overflowY!=='visible')&&outside(p.getBoundingClientRect()))return 'clipped by .'+p.className
@@ -57,7 +57,7 @@ try {
       // .screen hides its own sideways overflow, so the document width alone never shows it.
       assert.ok(await page.evaluate(()=>{
         const main=document.querySelector('.screen')
-        return !!main&&main.scrollWidth<=main.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1
+        return !!main&&main.scrollWidth<=main.clientWidth+1&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+1
       }),name+' horizontal overflow')
     }
     /** The stored career, exactly as it sits on the device. */

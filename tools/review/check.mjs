@@ -13,7 +13,7 @@ try {
   // Low scores make level points, goals and wins common, so every tie-break is reached.
   const goal=fc.oneof(fc.integer({min:0,max:2}),fc.integer({min:0,max:12}))
   const lotOrder=fc.shuffledSubarray([0,1,2,3,4,5,6,7],{minLength:8,maxLength:8})
-  fc.assert(fc.property(fc.integer(),fc.integer({min:0,max:14}),lotOrder,
+  await fc.assert(fc.property(fc.integer(),fc.integer({min:0,max:14}),lotOrder,
     fc.array(fc.tuple(goal,goal),{minLength:56,maxLength:56}),(seed,cut,order,scores)=>{
     const lots=Object.fromEntries(fixtureClubs.map((x,i)=>[x,order[i]]))
     const fixtures=makeFixtures(seed,1,fixtureClubs)

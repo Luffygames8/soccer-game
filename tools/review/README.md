@@ -6,8 +6,19 @@ Run from the repository root with Node 24. Install the game's locked dependencie
 - After `npm run build`, install browsers with `tools/review/node_modules/.bin/playwright install chromium webkit`. Run `node tools/review/phone.mjs --both` for portrait, landscape and return in a single touch session. It opens Club Projects in landscape, cancels and then buys the scouting desk, reloads and checks the stored career. A control fails if it is off screen, clipped or covered. Omit --both for Chromium only. CHROME_PATH optionally selects a system Chromium. These checks emulate mobile layouts. They cannot confirm real iOS behavior.
 - `node tools/review/diff.mjs approved.png candidate.png` writes a visual diff and fails on any visible change. Use same-size, same-engine, deterministic captures. Avoid treating live animations as stable baselines.
 - A green Game review run does not replace `npm run typecheck`, `npm test`, `npm run build`, `npm run e2e` or `npm run e2e:two-league`.
-- The phone check and `npm run e2e:two-league` share port 4174, so run them one after the other.
+- Every browser check has a port of its own, so they can run side by side: `e2e` 4173, `phone.mjs` 4174, `tour.mjs` 4178, `visual.mjs` 4176, `e2e:two-league` 4177. `E2E_PORT`, `TOUR_PORT` and `VISUAL_PORT` move them.
 - GitHub Actions collects reports and screenshots for seven days on matching pushes. Open the Game review run for that commit and download its artifact. Only files in tools/review/reports from that clean run are packaged. Local reports stay ignored.
+
+## Wider checks
+
+These run in the Game tests workflow, beside the unit tests and both browser suites.
+
+- `node tools/review/chains.mjs` sends random runs of manager commands (40 by default, `FC_RUNS`), nonsense prices included. After each command: a refusal changed nothing, a reload changes nothing and answers the same, cash equals the ledger, every fee is one debit and one credit, squads keep to their limits and past seasons, awards and results stand. With 40 runs or more it also fails if some kind of command was never once accepted. A failure prints a shortened failing chain and a `FC_SEED=… FC_PATH=…` line that replays it exactly. `reports/chains.json` lists its commands.
+- `node tools/review/tour.mjs` (after a build; `--both` adds WebKit) opens every screen at 320×568, 430×932 and 740×360 in a career of a dozen seasons. It fails on overflow, cut, split or broken text, and controls that are small, covered or out of reach. It then follows scouting to the shortlist, training focus, contracts, an offer, a match, retirement and honours, and every recorded old save imported through Settings, checking the stored career after a reload. `careers.mjs` finds the careers by what they contain, so no seed is pinned.
+- `known-faults.json` holds screen faults already reported and not yet fixed. They are printed on each run. An entry that stops happening fails the check until it is removed, unless it is marked `sometimes` because it depends on the browser build. Do not add one to get past a new fault without reporting it.
+- `node tools/review/visual.mjs [commit]` builds an accepted commit (`visual-reference.json`) and photographs the same nine screens from it and from the current build, twice each, in one browser. It writes before, after and diff pictures to `reports/visual`. It only reports; `--gate` makes a difference fail and waits for the reviewer's agreement. Move the reference only when the changed screens have been accepted.
+- `node tools/review/record-save.mjs <commit>` records a save with the build that wrote it, for `tests/old-saves.test.ts`. Run it on the last commit before a save version changes; that test fails until every earlier version has one. Recorded files are never replaced.
+- `tests/soak.longrun.ts` plays 100 seasons and writes `test-output/soak-<seed>.json`. By hand only: `npm run longrun` includes it and takes about ten minutes longer for it. Nothing in it is a balance target.
 
 ## Football benchmark
 
