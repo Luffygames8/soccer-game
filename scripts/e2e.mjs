@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { createServer, preview } from 'vite';
 import { patient } from './patient.mjs';
+import { listed, rowOf, shownPlayer } from './players.mjs';
 
 // Each browser suite has its own port, and E2E_PORT moves it, so suites can run side by side.
 const port = Number(process.env.E2E_PORT ?? 4173);
@@ -821,27 +822,33 @@ async function hiddenFigures(width, height) {
   await button('Play match').waitFor();
   const base = await saved();
   const age = (p) => Math.floor((base.day - p.born) / 364);
-  // Rows are found by the name they show, so take nobody whose shown name is part of another's.
-  const names = Object.values(base.people).map((p) => `${p.first[0]}. ${p.last}`);
-  const alone = (p) => names.filter((n) => n.includes(`${p.first[0]}. ${p.last}`)).length === 1;
-  const people = Object.values(base.people).filter((p) => alone(p) && !p.league && !base.dossiers[p.id]).sort((a, b) => a.id.localeCompare(b.id));
-  const senior = people.find((p) => p.squad === 'senior' && p.clubId !== base.userClub && !p.temporary && !sellError(base, p)).id;
-  const trial = (people.find((p) => p.squad === 'pool' && age(p) >= 19) ?? people.find((p) => p.squad === 'pool' && age(p) >= 17)).id;
+  const people = Object.values(base.people).filter((p) => !p.league && !base.dossiers[p.id]).sort((a, b) => a.id.localeCompare(b.id));
+  const shortlisted = (id) => ({ personId: id, knowledge: 0.15, lastObserved: base.day, observations: [], attrs: null, estimate: null, strength: 'Unknown', risk: 'Unknown', shortlisted: true });
+  // Each is given a namesake who is listed first, so a check that goes by name opens the wrong player.
+  const others = people.filter((p) => p.squad === 'senior' && p.clubId !== base.userClub && !p.temporary);
+  const firstClub = others.map((p) => p.clubId).sort((a, b) => a.localeCompare(b))[0];
+  const senior = others.find((p) => p.clubId !== firstClub && !sellError(base, p)).id;
+  const pool = people.filter((p) => p.squad === 'pool');
+  const trial = (pool.slice(1).find((p) => age(p) >= 19) ?? pool.slice(1).find((p) => age(p) >= 17)).id;
+  const twins = { [senior]: others.find((p) => p.clubId === firstClub).id, [trial]: pool[0].id };
+  for (const [id, twin] of Object.entries(twins)) Object.assign(base.people[twin], { first: base.people[id].first, last: base.people[id].last });
   // Shortlisting is what lists an unwatched trialist: a file with no estimate.
-  base.dossiers[trial] = { personId: trial, knowledge: 0.15, lastObserved: base.day, observations: [], attrs: null, estimate: null, strength: 'Unknown', risk: 'Unknown', shortlisted: true };
+  for (const id of [trial, twins[trial]]) base.dossiers[id] = shortlisted(id);
   const copy = (level) => {
     const s = structuredClone(base);
     for (const id of [senior, trial]) s.people[id].skills = s.people[id].skills.map(() => level);
     s.people[senior].contract.wage = level * 100_000;
     return s;
   };
-  const who = (id) => `${base.people[id].first} ${base.people[id].last}`;
   const open = async (id) => {
     await tab('Scout');
     await page.getByRole('tab', { name: id === senior ? 'League' : base.dossiers[id].shortlisted ? 'Shortlist' : 'Prospects' }).click();
-    const rows = page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[id].first[0]}. ${base.people[id].last}` });
-    await rows.first().click();
-    check((await page.locator('.identity h2').textContent()) === who(id), `${tag}: opened the wrong player`);
+    const row = await rowOf(page, id);
+    const ids = await listed(page);
+    // Until a report lands, which moves its player up the list.
+    if (!base.dossiers[id] || !(await saved()).dossiers[id]?.estimate) check(ids.indexOf(twins[id]) >= 0 && ids.indexOf(twins[id]) < ids.indexOf(id), `${tag}: the namesake is not listed first, so this proves nothing`);
+    await row.click();
+    check(await shownPlayer(page) === id, `${tag}: opened the wrong player`);
   };
   /** Everything the three views render, with each control's state. */
   const snapshot = async () => {
@@ -891,7 +898,7 @@ async function hiddenFigures(width, height) {
     await load(state);
     await tab('Scout');
     await page.getByRole('tab', { name: 'Shortlist' }).click();
-    await page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[senior].first[0]}. ${base.people[senior].last}` }).first().click();
+    await (await rowOf(page, senior)).click();
     const profile = (await snapshot()).Overview;
     await button('Compare').click();
     const compare = await screen.innerText();
@@ -1029,11 +1036,11 @@ async function hiddenFigures(width, height) {
   const young = people.find((p) => p.squad === 'pool' && age(p) === 17 || p.squad === 'pool' && age(p) === 18)?.id;
   if (young) {
     const s = rich(75);
-    s.dossiers[young] = { ...base.dossiers[trial], personId: young };
+    s.dossiers[young] = shortlisted(young);
     await load(s);
     await tab('Scout');
     await page.getByRole('tab', { name: 'Shortlist' }).click();
-    await page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[young].first[0]}. ${base.people[young].last}` }).first().click();
+    await (await rowOf(page, young)).click();
     const academy = button(/^Sign to academy/);
     if (await academy.count()) {
       await wageField().fill('50');
@@ -1070,7 +1077,7 @@ async function hiddenFigures(width, height) {
     await loaded();
     await tab('Scout');
     await page.getByRole('tab', { name: label === 'senior' ? 'League' : 'Shortlist' }).click();
-    await page.locator('.screen .row:has(.portrait)', { hasText: `${base.people[id].first[0]}. ${base.people[id].last}` }).first().click();
+    await (await rowOf(page, id)).click();
     check(JSON.stringify(await figures()) === JSON.stringify(shown), `${tag}: ${label} range changed on reload`);
     await shoot(`${label}-scouted`);
   }
@@ -1130,7 +1137,7 @@ async function developmentPlans(width, height) {
   const open = async () => {
     await tab('Academy');
     await page.getByRole('tab', { name: 'Prospects' }).click();
-    await page.locator('.screen .row:has(.portrait)', { hasText: `${kid.first[0]}. ${kid.last}` }).first().click();
+    await (await rowOf(page, kid.id)).click();
   };
   await open();
   await plan.waitFor();
@@ -1346,7 +1353,7 @@ async function playerTalk(width, height) {
   const show = async () => {
     await tab(person.squad === 'academy' ? 'Academy' : 'Squad');
     if (person.squad === 'academy') await page.getByRole('tab', { name: 'Prospects' }).click();
-    await page.locator('.screen .row:has(.portrait)', { hasText: `${person.first[0]}. ${person.last}` }).first().click();
+    await (await rowOf(page, person.id)).click();
     // A starter's row opens the swap list first.
     if (await button('Open profile').count()) await button('Open profile').click();
   };

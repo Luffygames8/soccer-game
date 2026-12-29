@@ -50,6 +50,13 @@ async function photograph(browser,root){
     await page.setViewportSize({width:844,height:390});await shoot('club-side')
     await page.getByRole('tab',{name:'Projects',exact:true}).tap();await shoot('projects-side')
     await page.setViewportSize({width:390,height:844});await shoot('projects-back')
+    // Unbuilt above, built here: the two are separate frames, so neither can stand in for the other.
+    await page.getByRole('button',{name:'Review regional scouting desk'}).tap()
+    await page.waitForTimeout(520) // an answer within half a second counts as the same double tap
+    await page.getByRole('button',{name:/^Spend £/}).tap()
+    await page.getByText('✓ Built').first().waitFor();await shoot('projects-built')
+    await page.setViewportSize({width:844,height:390});await shoot('projects-built-side')
+    await page.setViewportSize({width:390,height:844})
     await tab('Scout')
     await page.locator('.screen button.row:has(.portrait)').first().tap();await shoot('scout-report')
     await page.close()
