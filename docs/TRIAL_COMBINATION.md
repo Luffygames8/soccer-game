@@ -64,7 +64,18 @@ From the recruitment handoff. A paired trial, not an approved balance change. Ol
 - Computer offers for the manager's player open at 90–95% of the most the buyer would pay. The manager asks for 8% more (was 15%), so the ask can succeed or fail. The 8% and the £10k rounding are the builder's choice.
 - An offer held up by the least a serious offer can be is marked firm and cannot be countered. Accepting rechecks what the buyer can afford and says why if it falls through.
 - Computer clubs keep a youngster's development cost within their transfer fee limit. Signings needed to field a legal squad are exempt, including two cases where a free player might also have done (`planning.ts` gap loop, `season.ts` cover when illegal). The manager's spending is not limited.
-- **Paired measurement** (`tests/offers.longrun.ts`, 40 seeds, 3 seasons, the manager asks whenever allowed). Rules 12: 293 offers, 293 asks, none agreed. Rules 13: 255 offers, 31 firm, 223 asks, 103 agreed (46%). Computer development signings 509 against 498, so the limit rarely binds. Mean computer club cash about 6% lower, matching the fees paid to the manager.
+- **Paired measurement** (`tests/offers.longrun.ts`, 40 seeds, 3 seasons, the manager asks whenever allowed). Each arm holds its rules for whole careers, rollover included, and every completed sale is matched to both ledger entries. Totals, rules 12 then 13; "seeds" counts those where rules 13 was higher / lower.
+
+| | Rules 12 | Rules 13 | Seeds |
+| --- | --- | --- | --- |
+| Offers / firm | 293 / 0 | 255 / 31 | 5 / 19 (offers) |
+| Asked / completed / failed / outstanding | 293 / 0 / 293 / 0 | 223 / 103 / 120 / 0 | 37 / 0 (completed) |
+| Manager's sale income | £0 | £150.2m | 37 / 0 |
+| Computer development signings (spend) | 509 (£14.6m) | 498 (£14.3m) | 8 / 12 |
+| Computer club cash at the end | £2,720m | £2,549m | 0 / 37 |
+| Computer senior players / keepers | 6,822 / 738 | 6,854 / 740 | 11 / 8 (keepers) |
+| Computer youth league minutes (21 and under) | 2,196,465 | 2,220,975 | 25 / 12 |
+
 - **What it changes for the manager:** simply accepting now pays 5–10% less than before, and on average asking pays less than accepting. Keep or reject on that basis.
 - The rules 12 parity hashes matched with the rules held at 12; the file was then re-recorded for rules 13.
 
