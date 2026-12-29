@@ -3,18 +3,27 @@
 **Branch** `claude/awesome-thompson-el0eox` · **Save schema** 15 · **Rules version** 10 · `main` untouched.
 
 ## Current state (read this first)
-Phase 2C is built. The review of `51b8136` found one more medium defect, now fixed and awaiting re-review on issue #1. No new phase has been handed off.
+Phase 2C is built and awaiting integrated approval on issue #1. No wider gameplay work starts before it. A proposal for the next milestone is in `docs/NEXT_MILESTONE_PROPOSAL.md` (not approved).
 
-| Item | Fix |
+The return restriction as it now stands (rules 10; design handoffs on issue #1):
+
+| Route | Behaviour |
 |---|---|
-| Medium (review): `signTrial` with an explicit wage signed or queued a player who had walked out | `offerTrial` applies the return restriction, open window or not |
-| Medium (specialist audit): with contracts run by hand, a refuser handled after others in their line had lapsed left as an ordinary expiry, unrestricted | Refusals are judged before anyone in that squad leaves |
+| Refused renewal at rollover | No voluntary return to that club in the following season |
+| Releasing an expiring senior who would refuse to renew, with or without tapping Renew | Same walkout: no return for the rest of that season and all of the next |
+| Signing (immediate or queued, any wage), academy signing, bid, computer clubs | All blocked. Other clubs, existing agreements and last-resort legal cover are not |
 
-Tests: `tests/phase2c-return.test.ts`. Typecheck, 445 unit tests (1 opt-in skipped), build, both browser suites and `parity-late` pass; the other long runs were not repeated.
+Latest corrections: explicit-wage signing (`offerTrial`); refusals on hand-run contracts judged before retirements and other expiries thin the squad; manual release. Tests: `phase2c-return`, `phase2c-release`.
 
-**Open design question (for the reviewer):** releasing a player who has just refused renewal records nothing, so they can be signed straight back. Present before this change; not altered.
+Checks: typecheck, 473 unit tests (1 opt-in skipped), build, both browser suites and all 12 long-run files (15 tests) pass. Late-career and refusal figures match the Phase 2C table below.
 
-**Specialists, this checkpoint.** The `.claude/agents` names were not registered in the session, so each ran as a general-purpose agent told to follow its definition, with its configured alias. testing-specialist (requested haiku, self-reported `claude-haiku-5-5`): first five regression tests. code-auditor (requested opus, self-reported `claude-opus-5-6`): found the second row and the open question. A sonnet availability check self-reported `claude-sonnet-5-6`. No transcript records were available to confirm the models independently.
+**Open design questions (for the reviewer)**
+1. Release an ordinary team-mate so the refuser becomes needed cover, renew them, then sign a replacement. This follows from the approved cover exception.
+2. Accept a computer club's bid for a refuser and bid to buy them back. A sale is not a release and records nothing.
+
+**Known and unchanged:** staff and computer clubs protect line cover but not the 18-player minimum when judging a refusal at rollover, so they are slightly stricter than the renew button.
+
+**Specialists, this checkpoint.** All five `.claude/agents` names now run by name (requested alias / self-reported model): football-architect (opus / `claude-opus-5-6`, milestone proposal), simulation-developer and mobile-ui-developer (sonnet / `claude-sonnet-5-6`, proposal scoping), testing-specialist (haiku / `claude-haiku-5-5`, release tests), code-auditor (opus / `claude-opus-5-6`, audit; found the retirement gap). No transcript records were available to confirm the models independently. The lead wrote the product code.
 
 ## Phase 2C: academy and player development
 Built in five checkpoints on issue #1, then audited. A career saved before 2C finishes its season exactly as before (`tests/legacy-lane.test.ts`, hashes recorded from the schema-8 build: never re-record) and takes the new rules at its next rollover. Every new behaviour is gated on `s.rules`.
@@ -356,7 +365,7 @@ For the two changes above the project agents were registered and used by name: f
 The project agents in `.claude/agents` were still not registered in the session ("Agent type not found"), so each was run as a general-purpose agent told to follow its definition file, with its configured model alias. football-architect (opus): design review. testing-specialist (haiku): `phase11-career`. mobile-ui-developer (sonnet): `e2e` and phone fixes. code-auditor (opus): audit of the finished diff, four of whose items led to fixes. simulation-developer was not used. The lead re-ran checks and reintroduced eight defects to confirm the tests fail.
 
 ## Next action
-1. Wait for the re-review of the return-restriction fixes and an answer on the release question (issue #1), then the next design handoff and the owner's playtest. No wider market, merge or release.
+1. Wait for integrated review of Phase 2C on issue #1 (two open design questions above), then the owner's decision on the proposal and a playtest. No wider market, merge or release.
 2. No second league in regular careers, AI cross-border bids, more leagues, merge or release without a new handoff.
 3. Emergency cover and promotions or renewals needed for a legal squad may still spend money an agreed deal was waiting for. This is deliberate.
 4. Not yet tried on a real phone.

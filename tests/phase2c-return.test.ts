@@ -130,3 +130,23 @@ test.each([1, 2, 3])('by hand, seed %i: a refuser is remembered though other exp
   expect(walkedOut(s, s.userClub, p.id)).toBe(true);
   expect(dispatch(s, { type: 'signTrial', personId: p.id, to: 'senior', wage: 70000 }).error).toMatch(/will not come back/);
 });
+
+// Found by the specialist audit: a team-mate's retirement at rollover left the line at its minimum, so the
+// refuser was counted as needed and left as an ordinary expiry.
+test.each([1, 2, 3])('by hand, seed %i: a team-mate retiring first does not erase the refusal', (seed) => {
+  let s = must(playSeason(createCareer(seed)), { type: 'delegate', key: 'contracts', value: false });
+  const defenders = members(s, s.userClub, 'senior').filter((p) => ROLE_LINE[p.role] === 'DEF').sort((a, b) => ovr(b) - ovr(a));
+  const p = defenders.find((x) => wishOf(s.seed, x) === 'stage' || wishOf(s.seed, x) === 'minutes')!;
+  const others = defenders.filter((x) => x !== p);
+  // Exactly one more defender than cover needs: the rest move to midfield.
+  for (const x of others.slice(COVERAGE.DEF)) x.role = 'DM';
+  p.born = s.day - 24 * 364; p.skills = p.skills.map(() => 50); p.contract!.until = s.season; p.trust = 0;
+  p.chances = { club: s.userClub, minutes: Array(TALK.sustained).fill(0) };
+  const old = others[0];
+  old.born = s.day - 41 * 364;
+  expect(dispatch(s, { type: 'renew', personId: p.id }).error).toBe(renewalRefusal(s, p));
+  s = parseSave(serialize(fullSeasonEnd(s)));
+  expect(s.people[old.id].squad).toBe('retired');
+  expect(s.people[p.id].clubId).not.toBe(s.userClub);
+  expect(walkedOut(s, s.userClub, p.id)).toBe(true);
+});

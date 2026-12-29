@@ -1,6 +1,6 @@
 import { ACADEMY_PLACES, COVERAGE, ROLE_LINE, SENIOR_MAX, WAGE_PAUSE, SENIOR_MIN, WINDOWS, type Role, YEAR } from './rules';
 import { joinedAcademy } from './careers';
-import { fairTalks, moveRefusal, renewalRefusal, walkedOut } from './personality';
+import { fairTalks, moveRefusal, refusedKey, renewalRefusal, walkedOut } from './personality';
 import type { Bid, GameState, Person, Signing } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
@@ -147,9 +147,12 @@ function trialChecks(s: GameState, clubId: string, p: Person, to: 'senior' | 'ac
   return fundingError(s, clubId, wage, fee, except);
 }
 
-const NO_RETURN = 'They would not sign again, and will not come back this season';
 /** A player who walked out does not come straight back to that club, whoever runs it. */
-const noReturn = (s: GameState, clubId: string, p: Person): string | null => (p && walkedOut(s, clubId, p.id) ? NO_RETURN : null);
+const noReturn = (s: GameState, clubId: string, p: Person): string | null => {
+  if (!p || !walkedOut(s, clubId, p.id)) return null;
+  const until = s.done[refusedKey(s.season, clubId, p.id)] ? 'this season or next' : 'this season';
+  return `They would not sign again, and will not come back ${until}`;
+};
 
 /** `lastResort` is squad cover's exception, for a side that would not otherwise be legal. */
 export function signTrialError(s: GameState, clubId: string, p: Person, to: 'senior' | 'academy', lastResort = false): string | null {
@@ -281,6 +284,19 @@ export function endCover(s: GameState, p: Person): void {
 export function renew(s: GameState, personId: string): void {
   const p = s.people[personId];
   p.contract = { wage: roundWage(wageDemand(s, p)), until: s.season + 2 };
+}
+
+/** Would this expiring player turn down the renew button today? Cover the club cannot do without never does. */
+export const wouldRefuse = (s: GameState, p: Person): boolean =>
+  p.squad === 'senior' && !p.temporary && !!p.contract && p.contract.until <= s.season
+  && !needsCover(s, p.clubId!, p) && renewalRefusal(s, p) !== null;
+
+/** The manager lets a player go. Releasing one who would not renew anyway is the same walkout. */
+export function release(s: GameState, personId: string): void {
+  const p = s.people[personId];
+  // Judged while still registered: leaving clears the trust and minutes the refusal rests on.
+  if (fairTalks(s) && wouldRefuse(s, p)) s.done[refusedKey(s.season, p.clubId!, p.id)] = true;
+  move(s, p, null, 'free', 0);
 }
 
 export function releaseError(s: GameState, p: Person, except?: string): string | null {
@@ -436,7 +452,8 @@ export function userBid(s: GameState, personId: string, fee: number, offered?: n
   if (!p?.clubId || p.clubId === s.userClub || p.squad !== 'senior') return 'Not available to bid for';
   if (!isPrice(fee)) return 'An offer must be a whole, positive amount';
   if (offered !== undefined && !isPrice(offered)) return 'A wage must be a whole, positive amount';
-  if (walkedOut(s, s.userClub, p.id)) return NO_RETURN;
+  const gone = noReturn(s, s.userClub, p);
+  if (gone) return gone;
   if (retryDay(s, p.id) !== null) return PAUSED;
   const wage = offered ?? bidWage(s, p);
   const m = spendable(s, s.userClub, wage);

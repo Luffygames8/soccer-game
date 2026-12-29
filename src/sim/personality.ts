@@ -67,8 +67,12 @@ export function renewalRefusal(s: GameState, p: Person): string | null {
 }
 
 export const refusedKey = (season: number, clubId: string, personId: string): string => `refused:${season}:${clubId}:${personId}`;
-/** Did this player refuse to sign again for this club at the last season's end? */
-export const walkedOut = (s: GameState, clubId: string, personId: string): boolean => fairTalks(s) && !!s.done[refusedKey(s.season - 1, clubId, personId)];
+/**
+ * Is this player still refusing to come back? A walkout holds for the rest of the season the player left in
+ * and all of the next. Keys are filed under the season of departure.
+ */
+export const walkedOut = (s: GameState, clubId: string, personId: string): boolean =>
+  fairTalks(s) && (!!s.done[refusedKey(s.season, clubId, personId)] || !!s.done[refusedKey(s.season - 1, clubId, personId)]);
 
 /** A regular who wants the highest level will not step down to a clearly weaker club. */
 export function moveRefusal(s: GameState, p: Person, buyer: string): string | null {

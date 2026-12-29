@@ -14,7 +14,7 @@ import { makeFixtures, table, type Row } from './table';
 import { agePlayer, creditTraining, developRound } from './develop';
 import { completeAssignments, decayKnowledge, localTip } from './scout';
 import { commitments, dayOfSeason, fundingError, gbp, isRecurring, payroll, post, spendable, weeklySettlement } from './money';
-import { agreedDeal, needsCover, pauseError, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
+import { agreedDeal, wouldRefuse, pauseError, seniorPlaces, aiWindow, approachUser, completeQueued, expireBids, move, promote, promoteError, rivalSignings, roundWage, signTrial, signTrialError, wageDemand, endCover, registered } from './market';
 import { avg, expireDecisions, matchStories, monthlyMedia, quarterlyMedia, sponsorMultiplier, weeklyMedia } from './media';
 import { decideAwards, performances } from './awards';
 import { assessRetired, boostsFor, stampScores } from './legacy';
@@ -350,6 +350,10 @@ export function rollover(s: GameState): void {
     next: '',
   });
 
+  // For a manager renewing by hand, a refusal is what the renew button would have told them, so it is judged
+  // before retirements and other expiries leave the squad thin.
+  const told = new Set(s.delegation.contracts ? [] : members(s, s.userClub, 'senior').filter((p) => wouldRefuse(s, p)).map((p) => p.id));
+
   // 3. Retirement, archive and induction.
   for (const p of Object.values(s.people)) {
     if (p.squad === 'retired' || p.squad === 'departed') continue;
@@ -376,10 +380,6 @@ export function rollover(s: GameState): void {
     // Judged once, before anyone leaves. The manager's own renewals are never decided this way.
     const tight = stretched(s, c);
     if (tight) pending.set(c, { expiring: [], bar });
-    // For a manager renewing by hand, a refusal is what the renew button would have told them, so it is
-    // judged before other expiries leave the line thin.
-    const told = new Set(c === s.userClub && !s.delegation.contracts
-      ? squad.filter((x) => !needsCover(s, c, x) && renewalRefusal(s, x) !== null).map((x) => x.id) : []);
     for (const p of squad.filter((x) => x.contract!.until <= s.season)) {
       // A signed agreement cannot be cancelled by the calendar: cover them until it settles.
       if (s.bids.some((b) => b.status === 'agreed' && b.personId === p.id)) { p.contract!.until = s.season + 1; continue; }

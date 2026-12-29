@@ -6,7 +6,7 @@ import type { Delegation, GameState } from './types';
 import { newGame } from './generate';
 import { nextFixture, playRound, rollover, seasonComplete, startSeason, tick } from './season';
 import { assign, assignmentError, discover, dossier, followUpError, openingTrialists } from './scout';
-import { answerBid, move, promote, promoteError, endCover, register, registerError, releaseError, renew, renewError, signTrial, signTrialError, userBid, offerTrial, pauseError, queueTrial, queueTrialError, windowOpen } from './market';
+import { answerBid, promote, promoteError, endCover, register, registerError, release, releaseError, renew, renewError, signTrial, signTrialError, userBid, offerTrial, pauseError, queueTrial, queueTrialError, windowOpen } from './market';
 import { applyStaffPlan, planned, retrainError, seasonPlans } from './plans';
 import { FAMILIES, type Role } from './rules';
 import { decide } from './media';
@@ -166,7 +166,7 @@ function run(s: GameState, c: Command): string | null {
       const err = releaseError(s, p);
       if (err) return err;
       if (p.temporary) endCover(s, p);
-      else move(s, p, null, 'free', 0);
+      else release(s, p.id);
       if (s.delegation.lineup) s.lineup = autoLineup(s, s.userClub);
       return null;
     }
