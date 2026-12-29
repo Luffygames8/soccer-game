@@ -302,11 +302,15 @@ export const wouldRefuse = (s: GameState, p: Person): boolean =>
   p.squad === 'senior' && !p.temporary && !!p.contract && p.contract.until <= s.season
   && (rivalRules(s) || !needsCover(s, p.clubId!, p)) && renewalRefusal(s, p) !== null;
 
-/** The manager lets a player go. Releasing one who would not renew anyway is the same walkout. */
+/**
+ * The manager lets a player go. Releasing one who would not renew anyway is the same walkout, and from rules 11
+ * so is releasing anyone who had made it known he wanted to leave, expiring or not, as selling him would be.
+ */
 export function release(s: GameState, personId: string): void {
   const p = s.people[personId];
   // Judged while still registered: leaving clears the trust and minutes the refusal rests on.
-  if (fairTalks(s) && wouldRefuse(s, p)) s.done[refusedKey(s.season, p.clubId!, p.id)] = true;
+  const wanted = rivalRules(s) && p.squad === 'senior' && !p.temporary && wantedAway(s, p);
+  if (fairTalks(s) && (wanted || wouldRefuse(s, p))) s.done[refusedKey(s.season, p.clubId!, p.id)] = true;
   move(s, p, null, 'free', 0);
 }
 

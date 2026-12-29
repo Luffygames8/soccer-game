@@ -197,8 +197,9 @@ test.each(MODES)('%s: a willing player with plenty of minutes released the same 
   expect(out.state.people[id].clubId).toBe(left.userClub);
 });
 
-test.each(MODES)('%s: a non-expiring player with low trust released is not restricted', (_label, delegated) => {
+test.each(MODES)('%s: a non-expiring player with low trust released is not restricted before rules 11', (_label, delegated) => {
   const { s, id } = refuser(delegated);
+  s.rules = 10;
   const p: Person = s.people[id];
   p.contract!.until = s.season + 2;
   // Still refusing to renew, but there is no renewal to refuse: nothing expires.
@@ -210,6 +211,18 @@ test.each(MODES)('%s: a non-expiring player with low trust released is not restr
   const out = dispatch(open, { type: 'signTrial', personId: id, to: 'senior', wage: roundWage(wageDemand(open, open.people[id])) });
   expect(out.error).toBeNull();
   expect(out.state.people[id].clubId).toBe(left.userClub);
+});
+
+// Rules 11: a player who had made it known he wanted to leave is treated the same whether sold or released.
+test.each(MODES)('%s: from rules 11 releasing a non-expiring player who wanted to leave bars a return', (_label, delegated) => {
+  const { s, id } = refuser(delegated);
+  const p: Person = s.people[id];
+  p.contract!.until = s.season + 2;
+  expect(renewalRefusal(s, p)).not.toBeNull();
+  const left = releaseWith(s, id, false);
+  expect(walkedOut(left, left.userClub, id)).toBe(true);
+  const open = atDay(left, openDay(left), true);
+  expect(signTrialError(open, left.userClub, open.people[id], 'senior')).toMatch(/will not come back/);
 });
 
 // No renew tap here: with the back line short, renewal is allowed by the cover exception, so the tap would succeed.

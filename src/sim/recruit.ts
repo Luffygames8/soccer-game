@@ -4,7 +4,7 @@ import type { GameState, Interest, Person } from './types';
 import { Rng, clamp } from './rng';
 import { age, fullName, ovr } from './ratings';
 import { members } from './squad';
-import { gbp, spendable, dayOfSeason } from './money';
+import { gbp, spend, spendable, dayOfSeason } from './money';
 import { judge, leftForManager, marks, yardstick, type Judgement, type Marks, type Yardstick } from './evidence';
 import { lineCounts, wageFor } from './generate';
 import { marketFactor } from './media';
@@ -243,7 +243,14 @@ function approach(s: GameState, clubId: string, { person: p, judgement: j }: Tar
   const m = spendable(s, clubId, wage);
   if (m.wageRoom < 0) return 'wages';
   if (!p.clubId) {
-    move(s, p, clubId, 'senior', 0);
+    // A youngster who aged out of the pool still carries his development cost. It is paid once, as the manager pays it.
+    const cost = p.cost ?? 0;
+    if (cost > m.fee) return 'price';
+    if (cost) {
+      spend(s, clubId, cost, `trial:${p.id}:${s.day}`, 'transfer', `Development cost for ${fullName(p)}`);
+      club.board -= cost;
+    }
+    move(s, p, clubId, 'senior', cost);
     p.contract = { wage, until: s.season + 2 };
     return 'signed';
   }

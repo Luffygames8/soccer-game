@@ -1111,6 +1111,15 @@ async function developmentPlans(width, height) {
   const start = await saved();
   const kid = Object.values(start.people).find((p) => p.clubId === start.userClub && p.squad === 'academy' && p.role !== 'GK' && p.injuredUntil <= start.day);
   const stored = async () => (await saved()).people[kid.id];
+  /** A change is written after the screen shows it, so wait for the stored career before going on or reloading. */
+  const persisted = async (what, holds) => {
+    for (let i = 0; i < 250; i++) {
+      if (holds(await saved())) return;
+      await page.waitForTimeout(20);
+    }
+    failures.push(`${tag}: ${what} never saved`);
+  };
+  const planOf = (s) => s.people[kid.id];
   const open = async () => {
     await tab('Academy');
     await page.getByRole('tab', { name: 'Prospects' }).click();
@@ -1120,13 +1129,16 @@ async function developmentPlans(width, height) {
   await plan.waitFor();
   const focus = plan.getByRole('group', { name: 'Training focus' }).getByRole('button');
   await focus.nth(1).click();
-  check(await focus.nth(1).getAttribute('aria-pressed') === 'true' && (await stored()).planOwn === true && !!(await stored()).focus, `${tag}: focus not set as your own`);
+  await persisted('own focus', (s) => planOf(s).planOwn === true && !!planOf(s).focus);
+  const first = (await stored()).focus;
+  check(await focus.nth(1).getAttribute('aria-pressed') === 'true', `${tag}: focus not set as your own`);
   await layout('focus');
   const select = plan.getByLabel('New position');
   await select.selectOption({ index: 1 });
   await plan.getByRole('button', { name: 'Start position training' }).press('Enter');
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Second position', null, { timeout: 2000 }).catch(() => failures.push(`${tag}: focus lost on starting position training`));
   const bar = plan.getByRole('progressbar');
+  await persisted('position training', (s) => !!planOf(s).retrain);
   check(await bar.getAttribute('aria-valuenow') === '0' && !!(await stored()).retrain, `${tag}: position training not started`);
   const text = await page.locator('.screen').textContent();
   check(!/ceiling|curve|early bloomer|late bloomer/i.test(text), `${tag}: hidden development detail on screen`);
@@ -1153,11 +1165,15 @@ async function developmentPlans(width, height) {
   // A change of focus starts a new comparison, so the old training is not put under the new label.
   await focus.nth(2).click();
   check(!await compare.count() && (await plan.textContent()).includes('appears after their next training'), `${tag}: old comparison kept after a focus change`);
+  await persisted('focus change', (s) => planOf(s).planOwn === true && !!planOf(s).focus && planOf(s).focus !== first);
+  const second = (await stored()).focus;
   await page.reload();
   await page.locator('.clubbar').waitFor();
   await open();
+  check((await stored()).focus === second, `${tag}: stored focus changed on reload`);
   check(!await compare.count() && await focus.nth(2).getAttribute('aria-pressed') === 'true', `${tag}: focus change lost on reload`);
   await focus.nth(1).click();
+  await persisted('focus restored', (s) => planOf(s).focus === first);
   check((await compared()) === shown, `${tag}: comparison not restored with its focus`);
   await tab('Academy');
   await page.getByRole('tab', { name: 'Training' }).click();
@@ -1165,11 +1181,13 @@ async function developmentPlans(width, height) {
   const delegate = page.getByRole('checkbox', { name: 'Staff set plans each season' });
   check(await delegate.isChecked(), `${tag}: plan delegation not on at first`);
   await delegate.click();
-  check((await saved()).delegation.training === false, `${tag}: plan delegation not saved`);
+  await persisted('plan delegation off', (s) => s.delegation.training === false);
   await delegate.click();
+  await persisted('plan delegation on', (s) => s.delegation.training === true);
   await layout('academy', page.getByRole('tablist'));
   await open();
   await plan.getByRole('button', { name: 'Use staff plan' }).click();
+  await persisted('staff plan', (s) => !planOf(s).planOwn);
   const after = await stored();
   check(!after.planOwn && after.retrain?.done === done, `${tag}: staff plan not applied, or it lost progress`);
   check((await plan.textContent()).includes('Following the staff plan'), `${tag}: staff plan not shown as followed`);
