@@ -100,7 +100,7 @@ function careful(db: IDBDatabase, which: Store, text: string): Promise<void> {
     const current = prior.result as string | undefined;
     const found = inspect(which, current);
     if (found === 'newer') {
-      refused = new NewerSaveError('A newer version of the game has saved this career. Reload to update.');
+      refused = refusal();
       tx.abort();
       return;
     }
@@ -113,17 +113,37 @@ function careful(db: IDBDatabase, which: Store, text: string): Promise<void> {
 
 /**
  * Both puts and the commit are handed to the browser at once, with no answer awaited in between: a reload that
- * follows the change cannot leave it half made or unmade.
+ * follows the change cannot leave it half made or unmade. The save being replaced is still read, ahead of the puts:
+ * if a writer that left no stamp had put a newer or damaged save there, it is put back or set aside.
  */
-function direct(db: IDBDatabase, before: string, text: string): Promise<void> {
+function direct(db: IDBDatabase, which: Store, before: string, text: string): Promise<void> {
   const tx = db.transaction(STORE, 'readwrite');
   const store = tx.objectStore(STORE);
   const done = committed(tx);
-  store.put(before, 'backup');
-  store.put(text, 'current');
-  tx.commit?.();
-  return done;
+  const prior = store.get('current');
+  try {
+    store.put(before, 'backup');
+    store.put(text, 'current');
+    tx.commit?.();
+  } catch {
+    // Refused as it was handed over: undo whatever was queued, and `done` reports it.
+    try { tx.abort(); } catch { /* already finished */ }
+  }
+  return done.then(() => {
+    const was = prior.result as string | undefined;
+    if (was === before || was === undefined) return;
+    const found = inspect(which, was);
+    if (found === 'valid') return;
+    const again = db.transaction(STORE, 'readwrite');
+    again.objectStore(STORE).put(was, found === 'newer' ? 'current' : 'damaged');
+    if (found === 'newer') newer.add(which);
+    return committed(again);
+  });
 }
+
+/** Set once a newer version's save has been found: nothing more is written from this page. */
+const newer = new Set<Store>();
+const refusal = () => new NewerSaveError('A newer version of the game has saved this career. Reload to update.');
 
 /**
  * Current save and previous save change in one transaction: both or neither.
@@ -135,6 +155,7 @@ export async function writeCareer(state: GameState): Promise<void> {
   // Never store what a reload would refuse: the last good save and its backup stay as they are.
   parseSave(text);
   const which = storeFor(state);
+  if (newer.has(which)) throw refusal();
   const n = issued[which] = (issued[which] ?? 0) + 1;
   const held = sure[which];
   const quick = held && seen(which) === held.stamp ? held : undefined;
@@ -144,7 +165,7 @@ export async function writeCareer(state: GameState): Promise<void> {
   if (quick && mine !== undefined && links[which]?.db) sure[which] = { text, stamp: mine };
   try {
     await connected(which, (db, late) => {
-      if (!late && quick && sure[which]?.text === text) return direct(db, quick.text, text);
+      if (!late && quick && sure[which]?.text === text) return direct(db, which, quick.text, text);
       // A write that had to wait reads first, and stamps again so another tab that wrote meanwhile does too.
       if (late) { delete sure[which]; mine = stamp(which); }
       return careful(db, which, text);
@@ -155,6 +176,7 @@ export async function writeCareer(state: GameState): Promise<void> {
     if (!(e instanceof NewerSaveError)) drop(which, links[which]);
     throw e;
   }
+  if (newer.has(which)) { delete sure[which]; throw refusal(); }
   trusted[which] = text;
   if (n === issued[which] && mine !== undefined) sure[which] = { text, stamp: mine };
 }
@@ -181,6 +203,7 @@ export async function rawCareer(which: Store = 'career'): Promise<string | null>
 /** Reads only. Opening a career changes nothing on the device. */
 export async function loadCareer(which: Store = 'career'): Promise<{ state: GameState | null; warning: string | null }> {
   const at = seen(which);
+  newer.delete(which);
   const [current, backup] = await pair(which);
   delete sure[which];
   if (current === undefined) return { state: null, warning: null };

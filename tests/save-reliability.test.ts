@@ -36,12 +36,12 @@ test('changes sent without waiting land in order, with the one before as backup'
   const [a, b, c] = three();
   await writeCareer(a);
   await loadCareer();
-  const get = vi.spyOn(IDBObjectStore.prototype, 'get');
+  const put = vi.spyOn(IDBObjectStore.prototype, 'put');
   const second = writeCareer(b), third = writeCareer(c);
+  // Both changes are with the browser before anything has been awaited: a reload here loses neither.
+  expect(put.mock.calls.map((x) => x[1])).toEqual(['backup', 'current', 'backup', 'current']);
+  put.mockRestore();
   await Promise.all([third, second]);
-  // Neither waited for an answer from the store before putting.
-  expect(get).not.toHaveBeenCalled();
-  get.mockRestore();
   expect(await stored()).toEqual({ current: serialize(c), backup: serialize(b) });
 });
 
@@ -78,5 +78,19 @@ test('a write that had to reconnect reads first, so a newer save that arrived me
   marks.set('football-annual:written', ours);
   vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementationOnce(() => { throw new Error('connection lost'); });
   await expect(writeCareer(b)).rejects.toBeInstanceOf(NewerSaveError);
+  expect((await stored()).current).toBe(newer);
+});
+
+test('a newer save left by a writer that stamped nothing is put back, and nothing more is written', async () => {
+  const [a, b, c] = three();
+  await writeCareer(a);
+  await loadCareer();
+  const ours = marks.get('football-annual:written')!;
+  const newer = JSON.stringify({ ...parseSave(serialize(a)), schema: SCHEMA + 1 });
+  await elsewhere(newer);
+  marks.set('football-annual:written', ours);
+  await expect(writeCareer(b)).rejects.toBeInstanceOf(NewerSaveError);
+  expect((await stored()).current).toBe(newer);
+  await expect(writeCareer(c)).rejects.toBeInstanceOf(NewerSaveError);
   expect((await stored()).current).toBe(newer);
 });

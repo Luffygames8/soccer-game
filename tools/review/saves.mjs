@@ -40,22 +40,26 @@ function meddle(){
   }
   const transaction=IDBDatabase.prototype.transaction, get=IDBObjectStore.prototype.get, put=IDBObjectStore.prototype.put
   IDBDatabase.prototype.transaction=function(stores,mode,...rest){
-    const tx=transaction.call(this,stores,mode,...rest)
-    if(!own(this.name)||mode!=='readwrite'||ctl.quiet)return tx
+    if(!own(this.name)||mode!=='readwrite'||ctl.quiet)return transaction.call(this,stores,mode,...rest)
     ctl.writes++
-    const how=tx.__how=ctl.plan.shift()??ctl.rest
+    const how=ctl.plan.shift()??ctl.rest
     if(how.hold){
-      // A transaction stays open as long as it has something to do, so a slow device is one that keeps reading.
-      const until=performance.now()+how.hold, store=tx.objectStore('career')
-      const spin=()=>{const q=get.call(store,'nothing');q.onsuccess=()=>{if(performance.now()<until)spin();else if(how.fail)tx.abort()}}
+      const until=performance.now()+how.hold, store=transaction.call(this,stores,mode).objectStore('career')
+      const spin=()=>{const q=get.call(store,'nothing');q.onsuccess=()=>{if(performance.now()<until)spin()}}
       spin()
     }
+    const tx=transaction.call(this,stores,mode,...rest)
+    tx.__how=how
+    // The game commits its transaction as soon as it has put, so it cannot be held open from outside. A slow
+    // device is one where an earlier transaction on the same store is still busy, and the game's waits behind it.
     tx.addEventListener('complete',()=>{if(tx.__text)ctl.stored=JSON.parse(tx.__text).people[ctl.person]?.focus??null})
     return tx
   }
   IDBObjectStore.prototype.put=function(value,key){
-    const req=put.apply(this,arguments), tx=this.transaction
-    if(key==='current'&&tx.__how){tx.__text=value;if(tx.__how.fail&&!tx.__how.hold)tx.abort()}
+    const tx=this.transaction
+    // A failing write is refused by the store when its turn comes, as a full device would: adding over a record.
+    const req=key==='current'&&tx.__how?.fail?this.add(value,key):put.apply(this,arguments)
+    if(key==='current'&&tx.__how)tx.__text=value
     return req
   }
 }

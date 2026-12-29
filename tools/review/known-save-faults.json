@@ -1,14 +1,1 @@
-[
-  {"case": "reload at once", "fault": "change lost", "sometimes": true, "why": "The change is still being read, checked and written when the page goes. Reported on issue #1; the fix is being made on the trial branch."},
-  {"case": "three quick changes, reload at once", "fault": "last change lost", "sometimes": true, "why": "The change is still being read, checked and written when the page goes. Reported on issue #1; the fix is being made on the trial branch."},
-  {"case": "older write arrives last", "fault": "the older change replaced the newer one", "why": "Each save opens its own connection, so a slow one can finish after a newer save and replace it. As above."},
-  {"case": "older failure before a newer success", "fault": "says it failed though the newest change is stored", "why": "A late failure is shown whatever has been saved since. As above."},
-  {"case": "failed write", "fault": "no way to try again", "why": "As above."},
-  {"case": "three quick changes, slow device", "fault": "no saved mark after the last write", "why": "Nothing on screen says whether a change is stored. As above."},
-  {"case": "slow write", "fault": "no pending mark", "why": "Nothing on screen says whether a change is stored. As above."},
-  {"case": "slow write", "fault": "no saved mark", "why": "Nothing on screen says whether a change is stored. As above."},
-  {"case": "failed write", "fault": "no failed mark", "why": "Nothing on screen says whether a change is stored. As above."},
-  {"case": "next change after a failure", "fault": "no saved mark", "why": "Nothing on screen says whether a change is stored. As above."},
-  {"case": "older success after a newer failure", "fault": "no failed mark", "why": "Nothing on screen says whether a change is stored. As above."},
-  {"case": "older failure before a newer success", "fault": "no saved mark", "why": "Nothing on screen says whether a change is stored. As above."}
-]
+[]
