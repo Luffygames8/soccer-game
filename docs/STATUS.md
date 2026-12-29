@@ -3,6 +3,8 @@
 **Branch** `claude/awesome-thompson-el0eox` · **Save schema** 16 · **Rules version** 11 · `main` untouched.
 
 ## Current state (read this first)
+On branch `claude/project-thread-hsh0dq` only, awaiting review: match, tactics, club and history work, the goalkeeper investigation and balance proposals. See `docs/MATCH_AND_CLUB_UPDATE.md`.
+
 Rival Recruitment Intelligence (owner-approved) and the three remaining Phase 2C matters are built and submitted for review on issue #1. The next milestone, `docs/SCOUTING_EXPANSION_PROPOSAL.md`, is a proposal only.
 
 A career saved on an earlier version finishes its season as before and takes rules 11 at its next rollover (`tests/legacy-lane.test.ts`, `tests/legacy-lane-10.test.ts`: recorded on earlier builds, never re-record). The parity snapshots were re-recorded for this deliberate change.
