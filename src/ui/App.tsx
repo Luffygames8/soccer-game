@@ -24,17 +24,27 @@ const slow = new Set<Command['type']>(['play', 'advance', 'endSeason']);
 /** Answers that can appear under the thumb when a slow command pauses on Home. */
 const answers = new Set<Command['type']>(['answerBid', 'decide', 'declineOffers']);
 
+const HOME: Route[] = [{ name: 'home' }];
+/** One browser history entry per screen, so the phone's back button and edge swipe go back inside the game. */
+interface Entry { career: string; stack: Route[]; scroll: number }
+const entry = () => window.history.state as Entry | null;
+/** Which career an entry belongs to: a fixture, a new game or an import never answers to another's screens. */
+const keyOf = (s: GameState | null) => (s ? `${s.seed}:${s.fixtureMode ?? ''}` : '');
+/** Time or a new career can remove what an old entry pointed at. */
+const exists = (s: GameState, r: Route) => (r.name === 'player' ? !!s.people[r.id] : r.name === 'compare' ? !!s.people[r.id] && (!r.other || !!s.people[r.other])
+  : r.name === 'club-view' ? !!s.clubs[r.id] : r.name === 'award' ? s.awards.some((a) => a.id === r.id) : true);
+
 export function App() {
   const [state, setState] = useState<GameState | null>(null);
   const [notice, setNotice] = useState('');
   const [blocked, setBlocked] = useState('');
-  const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
+  const [stack, setStack] = useState<Route[]>(HOME);
   const tabs = useRef<Record<string, string>>({});
   const [, redraw] = useState(0);
   const live = useRef<GameState | null>(null);
   const lastSlow = useRef(0);
   const lastFollow = useRef(0);
-  const scrolls = useRef<number[]>([]);
+  const leaving = useRef(false);
   const main = useRef<HTMLElement>(null);
   const restore = useRef(0);
 
@@ -59,8 +69,34 @@ export function App() {
     }).catch((e: Error) => setBlocked(e.message));
   }, [adopt, commit]);
 
+  useEffect(() => {
+    // A reload opens Home. Earlier entries of the same career still work.
+    window.history.scrollRestoration = 'manual';
+    window.history.replaceState({ career: keyOf(live.current), stack: HOME, scroll: 0 } satisfies Entry, '');
+    const pop = () => {
+      leaving.current = false;
+      const to = entry();
+      const ok = !!to && to.career === keyOf(live.current) && !!live.current && to.stack.every((r) => exists(live.current!, r));
+      if (!ok) window.history.replaceState({ career: keyOf(live.current), stack: HOME, scroll: 0 } satisfies Entry, '');
+      restore.current = ok ? to.scroll : 0;
+      setStack(ok ? to.stack : HOME);
+    };
+    // A page the browser kept in memory may hold an older career than the one now stored.
+    const revived = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); };
+    window.addEventListener('popstate', pop);
+    window.addEventListener('pageshow', revived);
+    return () => { window.removeEventListener('popstate', pop); window.removeEventListener('pageshow', revived); };
+  }, []);
+
   const route = stack[stack.length - 1];
-  useLayoutEffect(() => { if (main.current) main.current.scrollTop = restore.current; restore.current = 0; }, [stack]);
+  const shown = useRef(stack);
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = restore.current;
+    restore.current = 0;
+    // The button that was pressed is gone, so keyboard and screen reader focus moves to the new screen.
+    if (shown.current !== stack && document.activeElement === document.body) main.current?.focus({ preventScroll: true });
+    shown.current = stack;
+  }, [stack]);
 
   if (blocked) return (
     <main className="screen">
@@ -85,14 +121,27 @@ export function App() {
   if (!state) return <main className="screen"><p className="empty">Opening your career…</p></main>;
 
   const go = (r: Route) => {
-    scrolls.current[stack.length - 1] = main.current?.scrollTop ?? 0;
-    if (TABS.some(([t]) => t === r.name)) setStack([r]);
-    else setStack([...stack, r]);
+    // Second tap of a double tap on Play: a card that has just appeared must not whisk the manager off to a player.
+    if (r.name === 'player' && route.name === 'home' && Date.now() - lastSlow.current < 500) return;
+    const next = TABS.some(([t]) => t === r.name) ? [r] : [...stack, r];
+    // Tapping the tab you are on returns to its top without adding a step to go back through.
+    if (next.length > 1 || stack.length > 1 || stack[0].name !== r.name) {
+      window.history.replaceState({ career: keyOf(live.current), stack, scroll: main.current?.scrollTop ?? 0 } satisfies Entry, '');
+      window.history.pushState({ career: keyOf(live.current), stack: next, scroll: 0 } satisfies Entry, '');
+    }
+    setStack(next);
+  };
+  /** Another career's screens must not come back. */
+  const restart = () => {
+    tabs.current = {};
+    window.history.replaceState({ career: keyOf(live.current), stack: HOME, scroll: 0 } satisfies Entry, '');
+    setStack(HOME);
   };
   const back = () => {
-    if (stack.length < 2) return;
-    restore.current = scrolls.current[stack.length - 2] ?? 0;
-    setStack(stack.slice(0, -1));
+    // The entry before a deeper screen is always the screen it was opened from.
+    if (stack.length < 2 || leaving.current) return; // the second tap of a double tap
+    leaving.current = true;
+    window.history.back();
   };
   const act = (command: Command): GameState | null => {
     if (slow.has(command.type)) {
@@ -109,11 +158,13 @@ export function App() {
     if (out.state === live.current) return null;
     setNotice('');
     commit(out.state);
+    // On a slow phone the work itself can outlast the guard, with the second tap still waiting behind it.
+    if (slow.has(command.type)) lastSlow.current = Date.now();
     return out.state;
   };
   const tab = (key: string, initial: string): [string, (v: string) => void] =>
     [tabs.current[key] ?? initial, (v) => { tabs.current[key] = v; redraw((n) => n + 1); }];
-  const newCareer = () => { tabs.current = {}; commit(freshWorld()); setStack([{ name: 'home' }]); };
+  const newCareer = () => { commit(freshWorld()); restart(); };
 
   const page = () => {
     switch (route.name) {
@@ -135,11 +186,11 @@ export function App() {
 
   const root = stack[0].name;
   return (
-    <GameContext.Provider value={{ s: state, act, go, back, tab, newCareer, loadState: (s) => { tabs.current = {}; commit(s); } }}>
+    <GameContext.Provider value={{ s: state, act, go, back, tab, newCareer, loadState: (s) => { commit(s); restart(); } }}>
       <div className="app">
-        <main ref={main} className="screen">{page()}</main>
+        <main ref={main} className="screen" tabIndex={-1}>{page()}</main>
         {notice && <button className="toast" role="alert" onClick={() => setNotice('')}>{notice} <span>Dismiss</span></button>}
-        <nav>
+        <nav aria-label="Main">
           {TABS.map(([t, label]) => (
             <button key={t} aria-current={root === t ? 'page' : undefined} onClick={() => go({ name: t })}><Icon name={t} />{label}</button>
           ))}

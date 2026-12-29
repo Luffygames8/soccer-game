@@ -8,7 +8,7 @@ import { benefit, boostsFor, clubsOf, inducted, legacyScore, tier } from '../sim
 import { SKILLS } from '../sim/rules';
 import { Portrait } from './art';
 import { Header, PlayerRow, Section, Stats, Tabs, useGame } from './common';
-import { dateLabel, ordinal, playerAge, seasonLabel } from './view';
+import { dateLabel, ordinal, playerAge, seasonLabel, seasonMoney, shortName } from './view';
 
 function HallOfFame() {
   const { s, act, go, tab } = useGame();
@@ -47,10 +47,12 @@ function HallOfFame() {
           {retired.map(({ p, score }) => {
             const nom = s.nominations.find((n) => n.personId === p.id && n.clubId === s.userClub);
             return (
-              <div key={p.id}>
-                <PlayerRow person={p} sub={`${tier(score)} · score ${Math.round(score)}`} cols={[playerAge(s, p)]} />
-                {nom && <p className="meta pad">{nom.lastVote.join(' · ')}</p>}
-                {!s.done[`vote:${p.id}:${s.userClub}:${s.season}`] && <button className="link pad" onClick={() => act({ type: 'nominate', personId: p.id })}>Nominate to the panel</button>}
+              <div key={p.id} className="found">
+                <PlayerRow person={p} sub={`Age ${playerAge(s, p)} · ${tier(score)} · score ${Math.round(score)}`} cols={[<span aria-hidden="true">›</span>]} />
+                <div className="follow">
+                {nom && <p className="meta">{nom.lastVote.join(' · ')}</p>}
+                {!s.done[`vote:${p.id}:${s.userClub}:${s.season}`] && <button className="secondary wide" onClick={() => act({ type: 'nominate', personId: p.id })}>Nominate {shortName(p)} to the panel</button>}
+                </div>
               </div>
             );
           })}
@@ -140,7 +142,7 @@ export function Club() {
   const [view, setView] = tab('club', 'Legacy');
   const c = s.clubs[s.userClub];
   const money = spendable(s, s.userClub);
-  const byKind = s.txns.filter((t) => t.clubId === s.userClub && t.day >= s.season * 364).reduce<Record<string, number>>((m, t) => ({ ...m, [t.kind]: (m[t.kind] ?? 0) + t.amount }), {});
+  const flow = seasonMoney(s);
   const leaders = (stat: 'apps' | 'goals' | 'assists') => Object.values(s.people)
     .map((p) => ({ p, v: p.seasons.filter((l) => l.clubId === s.userClub).reduce((t, l) => t + l[stat], 0) }))
     .filter((x) => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 5);
@@ -160,8 +162,11 @@ export function Club() {
         <Stats items={[[gbp(payroll(s, s.userClub)), 'Weekly wages'], [gbp(MONEY.wageCap), 'Wage cap'], [`${Math.round(avg(c.reach))}`, 'Club reach']]} />
         {commitments(s, s.userClub).places > 0 && <p className="meta pad">Set aside for agreed deals: {gbp(commitments(s, s.userClub).fees)} in fees and {gbp(commitments(s, s.userClub).wages)} a week. Paid only when each deal completes.</p>}
         <Section title="This season">
-          <table className="data"><tbody>{Object.entries(byKind).map(([k, v]) => <tr key={k}><td className="left">{k}</td><td>{gbp(v)}</td></tr>)}</tbody></table>
-          {!Object.keys(byKind).length && <p className="empty">No money has moved yet this season.</p>}
+          {flow.rows.length > 0 && <table className="data"><tbody>
+            {flow.rows.map(([k, v]) => <tr key={k}><td className="left">{k}</td><td>{v > 0 ? '+' : ''}{gbp(v)}</td></tr>)}
+            <tr className="total"><td className="left"><b>Net this season</b></td><td><b>{flow.net > 0 ? '+' : ''}{gbp(flow.net)}</b></td></tr>
+          </tbody></table>}
+          {!flow.rows.length && <p className="empty">No money has moved yet this season.</p>}
           <p className="meta pad">Transfer money keeps eight weeks of wages and running costs in reserve. Sponsorship multiplier ×{c.sponsor.toFixed(3)}.</p>
         </Section>
       </>}

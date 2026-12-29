@@ -49,6 +49,27 @@ export const dateLabel = (day: number) => {
   return season >= 0 ? `S${season + 1} · W${Math.floor((day - season * 364) / 7) + 1}` : `Earlier ${-season}`;
 };
 export const weekLabel = (s: GameState) => `Season ${s.season + 1} · Week ${Math.floor(dayOfSeason(s) / 7) + 1}`;
+/** "10 days left", "1 day left". */
+export const daysLeft = (s: GameState, day: number) => { const n = Math.max(0, day - s.day); return `${n} ${n === 1 ? 'day' : 'days'} left`; };
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const MONEY_LABELS: Record<string, string> = {
+  distribution: 'League distribution', sponsor: 'Sponsorship', gate: 'Gate receipts', prize: 'Prize money', wages: 'Wages', overhead: 'Running costs',
+  project: 'Club projects', scouting: 'Scouting',
+};
+/** This season's money by source, transfers split into sales and signings, income first and largest first. */
+export function seasonMoney(s: GameState): { rows: [string, number][]; net: number } {
+  const by: Record<string, number> = {};
+  let net = 0;
+  for (const t of s.txns) {
+    if (t.clubId !== s.userClub || t.day < s.season * YEAR) continue;
+    const label = t.kind === 'transfer' ? (t.amount > 0 ? 'Player sales' : 'Player signings') : MONEY_LABELS[t.kind] ?? t.kind[0].toUpperCase() + t.kind.slice(1);
+    by[label] = (by[label] ?? 0) + t.amount;
+    net += t.amount;
+  }
+  return { rows: Object.entries(by).sort((a, b) => b[1] - a[1]), net };
+}
+
 export const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
 
 /**
