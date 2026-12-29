@@ -1,6 +1,6 @@
 // Measured, not asserted: what a watching brief and a second opinion are worth. "Right" compares the advice with
 // the hidden ceiling, which only this file may do; no screen shows it.
-//   npm run longrun -- watching
+//   npm run longrun -- watching          (HABIT=staff SEASONS=10 -t careers runs one habit, so four can go side by side)
 import { expect, test } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createCareer, dispatch, fullSeasonEnd, must, playMatch, settle } from './helpers';
@@ -63,7 +63,7 @@ test('advice: how often it changes, how often two scouts differ, how often it is
 
 test('careers: one look at each prospect, watching them, or leaving it to the staff', () => {
   const rows: Record<string, unknown>[] = [];
-  for (const habit of ['none', 'one look', 'watch', 'staff'] as const) {
+  for (const habit of ['none', 'one look', 'watch', 'staff'].filter((x) => !process.env.HABIT || x === process.env.HABIT)) {
     const watch = habit === 'watch';
     const t = { trips: 0, signed: 0, ceiling: 0, minutes: 0, played: 0, bytes: 0, reports: 0 };
     for (const seed of SEEDS) {
@@ -104,6 +104,6 @@ test('careers: one look at each prospect, watching them, or leaving it to the st
     const n = SEEDS.length;
     rows.push({ habit, tripsPerSeason: +(t.trips / n / SEASONS).toFixed(1), signedPerSeason: +(t.signed / n / SEASONS).toFixed(2), meanFuture: +(t.ceiling / t.signed).toFixed(1), reached900: pct(t.played, t.signed), minutesEach: Math.round(t.minutes / t.signed), reports: Math.round(t.reports / n), saveMB: +(t.bytes / n / 1e6).toFixed(2) });
   }
-  save('careers', rows);
-  expect(rows).toHaveLength(4);
+  save(`careers-${process.env.HABIT ?? 'all'}`, rows);
+  expect(rows.length).toBeGreaterThan(0);
 });

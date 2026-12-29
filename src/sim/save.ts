@@ -226,6 +226,7 @@ function check(s: Obj): void {
     for (const o of rows(d.observations, 'observations')) {
       fields(o, 'observation', ['day', 'minutes', 'knowledge', 'currentMid'], ['scout', 'note', 'source']);
       for (const k of ['current', 'potential']) need(list(o[k], 'observation').length === 2, 'observation range');
+      need(o.pro === undefined || o.pro === true, 'observation');
       need(o.match === undefined || str(o.match), 'observation match');
       need((o.call === undefined) === (o.bar === undefined), 'scout advice');
       if (o.call !== undefined) need(['sign', 'pass', 'again'].includes(o.call as string) && num(o.bar), 'scout advice');

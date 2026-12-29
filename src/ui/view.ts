@@ -46,7 +46,7 @@ export function moneyEstimate(s: GameState, p: Person): { price: [number, number
  */
 export function marketView(s: GameState, p: Person): { low: number; high: number; mine: [number, number]; edge: -1 | 0 | 1; price: [number, number] | null } | null {
   const e = s.dossiers[p.id]?.estimate;
-  if (!e || p.clubId === s.userClub || p.squad !== 'senior' || !p.seasons.some((l) => l.season >= s.season - 2 && l.apps > 0)) return null;
+  if (!e || !s.dossiers[p.id].observations.some((o) => !o.source.startsWith('first:')) || p.clubId === s.userClub || p.squad !== 'senior' || !p.seasons.some((l) => l.season >= s.season - 2 && l.apps > 0)) return null;
   const v = publicView(s, p);
   const low = Math.max(1, Math.round(v.level - v.spread)), high = Math.min(99, Math.round(v.level + v.spread));
   const step = 100_000 * 100;

@@ -75,6 +75,8 @@ export interface Observation {
   match?: string;
   /** From rules 12: what the scout advised that day, and the level a signing had to beat. Neither can be worked out later. */
   call?: Call; bar?: number;
+  /** From rules 12: they had already played senior football, so later appearances say nothing about the advice. */
+  pro?: true;
 }
 
 export type Call = 'sign' | 'pass' | 'again';

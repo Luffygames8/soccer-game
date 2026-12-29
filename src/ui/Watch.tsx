@@ -77,6 +77,7 @@ export function ScoutRows({ person, where }: { person: Person; where: string }) 
             {here && <>
               <p>{a.visit ? `Watching them, visit ${a.visit} of ${WATCH.visits}` : 'On a single trip'} · report due {dateLabel(a.due)}</p>
               <button className="secondary wide" aria-label={`Recall ${sc.name}: no report, no refund`} onClick={() => act({ type: 'recall', scoutId: sc.id })}>Recall · no report, no refund</button>
+              {s.delegation.scouting && <p className="meta">Your staff run the scouting. Recalling takes it back into your hands.</p>}
             </>}
             {!a && <div className="btn-row">
               {!noWatch && <button className="secondary choose" disabled={!!err} aria-label={`Watch · up to ${WATCH.visits} visits, first report ${due}, ${sc.name}`} onClick={() => send(true)}><b>Watch</b><small>up to {WATCH.visits} visits, first report {due}</small></button>}
@@ -141,7 +142,7 @@ export function TrackRecord() {
                 </button>
               ))}
               {all.length > 20 && <p className="meta pad">The 20 most recent of {all.length}.</p>}
-              <p className="meta pad">Made it: reached the level you needed at your club, or became a league regular elsewhere. Players who were already established elsewhere stay unknown.</p>
+              <p className="meta pad">Made it: reached the level you needed at your club, or became a league regular anywhere. For players who had already played senior football, only your own club can show it.</p>
             </>}
           </div>
         );

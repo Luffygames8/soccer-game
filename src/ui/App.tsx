@@ -104,11 +104,11 @@ export function App() {
     // Two regional searches in a row are two different buttons, so those do not hold each other up.
     if (moves.has(command.type)) {
       if (Date.now() - lastFollow.current < 500) return null;
-      if (command.type !== 'signTrial' && !(command.type === 'scout' && !command.personId)) lastFollow.current = Date.now();
     }
     const out = dispatch(live.current!, command, state.rev);
     if (out.error) { setNotice(out.error); return null; }
     if (out.state === live.current) return null;
+    if (moves.has(command.type) && command.type !== 'signTrial' && !(command.type === 'scout' && !command.personId)) lastFollow.current = Date.now();
     setNotice('');
     commit(out.state);
     return out.state;

@@ -121,6 +121,7 @@ export function observe(s: GameState, personId: string, scoutId: string, obsKey:
     current: [e.low, e.high], potential: [e.potLow, e.potHigh], currentMid: e.current,
   };
   if (watching(s)) {
+    if (p.seasons.some((l) => l.apps > 0)) obs.pro = true;
     if (match) obs.match = match;
     // Nobody advises on a player who is already yours.
     if (p.clubId !== s.userClub) { obs.call = advice(s, p)!; obs.bar = Math.round(bar(s, p) * 10) / 10; }
@@ -295,7 +296,7 @@ function endLostBriefs(s: GameState): void {
 }
 
 /** Which way a report points, even one whose scout still wants another look. */
-export const lean = (o: Observation): 'sign' | 'pass' => ((o.potential[0] + o.potential[1]) / 2 >= o.bar! ? 'sign' : 'pass');
+export const lean = (o: Observation): 'sign' | 'pass' => (o.call === 'sign' || o.call === 'pass' ? o.call : (o.potential[0] + o.potential[1]) / 2 >= o.bar! ? 'sign' : 'pass');
 /** What a report says, in words: a verdict, or the way an undecided scout is leaning. */
 export const says = (o: Observation): string => (o.call === 'again' ? `needs to see more, leaning ${lean(o)}` : `says ${o.call}`);
 
@@ -368,7 +369,8 @@ const recent = (s: GameState, d: Dossier): number => d.observations.filter((o) =
  */
 export function staffScouting(s: GameState): void {
   if (!watching(s) || !s.delegation.scouting) return;
-  const free = s.scouts.filter((x) => !s.assignments.some((a) => a.scoutId === x.id));
+  // A scout back today with names stays until tomorrow, so the manager can stop on the results and follow them up.
+  const free = s.scouts.filter((x) => !s.assignments.some((a) => a.scoutId === x.id) && !(s.finds ?? []).some((f) => f.scoutId === x.id && f.day === s.day));
   if (!free.length) return;
   const open = Object.values(s.dossiers).filter((d) => {
     const p = s.people[d.personId];
@@ -381,7 +383,10 @@ export function staffScouting(s: GameState): void {
     const scout = [...free].sort((a, b) => judgmentOf(s, b, p) - judgmentOf(s, a, p) || a.id.localeCompare(b.id))[0];
     if (assignmentError(s, scout.id, p.id, null)) continue;
     discover(s, p.id, scout.id);
+    const visit = recent(s, d) + 1;
     assign(s, scout.id, p.id, null, true);
+    // Reports from the last year count towards the three, so nobody is watched without end.
+    s.assignments.at(-1)!.visit = visit;
     free.splice(free.indexOf(scout), 1);
   }
   for (const scout of free) {
@@ -399,16 +404,22 @@ export interface PastCall { personId: string; day: number; call: 'sign' | 'pass'
  */
 function outcome(s: GameState, p: Person, o: Observation): Outcome {
   const season = Math.floor(o.day / YEAR);
-  if ((p.clubId === s.userClub && ovr(p) >= o.bar!) || p.growthLog?.some(([year, , latest]) => year >= season && latest / 10 >= o.bar!)) return 'made';
-  if (o.match || p.seasons.some((l) => l.season < season && l.apps > 0)) return 'open';
+  // Progress seen at the manager's club counts from the season after the advice, or while they are still there.
+  if ((p.clubId === s.userClub && ovr(p) >= o.bar!) || p.growthLog?.some(([year, , latest]) => year > season && latest / 10 >= o.bar!)) return 'made';
+  if (o.pro) return 'open';
   if (p.seasons.some((l) => l.season >= season && l.minutes >= TRACK.regular)) return 'made';
   return p.squad === 'retired' || p.squad === 'departed' || (s.season - season >= TRACK.seasons && age(p, s.day) >= TRACK.age) ? 'not' : 'open';
 }
 
-/** Every player a scout came to a verdict on, once each, by the last verdict given. Newest first. */
+/**
+ * Every player a scout came to a verdict on, once each, newest first. Judged by the last verdict of the first season
+ * they gave one, before any senior football if there was such a report: going back later never rewrites the record.
+ */
 export function pastCalls(s: GameState, scout: string): PastCall[] {
   return Object.values(s.dossiers).flatMap((d) => {
-    const o = d.observations.filter((x) => x.scout === scout && (x.call === 'sign' || x.call === 'pass')).at(-1);
+    const all = d.observations.filter((x) => x.scout === scout && (x.call === 'sign' || x.call === 'pass'));
+    const early = all.filter((x) => Math.floor(x.day / YEAR) === Math.floor(all[0].day / YEAR));
+    const o = early.filter((x) => !x.pro).at(-1) ?? early.at(-1);
     return o ? [{ personId: d.personId, day: o.day, call: o.call as 'sign' | 'pass', outcome: outcome(s, s.people[d.personId], o) }] : [];
   }).sort((a, b) => b.day - a.day || a.personId.localeCompare(b.personId));
 }

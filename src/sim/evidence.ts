@@ -99,8 +99,10 @@ function record(f: PublicFacts, y: Yardstick): Judgement {
   return { level: base, spread: 2.5 + (6 + (f.age <= 21 ? 2 : 0)) * (1 - confidence), confidence };
 }
 
-/** How an ordinary observer would rate a player from the public record. No club's private leaning, and no hidden figure. */
-export const publicView = (s: GameState, p: Person): Judgement => record(publicFacts(s, p), { ...yardstick(s, s.userClub), quality: 0.6 });
+/** A league first team's usual level and club strength over long careers (seeds 21-23: 67-70 and 65). Fixed, so nobody's squad moves it. */
+const COMMON = { mean: 69, strength: 65, quality: 0.6 };
+/** How an ordinary observer would rate a player from the public record. No club's own squad or leaning, and no hidden figure. */
+export const publicView = (s: GameState, p: Person): Judgement => record(publicFacts(s, p), { ...COMMON, marks: marks(s) });
 
 export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yardstick): Judgement {
   const { level: base, spread, confidence } = record(f, y);
