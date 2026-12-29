@@ -17,16 +17,22 @@ Branch `claude/project-thread-546iaj`, cut from `4912c43`. Presentation only: no
 | Finances listed raw keys | Labelled rows, sales and signings apart, net total |
 | Delegation settings were unexplained | One line each, checked against `src/sim` |
 | Second tap of a double tap could press a button that had just moved under the thumb | Ignored on the player page and for player cards on Home |
+| Second tap on Decline could answer the next offer, or play the match once the last offer was gone | Ignored for half a second after an answer |
+| News of a rival in the manager's own league led nowhere | Its Club button opens the same limited page as the league table |
 | Screen reader and keyboard | Figures are read with their heading, focus follows the screen, arrow keys move between tabs |
 
 **Limits kept.** A rival's page in the manager's own league lists seniors only (the Scout League tab already does). It leaves out the academy and players released without appearing, and gives only scores for matches between two rivals, because player marks there would be free scouting.
 
 **For review.** Whether rivals' match reports should open; whether the Contracts view should put lapsing players first.
 
-**Not changed.** "Ashford want a AM" comes from `src/sim`. Interest news still has a Club button only for clubs abroad (`Interest.tsx`, being worked on elsewhere).
+**Not changed.** "Ashford want a AM" comes from `src/sim`.
 
 **Checks.** `npm run e2e:screens` (new) covers 320×568, 390×844, 390×844 at 150% text and 844×390, plus the paths above. Emulated Chromium, not a real iPhone. Two independent audits (general-purpose agent with the code-auditor brief, opus; self-reported `claude-opus-5-6`). The first found two high, three medium and five low points; all were fixed except the Interest button. The second read those fixes and the back navigation and found nothing high, three medium and three low points (plus two suspected): silent counter-offers, the wording of sales outside a window, the double-tap guard on a slow phone, and history edge cases. All were corrected except one low point, below. These last corrections were tested but not audited a third time.
 
-**Known limits.** After starting a new career, each older step in the phone's history opens Home, so leaving with Back can take several presses. After reloading a deep screen and going Forward, the Back arrow opens Home.
+**History rules.** A reload opens Home and keeps the screens before and after it. The Back arrow always goes to the screen this one was opened from, also after a reload and Forward. A new or imported career steps back over the old one's entries, so nothing of it is reachable by Back or Forward, even when an earlier copy of the same career is imported.
+
+**Known limits.** A browser keeps about 50 entries. Past that, after going back and then starting a new career, older steps may each show the new Home. A second press of the Back arrow within 0.35 s is ignored.
+
+**Third pass (after the independent review).** The code-auditor agent (self-reported `claude-opus-5-6`) read the history and tap changes: nothing high, two medium and three low points. Four are fixed, with new or stricter checks for the two medium ones; the fifth is the 50-entry limit above. These last fixes were tested, not audited again. `.github/workflows/phone-screens.yml` runs `e2e:screens` in Chromium and WebKit; locally only Chromium is available. Emulation, not a real iPhone.
 
 **A test to watch.** One `npm run e2e` run failed at 430 px in the hidden-figure step ("opened the wrong player") and the next run of the same build passed. That step uses a random career and picks a row by initial and surname; in 13 of 200 sampled careers another listed senior shares them. This is the likely cause, not a confirmed one for that run.
