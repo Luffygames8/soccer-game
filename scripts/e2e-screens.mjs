@@ -287,10 +287,24 @@ async function renewals() {
   await context.close();
 }
 
+/** The second tap of a double tap on Play lands on the match report, whose goals are buttons. */
+async function twiceOnPlay() {
+  let seed = 1;
+  const goals = (s) => { const after = dispatch(s, { type: 'play' }).state; const f = after.fixtures.find((x) => x.result && [x.home, x.away].includes(after.userClub)); return f ? f.result.home.goals + f.result.away.goals : 0; };
+  while (seed < 20 && !goals(createCareer(seed))) seed++;
+  const { context, page, tag, button } = await open(createCareer(seed), { width: 390, height: 844 });
+  await button('Play match').click();
+  await page.getByRole('heading', { name: 'Full time' }).waitFor();
+  await page.locator('.screen section', { has: page.getByRole('heading', { name: 'Goals' }) }).locator('button.row').first().evaluate((b) => b.click());
+  await page.waitForTimeout(200);
+  check(await page.getByRole('heading', { name: 'Full time' }).count() === 1, `${tag}: a double tap on Play went past the match report`);
+  await context.close();
+}
+
 try {
   await Promise.all([
     walk({ width: 320, height: 568 }), walk({ width: 390, height: 844 }), walk({ width: 390, height: 844, text: 150 }), walk({ width: 844, height: 390 }),
-    paths(), haggling(), renewals(),
+    paths(), haggling(), renewals(), twiceOnPlay(),
   ]);
 } catch (e) { failures.push(e.message); }
 await browser.close();

@@ -69,7 +69,8 @@ export function Match({ id }: { id: string }) {
       <MatchStory f={f} />
       {stories.length > 0 && <Section title="Reaction">{stories.map((x) => <p key={x.id} className="note"><b>{x.headline}</b><br />{x.body}</p>)}</Section>}
       {r.notes.length > 0 && <ul className="notes">{r.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-      {r.players.length ? [s.userClub === f.away ? f.away : f.home, s.userClub === f.away ? f.home : f.away].map((c) => (
+      {/* Between two rivals in your league only the score is given: player marks there would be free scouting. */}
+      {leagueOf(s, f.home) === DOMESTIC && f.home !== s.userClub && f.away !== s.userClub ? <p className="meta pad">Player ratings are shown for your own matches.</p> : r.players.length ? [s.userClub === f.away ? f.away : f.home, s.userClub === f.away ? f.home : f.away].map((c) => (
         <Section key={c} title={`${s.clubs[c].short} ratings`}>
           <RowHead heads={MATCH} tight />
           {r.players.filter((m) => m.clubId === c).map((m) => <PlayerRow key={m.personId} person={s.people[m.personId]} sub={m.started ? m.role : `${m.role} sub`} cols={[m.minutes, m.goals, m.assists, m.rating.toFixed(1)]} heads={MATCH} tight />)}

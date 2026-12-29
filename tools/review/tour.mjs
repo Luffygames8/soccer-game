@@ -221,6 +221,7 @@ async function tour(browser,engine,[phone,width,height]){
     const s=await saved('the result',x=>played(x)), f=played(s)
     const score=`${f.result.home.goals}–${f.result.away.goals}`
     assert.equal(await main.locator('.score strong').innerText(),score)
+    await settle()
     await main.locator('.row:has(.portrait)').first().tap();await back()
     assert.equal(await title(),'Full time','Back from a player left the match')
     await button('Continue').tap()

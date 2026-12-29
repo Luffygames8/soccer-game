@@ -24,7 +24,7 @@ export function FinanceOutlook() {
           {o.coming > 0 && <tr><td className="left">Fees due from agreed sales</td><td>{signed(o.coming)}</td></tr>}
           <tr><td className="left"><b>Likely cash</b></td><td><b>{gbp(o.likely)}</b></td></tr>
         </tbody></table>
-        <p className="meta pad">With the smallest crowds and no prize: {gbp(o.low)}. Transfers, new wages and projects would change both.</p>
+        <p className="meta pad">With the smallest crowds and no prize: {gbp(o.low)}. Transfers, new wages, scouting trips and projects would change both.</p>
         {o.later !== 0 && <p className="meta pad">Agreed deals that settle next season are not counted: {signed(o.later)}.</p>}
         {o.low < 0 && <p className="warn pad">A poor run could leave you in debt.</p>}
       </Section>
