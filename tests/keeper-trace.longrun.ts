@@ -49,6 +49,8 @@ const keepersOf = (s: GameState, c: string) => permanent(s, c).filter((p) => p.r
 const minutesIn = (p: Person, season: number, club?: string) => p.seasons.filter((l) => l.season === season && (!club || l.clubId === club)).reduce((t, l) => t + l.minutes, 0);
 
 test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
+  // The change under test is the one asked for: a cached copy of the code must never stand in for another arm.
+  expect(ARM).toBe(process.env.KEEPER_ARM ?? '');
   let s = createCareer(seed);
   const computers = s.fixtureClubs.filter((c) => c !== s.userClub);
   const opening = new Map(Object.values(s.people).map((p) => [p.id, p.clubId ? p.squad : 'pool']));

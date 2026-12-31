@@ -32,5 +32,6 @@ export default defineConfig({
       return `${trial.head ?? ''}globalThis.__keeperTrial = '${name}';\n${code.replace(trial.was, trial.now)}`;
     },
   }],
-  test: { include: ['tests/keeper-trace.longrun.ts'], testTimeout: 3_600_000 },
+  // Vitest keeps transformed files between runs and does not notice that TRIAL has changed.
+  test: { include: ['tests/keeper-trace.longrun.ts'], testTimeout: 3_600_000, env: { KEEPER_ARM: name }, fsModuleCache: false },
 });
