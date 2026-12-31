@@ -16,6 +16,13 @@ import { age } from '../src/sim/ratings';
 
 const SEEDS = 8, SEASONS = 20, AT = [1, 5, 10, 20];
 
+/** The size stored as UTF-8: an accented letter in a name takes two bytes, not one. */
+function bytes(text: string): number {
+  const size = new TextEncoder().encode(text).length;
+  expect(size).toBe(Buffer.byteLength(text, 'utf8'));
+  return size;
+}
+
 function career(rules: number, seed: number) {
   held.rules = rules;
   let s = createCareer(seed);
@@ -34,7 +41,7 @@ function career(rules: number, seed: number) {
       computersInDebt: computers.filter((c) => s.clubs[c].cash < 0).length,
       lowestComputerCash: Math.min(...computers.map((c) => s.clubs[c].cash)),
       managerCash: s.clubs[s.userClub].cash,
-      saveBytes: serialize(s).length,
+      saveBytes: bytes(serialize(s)),
     });
   }
   return { seed, out };

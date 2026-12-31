@@ -1,6 +1,6 @@
 # Trial combination of the four review branches
 
-**For review. Not approved, not merged.** Branch `claude/project-thread-btv59l` joins these onto `claude/awesome-thompson-el0eox` (`3bdeb19`). Save schema 17, rules 12. No balance changes. The four source branches, the development branch and `main` are unchanged.
+**For review. Not approved, not merged.** Branch `claude/project-thread-btv59l` joins these onto `claude/awesome-thompson-el0eox` (`3bdeb19`). The first combination was save schema 17, rules 12; the branch is now schema 18, rules 13 (the offer trial below). No approved balance changes. The four source branches, the development branch and `main` are unchanged.
 
 | Merged in this order | Branch | Head taken |
 |---|---|---|
