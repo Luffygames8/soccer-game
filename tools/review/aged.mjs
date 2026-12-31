@@ -17,7 +17,14 @@ const ages=(process.env.AGES??'30,45,60').split(',').map(Number).sort((a,b)=>a-b
 const out='tools/review/reports', url=`http://127.0.0.1:${port}/`
 mkdirSync(out,{recursive:true})
 mkdirSync('test-output',{recursive:true})
-const problems=[], rows=[]
+const rows=[]
+/** Problems and timings are printed as they happen, so that a run which is cut off still says where it was. */
+const problems={found:[],push(what){this.found.push(what);console.log('  problem: '+what)}}
+/** Nothing in the browser may wait for ever: a page asked about storage that has died never answers. */
+const within=(ms,what,work)=>{
+  let timer
+  return Promise.race([work,new Promise((_,no)=>{timer=setTimeout(()=>no(Error(`${what} did not finish in ${ms/1000} s`)),ms)})]).finally(()=>clearTimeout(timer))
+}
 const bytes=text=>Buffer.byteLength(text)
 const mb=n=>Math.round(n/1e4)/100
 const median=v=>Math.round([...v].sort((a,b)=>a-b)[Math.floor(v.length/2)])
@@ -86,6 +93,11 @@ async function check(engine,{age,text}){
       IDBObjectStore.prototype.put=function(...a){if(window.__full||sessionStorage.getItem('full'))throw new DOMException('no room','QuotaExceededError');return put.apply(this,a)}
     })
   }
+  /** Stop the browser dead, as a phone does to an app it needs the memory of. */
+  const end=async()=>{
+    for(const pid of family(dir))try{process.kill(pid,'SIGKILL')}catch{}
+    await within(5_000,'closing',context.close()).catch(()=>{})
+  }
   const ready=()=>page.locator('.clubbar').waitFor()
   const open=async()=>{await page.goto(url);await ready()}
   const records=(change)=>page.evaluate(change=>new Promise((resolve,reject)=>{
@@ -120,11 +132,12 @@ async function check(engine,{age,text}){
   const fault=(name,what)=>problems.push(`${tag}, ${age} seasons, ${name}: ${what}`)
   const step=async(name,body)=>{
     if(process.env.ONLY&&process.env.ONLY!==name)return
-    try{await body(name)}catch(e){
+    const from=Date.now()
+    try{await within(150_000,name,body(name));console.log(`  ${tag}, ${age} seasons, ${name}: ${Math.round((Date.now()-from)/1000)} s`)}catch(e){
       fault(name,'could not finish: '+e.message.split('\n').slice(0,3).join(' ')+(/aged\.mjs:(\d+)/.exec(e.stack.split('\n').filter(l=>l.includes('aged.mjs')).join(' '))?.[0]??''))
-      await page.screenshot({path:`${out}/${tag}-aged-${age}-failure.png`}).catch(()=>{})
+      await within(5_000,'picture',page.screenshot({path:`${out}/${tag}-aged-${age}-failure.png`})).catch(()=>{})
       rmSync(join(dir,'filler'),{force:true})
-      await context.close().catch(()=>{})
+      await end()
       await launch();await page.goto(url);await store(page,text);await open();await plan()
       for(const n of [1,2]){await page.locator('.choice').nth(n).tap();await until('saved')}
     }
@@ -196,8 +209,7 @@ async function check(engine,{age,text}){
         await page.locator('.choice').nth(n).tap()
         await new Promise(r=>setTimeout(r,wait))
         const said=await mark().catch(()=>null)
-        for(const pid of family(dir))try{process.kill(pid,'SIGKILL')}catch{}
-        await context.close().catch(()=>{})
+        await end()
         await launch();await open()
         const now=await records()
         same(name,now.current)
@@ -306,9 +318,9 @@ async function check(engine,{age,text}){
     const s=JSON.parse((await records()).current)
     row.records=`${Object.keys(s.people).length} players, ${s.history.length} seasons, ${s.awards.length} awards, ${s.inductions.length} honours`
     for(const k of ['history','awards','inductions'])if(s[k].length!==original[k].length)fault('end',`${k} went from ${original[k].length} to ${s[k].length}`)
-    rows.push(row)
+    rows.push(row);console.log(JSON.stringify(row))
   }finally{
-    await context?.close().catch(()=>{})
+    if(context)await end()
     if(small)root('umount','-l',dir)
     rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200})
   }
@@ -324,11 +336,11 @@ async function marks(){
 let ran=false
 try{
   ran=await marks()
-  if(ran){const careers=await grow();for(const engine of engines)for(const career of careers)await check(engine,career)}
+  if(ran){const careers=await grow();console.log(`Careers ready: ${careers.map(c=>`${c.age} seasons, ${mb(bytes(c.text))} MB`).join('; ')}`);for(const engine of engines)for(const career of careers)await within(900_000,`${engine.name()}, ${career.age} seasons`,check(engine,career)).catch(e=>problems.push(e.stack.split('\n').slice(0,3).join(' ')))}
 }catch(e){problems.push('stopped: '+e.stack)}
 finally{await new Promise(done=>server.httpServer.close(done))}
-writeFileSync(out+'/aged.json',JSON.stringify({seed,problems,rows},null,2))
-for(const r of rows)console.log(JSON.stringify(r))
-if(problems.length){console.error('FAIL\n  '+problems.join('\n  '));process.exitCode=1}
+writeFileSync(out+'/aged.json',JSON.stringify({seed,problems:problems.found,rows},null,2))
+if(problems.found.length){console.error('FAIL\n  '+problems.found.join('\n  '));process.exitCode=1}
 else if(!ran)console.log('NOT RUN: this build does not mark a change as saved, so it is from before the save fix')
 else console.log(`PASS: careers of ${ages.join(', ')} seasons, ${engines.map(e=>e.name()).join(' and ')}`)
+process.exit()
