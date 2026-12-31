@@ -1,6 +1,6 @@
 # Why computer clubs gather goalkeepers, and what it costs young players
 
-**Measurement only.** Nothing in `src/` changed, and nothing here is approved. Built on the trial branch at `ac6880b`, rules 13. Asked for in issue #1, comment 8204503180. The count of players turned away was corrected after comment 8241642465, and the trial at the end was asked for in 8241646814.
+**Measurement only.** Nothing in `src/` changed, and nothing here is approved. Built on the trial branch at `ac6880b`, rules 13. Asked for in issue #1, comment 8204503180. The count of players turned away was corrected after comment 8241642465, and the two trials at the end were asked for in 8241646814 and 8245109956.
 
 - `tests/keeper-trace.longrun.ts`: seeds 1-8, 30 seasons, 56 club careers, every offer for the manager's players declined. It reads the state where the rollover makes its decisions. With `CHECK=1` it proves the career is byte for byte the same without it (run on seed 1, 6 seasons). `node scripts/keeper-trace.mjs` prints every figure below and more.
 - `tests/late-world.longrun.ts`: seeds 1-4, 45 seasons, rules 12 against 13.
@@ -106,9 +106,9 @@ Seeds 1-4, 45 seasons. The manager asks for more on every offer that allows it, 
 - **History:** at every season end in all eight careers, every past season, award, induction and retired player's record was exactly as first written, no milestone or top scorer pointed at a missing person, the books balanced, and the save reopened unchanged.
 - Keepers do not keep climbing: from season 30 to 45 they fell in some worlds and rose in others.
 
-## Trial: fill outfield places first
+## Trial 1: fill outfield places first
 
-Cause 1 alone, in a test harness. `vitest.keeper-trial.config.ts` changes one line of `coverSquad` in memory: once a computer club has two fit permanent keepers, places up to 22 go to its thinnest outfield line. `src/` is unchanged, no other config loads it, and the manager's own club keeps the game's rule. Cover for a short line, upgrades, promotion and renewal are untouched. Seeds 1-8, 30 seasons, rules 13. `node scripts/keeper-trial.mjs` prints every measure, seed by seed.
+Cause 1 alone, in a test harness. `vitest.keeper-trial.config.ts` changes one line of `coverSquad` in memory: once a computer club has two fit permanent keepers, places up to 22 go to its thinnest outfield line. `src/` is unchanged, no other config loads it, and the manager's own club keeps the game's rule. Cover for a short line, upgrades, promotion and renewal are untouched. Seeds 1-8, 30 seasons, rules 13. Run it with `TRIAL=outfield`; `node scripts/keeper-trial.mjs outfield` prints every measure, seed by seed.
 
 "Give or take" is a 95% interval over the eight paired differences. About 50 measures were compared, so one or two could pass that line by luck.
 
@@ -119,7 +119,8 @@ Cause 1 alone, in a test harness. `vitest.keeper-trial.config.ts` changes one li
 | Clubs with four or more, seasons 1-5 | 7.9% | 2.1% | -5.7 points | 4.0 |
 | - seasons 21-30 | 56.3% | 50.7% | -5.5 points | 8.8 |
 | Clubs that ever had four, of 7 | 6.63 | 6.63 | 0 | 0.63 |
-| Season the first fourth came | 9.7 | 13.6 | +3.9 | 1.9 |
+| Seasons before first having four, all 56 clubs, capped at 30 | 9.8 | 13.6 | +3.8 | 2.5 |
+| - conditional: only clubs that got there, not the same clubs in each arm | 8.7 | 12.6 | +3.9 | 1.9 |
 | Times a club climbed to four or more | 15.5 | 11.3 | -4.3 | 2.0 |
 | Clubs that did so more than once | 4.9 | 3.5 | -1.4 | 0.4 |
 | Keepers bought from other clubs | 18.6 | 11.9 | -6.8 | 3.5 |
@@ -130,15 +131,59 @@ Cause 1 alone, in a test harness. `vitest.keeper-trial.config.ts` changes one li
 | Fees between clubs, £m | 333 | 350 | +17 | 41 |
 | Names worth a place the manager could scout, a season | 2.69 | 2.70 | +0.01 | 0.14 |
 
+- **Timing, corrected (8245106950).** The first version averaged only the clubs that reached four, so one that never did vanished from its arm. Every matched club now counts, with 30 for never. Of the 56, 33 were later in the trial, 12 the same and 11 sooner; 3 never had four in each arm, one of them in both.
 - **Cover held.** No computer club started a season short of a legal squad in either arm, and none needed an emergency keeper. Seasons begun with fewer than 22 players: 1.4 against 1.3.
 - **Money held.** Every club's cash matched its ledger at every season end in both arms. No club was in debt at a season end. The lowest cash, club cash, wages and save size did not differ beyond the interval.
 - **It delays the crowd and does not stop it.** Just as many clubs reach four in the end, because promotion and renewal still ignore position: 39 keepers a career are promoted at 19 in the game, 41 in the trial.
 - **No youth gain is shown.** Minutes did not move. Regulars rose in six of eight worlds, but not beyond the interval.
 
+## Trial 2: promote a third keeper only if he has a route to minutes
+
+Cause 2 alone, against the unchanged game: squad filling and renewal are as in the game. Run with `TRIAL=promotion`.
+
+**The rule** (`tests/keeper-route.ts`) is asked only of a computer club's 19-year-old keeper who passes every test the game sets and has two better, fit, permanent keepers ahead who are staying. He is promoted unless a better keeper is in his way. One is in his way when he is under 32 and more than 6 points better, or more than 8 if his contract ends next summer. A prospect rated 69 or more, the best twentieth at that age, is always promoted. A club without two fit permanent keepers ahead of him is judged as in the game. No hidden ceiling is read.
+
+The numbers were fixed on seeds 11-18 and committed before seeds 1-8 were run. There, 164 third or lower keepers were promoted, and 12 reached 900 league minutes in a season for that club within five. Six points is about their usual growth over five seasons and eight about the best tenth's.
+
+**A reading to check:** the reviewer asked for no automatic rejection or release. No one is refused for being third, and nobody already in a squad is released. But one refused here leaves as every graduate who is not promoted does in the game, as a free agent.
+
+| Per career, seven computer clubs | Game | Trial | Difference | Give or take |
+|---|---|---|---|---|
+| Keepers a club, seasons 6-10 | 3.08 | 2.81 | -0.26 | 0.19 |
+| - seasons 21-30 | 3.89 | 2.86 | -1.03 | 0.42 |
+| Clubs with four or more, seasons 21-30 | 56.3% | 23.0% | -33.2 points | 12.8 |
+| Clubs that ever had four, of 7 | 6.63 | 5.13 | -1.50 | 1.00 |
+| Seasons before first having four, all 56 clubs, capped at 30 | 9.8 | 15.2 | +5.4 | 3.0 |
+| Times a club climbed to four or more | 15.5 | 8.1 | -7.4 | 2.5 |
+| Third or later keepers promoted at 19 | 20.4 | 5.5 | -14.9 | 5.0 |
+| Keepers signed or promoted to fill a squad that had two | 8.4 | 10.9 | +2.5 | 1.6 |
+| Later cohorts' outfield U21 minutes a club, seasons 6 on | 1,666 | 1,725 | +60 | 37 |
+| Outfield graduates promoted | 164.6 | 176.5 | +11.9 | 11.2 |
+| - reaching 900 league minutes within five seasons | 77.4 | 82.4 | +5.0 | 5.1 |
+| Outfield players turned away by spare keepers | 37.0 | 21.6 | -15.4 | 5.4 |
+| Keepers judged at 19 who reached 900 | 9.5 | 9.4 | -0.1 | 2.1 |
+| Sales between clubs | 217 | 227 | +11 | 14 |
+| Mean club cash, £m | 13.2 | 13.8 | +0.6 | 0.5 |
+| Names worth a place the manager could scout, a season | 2.69 | 2.58 | -0.11 | 0.10 |
+| Free-agent keepers of 21 or under, a season | 9.5 | 10.4 | +0.9 | 0.2 |
+
+- **It works on the crowd.** Of the 56 matched clubs, 24 first had four later, 29 at the same point and 3 sooner. Clubs that never had four rose from 3 to 15.
+- **Outfield youth gained a little.** Minutes rose in all eight worlds, by about 4%. The rise in regulars does not clear its interval.
+- **The refused keepers' careers end there.** With five seasons to follow, 100 were refused for want of a route. 99 were never signed by any club and none played a league minute. They stay open to the manager as free agents: 99 of the 100 were still unsigned at the next season start. In the game 121 like them were promoted, 9 reached 900 minutes somewhere (6 at that club), and they averaged 183 minutes over five seasons. Others took those places: as many young keepers became regulars overall.
+- **They also grow less.** Five seasons on they averaged 62.0, against 65.2 for those promoted in the game (58.5 and 59.7 when judged). Of those promoted in the game, 25 of 121 were rated 70 or more by then; of those refused, 5 of 100.
+- **Never-crowded clubs:** 3 of the 56 never had four in the game, and none did in the trial. From season 6 their keepers went from 2.47 to 2.41 a club and later cohorts' minutes from 1,581 to 1,882. Three clubs are too few to read anything into.
+- **Cover held.** No club started a season short of a legal squad and none needed an emergency keeper, in either arm.
+- **Money held.** Every club's cash matched its ledger at every season end in both arms, with no debt. Mean cash was slightly higher and wages about 1% lower.
+- **Scouting:** the fall in names worth a place is 4% and only just beyond its interval. With about 60 measures compared, a few this size are expected by luck.
+- **Cause 1 pushes back.** With fewer keepers promoted, clubs fill more squads with a third keeper.
+
+**The harness:** a first re-run of trial 1 silently reused trial 2's cached code, because Vitest keeps transformed files and does not notice `TRIAL` changing. The files' names gave it away. The cache is now off for this config, and the trace fails if the change loaded is not the one asked for. All trial 1 figures were then reproduced exactly.
+
 ## For the reviewer to decide
 
-1. The trial does what it says, with no harm found, but late in a career half the clubs still carry four. Is that worth a rules change on its own?
-2. If the late crowd matters, causes 2 and 4 (promotion and renewal ignoring position) are the next to try, again one at a time. The earlier role-and-succession trial cost youth minutes, so that needs watching.
-3. Nothing here is a proposal to adopt. A change to the game would need a new rules version and the owner's approval.
+1. Promotion does most of what is wanted, but it ends the careers of about 12 young keepers a world in 25 seasons. Is that believable, or should another club be likelier to pick them up?
+2. If it is worth taking further, is the rule itself right: 6 and 8 points, age 32, and 69 for exceptional?
+3. Renewal (cause 4) has not been tried, nor the two trials together.
+4. Nothing here is a proposal to adopt. A change to the game would need a new rules version and the owner's approval.
 
-Not independently audited. The other long runs were not repeated, since `src/` is unchanged. Aged saves in real browsers (8241646814, second paragraph) are being tested separately.
+Not independently audited. The other long runs were not repeated, since `src/` is unchanged. Aged saves in real browsers are handled separately.
