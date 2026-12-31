@@ -79,7 +79,7 @@ From the recruitment handoff. A paired trial, not an approved balance change. Ol
 - Under rules 13, 223 offers were countered and 103 of those agreed. One offer was no longer open when the manager came to counter it, which accounts for 255 less 31 firm less 223. The two arms use the same strategy under different rules; accepting was not compared with asking.
 - The rules 12 parity hashes matched with the rules held at 12; the file was then re-recorded for rules 13.
 
-- **Long runs** on this build: all passed, after the late-career parity file was re-recorded (the same rules 12 check matched it first). `debt` was not run.
+- **Long runs:** see Checks below.
 
 **The computer world over 20 seasons** (`tests/rules-world.longrun.ts`, 8 seeds, the manager declines every offer). Rules 12 and 13 gave the same keepers, youth minutes, debt and cash at seasons 1, 5, 10 and 20: with no sale to the manager's buyers and no computer club stretched, neither change ever bit. Senior keepers per computer club rise 2.34, 2.82, 3.25, 3.88 (31 of 56 club-careers hold four or more at season 20, at most seven), the known open issue under both. No computer club in debt. Youth minutes 20,003 in season 1 and 11,514 in season 20. Save size 0.73, 1.26, 1.87, 3.09 MB. Twenty seasons is too short to reach the long-career debt recorded in the debt investigation.
 
@@ -94,6 +94,7 @@ The scouting comparison (`docs/SCOUTING.md`) and the public-comparison wording (
 ## Checks
 
 - Typecheck, unit tests (old saves from every version included), build, all browser suites, tour, phone check and random command chains: pass. Game tests, Game review and Phone screens run on GitHub (Chromium and WebKit emulation); see the latest run on this branch.
-- Long runs: every one passed at `1f5796a`, with no limit changed (the two slowest run on their own). `src/sim` has not changed since. `debt.longrun.ts` is a measurement the checks work runs itself and was left out.
+- Earlier, before rules 13 (historical, not evidence for the current build): every long run passed at `1f5796a`.
+- **Final evidence** (`src/` identical from `d9d4e24` to `99f8d4a`): at `ac6880b`, 630 unit tests (1 opt-in skipped, old saves included) and every long-run file passed with its default seeds, `two-league`, `watching`, `offers`, `rules-world` and `debt` included; `debt` seed 32 was run again on its own after a session time limit cut the first run short. At `99f8d4a`, `keeper-trace` and `late-world` passed, and with the rules held at 12 the original single-league and late-career parity files from `64cf8a7` matched (only the schema label edited).
 - An independent audit of the save change (`code-auditor`, requested model opus) found two rare ways to replace a newer save; the design was then changed, and the checks work tested and read the final form. The other corrections were audited, or not, as their own branches describe.
 - Nothing was tried on a real iPhone or in Safari itself.
