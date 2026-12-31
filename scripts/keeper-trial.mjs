@@ -1,6 +1,6 @@
 // The game's own way of filling a squad beside the trial's, seed by seed, from the files tests/keeper-trace.longrun.ts
 // writes under each config. Differences are trial minus game. Prints tables only.
-//   node scripts/keeper-trial.mjs outfield | promotion
+//   node scripts/keeper-trial.mjs outfield | promotion | renewal
 import { readFileSync, readdirSync } from 'node:fs';
 import { matchedTiming, seasonsBeforeFour } from './keeper-timing.mjs';
 
@@ -81,13 +81,26 @@ line('third or later keepers judged', (r) => third(r).length, 1);
 line('  promoted', (r) => third(r).filter((g) => g.promoted).length, 1);
 line('no route by the rule', (r) => blocked(r).length, 1);
 line('  still unsigned at the season start, so open to the manager', (r) => blocked(r).filter((g) => g.unsigned).length, 1);
-line('  signed by some club within five seasons, %', share(blocked, (g) => g.next && g.next.season <= g.season + 5), 1);
+line('  signed by some club within five seasons, %', share(blocked, (g) => g.next?.within5), 1);
 line('  minutes over five seasons, each', (r) => mean(blocked(r).map((g) => g.minutes5)));
 line('  reached 900 league minutes in a season within five, %', share(blocked, (g) => g.best5 >= 900), 1);
 line('all keepers judged who reached 900', (r) => r.graduates.filter((g) => g.role === 'GK' && g.season <= YEARS - 6 && g.best5 >= 900).length, 1);
 for (const [name, i] of [['game', 0], ['trial', 1]]) {
   const v = pairs.flatMap((x) => blocked(x[i])), t = (k) => v.filter(k).length;
-  console.log(`  ${name}, all seeds: ${v.length} without a route; promoted ${t((g) => g.promoted)}; reached 900 at that club ${t((g) => g.bestOwn5 >= 900)}, anywhere ${t((g) => g.best5 >= 900)}; back at the same club that summer ${t((g) => g.next?.own && g.next.summer)}, at another ${t((g) => g.next && !g.next.own && g.next.summer)}; never signed again ${t((g) => !g.promoted && !g.next)}`);
+  console.log(`  ${name}, all seeds: ${v.length} without a route; promoted ${t((g) => g.promoted)}; reached 900 at that club ${t((g) => g.bestOwn5 >= 900)}, anywhere ${t((g) => g.best5 >= 900)}; back at the same club that summer ${t((g) => g.next?.own && g.next.summer)}, at another ${t((g) => g.next && !g.next.own && g.next.summer)}; signed by another club within five seasons ${t((g) => !g.promoted && g.next?.within5)}, later ${t((g) => !g.promoted && g.next && !g.next.within5)}, never in the ${mean(v.map((g) => g.observed)).toFixed(0)} seasons each was followed on average (least ${Math.min(...v.map((g) => g.observed))}) ${t((g) => !g.promoted && !g.next)}`);
+}
+
+if (pairs[0][0].expiring) {
+  console.log('\n== Keepers whose contracts were up, the club having cover without them');
+  const choice = (r) => r.expiring.filter((e) => !e.needed && e.overBar && !e.tight), named = (r) => choice(r).filter((e) => e.lapse);
+  line('decided by choice', (r) => choice(r).length, 1);
+  line('  kept', (r) => choice(r).filter((e) => e.stayed).length, 1);
+  line('named by the renewal rule', (r) => named(r).length, 1);
+  line('  kept', (r) => named(r).filter((e) => e.stayed).length, 1);
+  for (const [name, i] of [['game', 0], ['trial', 1]]) {
+    const v = pairs.flatMap((x) => named(x[i])).filter((e) => e.season <= YEARS - 6), t = (k) => v.filter(k).length;
+    console.log(`  ${name}, all seeds, five seasons to follow: ${v.length} named; kept ${t((e) => e.stayed)}; age ${f(mean(v.map((e) => e.age)), 1)}, ability ${f(mean(v.map((e) => e.ovr)), 1)}; minutes over five seasons ${f(mean(v.map((e) => e.minutes5)), 0)} each, some ${t((e) => e.minutes5 > 0)}; next club within five seasons ${t((e) => e.next?.within5)}`);
+  }
 }
 
 console.log('\n== By whether the club ever had four in the game');
