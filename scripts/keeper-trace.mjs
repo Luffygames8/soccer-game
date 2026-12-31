@@ -1,8 +1,10 @@
 // Adds up test-output/keeper-trace-<seed>.json, written by tests/keeper-trace.longrun.ts. Prints tables only.
+// `node scripts/keeper-trace.mjs outfield` does the same for the trial arm (vitest.keeper-trial.config.ts);
+// scripts/keeper-trial.mjs sets the two side by side.
 import { readFileSync, readdirSync } from 'node:fs';
 
 const dir = 'test-output';
-const runs = readdirSync(dir).filter((f) => /^keeper-trace-\d+\.json$/.test(f)).map((f) => JSON.parse(readFileSync(`${dir}/${f}`, 'utf8'))).sort((a, b) => a.seed - b.seed);
+const runs = readdirSync(dir).filter((f) => new RegExp(`^keeper-trace-\\d+${process.argv[2] ? `-${process.argv[2]}` : ''}\\.json$`).test(f)).map((f) => JSON.parse(readFileSync(`${dir}/${f}`, 'utf8'))).sort((a, b) => a.seed - b.seed);
 const YEARS = runs[0].years;
 const all = (k) => runs.flatMap((r) => r[k].map((x) => ({ ...x, seed: r.seed })));
 const mean = (v) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN);
@@ -91,7 +93,7 @@ for (const [k, v] of Object.entries(kinds)) {
   if (!span.length) continue;
   say(`  next five seasons: keepers ${f(mean(span.map((x) => x.keepers.length)), 2)}, empty places ${f(mean(span.map((x) => x.empty)), 2)}, outfield U21 minutes ${f(mean(span.map((x) => x.u21)), 0)} (three seasons before ${f(mean(v.flatMap((x) => x.before.map((y) => y.u21))), 0)}; same seasons at that world's other clubs ${f(mean(v.flatMap((x) => x.next.flatMap((y) => rows.filter((z) => z.seed === y.seed && z.season === y.season && z.club !== y.club).map((z) => z.u21)))), 0)})`);
   const young = v.flatMap((x) => grads.filter((g) => id(g) === x.c && g.role !== 'GK' && g.season >= x.start.season && g.season < x.start.season + FOLLOW && g.season <= YEARS - 6));
-  say(`  outfield academy players judged in those seasons: promoted ${pct(young.filter((g) => g.promoted).length, young.length)}, 900 league minutes within five ${pct(young.filter((g) => g.best5 >= 900).length, young.length)}, turned away by spare keepers ${pct(young.filter((g) => !g.promoted && (g.blocked || (g.reached && g.keepers >= 3))).length, young.length)}`);
+  say(`  outfield academy players judged in those seasons: promoted ${pct(young.filter((g) => g.promoted).length, young.length)}, 900 league minutes within five ${pct(young.filter((g) => g.best5 >= 900).length, young.length)}, turned away by spare keepers ${pct(young.filter((g) => g.turnedAway).length, young.length)}`);
   const left = v.flatMap((x) => { const ids = new Set(x.start.keepers.map((y) => y.id)); return spells.filter((y) => id(y) === x.c && ids.has(y.id) && y.end !== null && y.end > x.start.season && y.end <= x.start.season + FOLLOW); });
   const joined = v.flatMap((x) => came.filter((y) => id(y) === x.c && y.season > x.start.season && y.season <= x.start.season + FOLLOW));
   say(`  per club over those five seasons: keepers who left ${f(left.length / v.length)} (${tally(left.map((y) => y.exit))}); who arrived ${f(joined.length / v.length)} (${tally(joined.map((y) => y.route))})`);
@@ -107,12 +109,16 @@ for (const [name, pick] of [['outfield', (x) => x.role !== 'GK'], ['keepers', (x
 for (const b of blocks) { const v = told.filter((x) => x.role !== 'GK' && x.season >= b[0] && x.season <= b[1]); say(`  outfield judged after seasons ${b[0] + 1}-${b[1] + 1}: promoted ${pct(v.filter((x) => x.promoted).length, v.length)}; 900 minutes ${pct(v.filter((x) => x.best5 >= 900).length, v.length)}; 900 minutes at that club ${pct(v.filter((x) => x.bestOwn5 >= 900).length, v.length)}`); }
 for (const k of ['2 or fewer', 3, '4 or more']) { const v = told.filter((x) => x.role !== 'GK' && x.season >= 5 && (k === 3 ? x.keepers === 3 : k === '4 or more' ? x.keepers >= 4 : x.keepers <= 2)); say(`  outfield, club then had ${k} keepers: promoted ${pct(v.filter((x) => x.promoted).length, v.length)}; 900 minutes ${pct(v.filter((x) => x.best5 >= 900).length, v.length)}; spare keepers raise the bar by ${f(mean(v.filter((x) => x.barWithoutSpare > 0).map((x) => x.bar - x.barWithoutSpare)), 2)}, and hold it up at all ${pct(v.filter((x) => x.bar > 0 && x.barWithoutSpare === 0).length, v.length)}`); }
 const out = grads.filter((x) => x.role !== 'GK' && !x.promoted);
-say(`outfield turned away: ${out.length}; below the bar only because spare keepers count in it: ${out.filter((x) => x.blocked).length} (of them, a squad of 17 or fewer without the spares, so no bar at all: ${out.filter((x) => x.blocked && x.barWithoutSpare === 0).length}); reached the bar but not promoted: ${out.filter((x) => x.reached).length}, of them squad full or no wage room ${out.filter((x) => x.reached && x.full).length}, at a club with a third keeper ${out.filter((x) => x.reached && x.keepers >= 3).length}`);
-const held = out.filter((x) => (x.blocked || (x.reached && x.keepers >= 3)));
-say(`  either, by season block: ${blocks.map((b) => `${b[0] + 1}-${b[1] + 1}: ${at(held, b).length}`).join(', ')}; their ability ${f(mean(held.map((x) => x.ovr)))}; reached 900 elsewhere within five ${pct(held.filter((x) => x.season <= YEARS - 6 && x.best5 >= 900).length, held.filter((x) => x.season <= YEARS - 6).length)}`);
+const held = out.filter((x) => x.turnedAway);
+const why = (v) => tally(v.map((x) => x.before.join(' + ')));
+say(`outfield refused: ${out.length}, by every reason that applied: ${why(out)}`);
+say(`  of them, would have been taken on a copy without the spare keepers: ${held.length}, refused for: ${why(held)}; no bar at all without the spares (17 or fewer left): ${held.filter((x) => x.barWithoutSpare === 0).length}; with those turned away before them taken too: ${out.filter((x) => x.turnedAwayTogether).length}`);
+const was = out.filter((x) => (x.before.includes('threshold') && !x.after.includes('threshold')) || (x.reached && x.keepers >= 3));
+say(`  the first version of this count: ${was.length}, of which still refused without the spares: ${was.filter((x) => x.after.length).length} (${tally(was.filter((x) => x.after.length).map((x) => x.after.join(' + ')))})`);
+say(`  by season block: ${blocks.map((b) => `${b[0] + 1}-${b[1] + 1}: ${at(held, b).length}`).join(', ')}; their ability ${f(mean(held.map((x) => x.ovr)))}; reached 900 elsewhere within five ${pct(held.filter((x) => x.season <= YEARS - 6 && x.best5 >= 900).length, held.filter((x) => x.season <= YEARS - 6).length)}`);
 /** What a place is worth to someone like them: players promoted from just above the bar. */
 const near = told.filter((x) => x.role !== 'GK' && x.promoted && x.ovr + x.nudge < x.bar + 3);
 const early = held.filter((x) => x.season <= YEARS - 6);
-say(`  of ${told.filter((x) => x.role !== 'GK').length} judged with five seasons to follow, turned away by spare keepers ${early.length}; players promoted within 3 of the bar reached 900 minutes ${pct(near.filter((x) => x.best5 >= 900).length, near.length)}`);
+say(`  of ${told.filter((x) => x.role !== 'GK').length} judged with five seasons to follow, turned away by spare keepers ${early.length} (${why(early)}), taken together ${early.filter((x) => x.turnedAwayTogether).length}; players promoted within 3 of the bar reached 900 minutes ${pct(near.filter((x) => x.best5 >= 900).length, near.length)}`);
 const u21 = (v) => mean(v.map((x) => x.u21));
 say(`  crowded club-seasons from season 6: ${pct(rows.filter((x) => x.season >= 5 && x.keepers.length >= 4).length, rows.filter((x) => x.season >= 5).length)}; U21 outfield minutes there ${f(u21(rows.filter((x) => x.season >= 5 && x.keepers.length >= 4)), 0)}, elsewhere ${f(u21(rows.filter((x) => x.season >= 5 && x.keepers.length < 4)), 0)}`);

@@ -28,13 +28,18 @@ vi.mock('../src/sim/market', async (original) => {
 import { createCareer, fullSeason, must, settle } from './helpers';
 import { nextFixture } from '../src/sim/season';
 import { members } from '../src/sim/squad';
-import { promoteError, seniorPlaces } from '../src/sim/market';
+import { seniorPlaces } from '../src/sim/market';
 import { age, ovr } from '../src/sim/ratings';
 import { serialize } from '../src/sim/save';
-import { SENIOR_MAX, YEAR } from '../src/sim/rules';
+import { bar as worthSigning } from '../src/sim/scout';
+import { COVERAGE, SENIOR_MAX, SENIOR_MIN, YEAR, type Line } from '../src/sim/rules';
+import { lineCounts } from '../src/sim/generate';
+import { replay, type Refusal } from './keeper-eligibility';
 
 const SEEDS = (process.env.SEEDS ?? '1,2,3,4,5,6,7,8').split(',').map(Number);
 const YEARS = Number(process.env.YEARS ?? 30);
+/** Set only by vitest.keeper-trial.config.ts, which changes how a squad is filled. Never set in the game or in other runs. */
+const ARM = (globalThis as { __keeperTrial?: string }).__keeperTrial ?? '';
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 const permanent = (s: GameState, c: string) => members(s, c, 'senior').filter((p) => !p.temporary);
@@ -48,7 +53,7 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
   /** Where a player first came from: the opening squads and academies, a later intake (its season), or the unattached. */
   const origin = (id: string): string => opening.has(id) ? `opening ${opening.get(id)}` : id.startsWith('i') ? 'later intake' : s.emergencies.some((e) => e.personId === id) ? 'emergency' : 'later pool';
 
-  const judged: { season: number; club: string; id: string; role: string; ovr: number; nudge: number; bar: number; barWithoutSpare: number; places: number; keepers: number; full: boolean; promoted: boolean }[] = [];
+  const judged: { season: number; club: string; id: string; role: string; ovr: number; nudge: number; bar: number; barWithoutSpare: number; places: number; keepers: number; before: Refusal[]; after: Refusal[]; together: Refusal[]; promoted: boolean }[] = [];
   const bars = new Map<string, { bar: number; without: number }>();
   const joined = new Map<string, { how: string; when: 'judged' | 'cover' | 'season'; counts: number; squad: number }>();
   let turning = false, from = 0;
@@ -65,7 +70,7 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
       if (!turning || x.season !== from || !computers.includes(p.clubId!)) return;
       const b = bars.get(`${from}:${p.clubId}`)!;
       judged.push({ season: from, club: p.clubId!, id: p.id, role: p.role, ovr: ovr(p), nudge, bar: b.bar, barWithoutSpare: b.without, places: seniorPlaces(x, p.clubId!),
-        keepers: keepersOf(x, p.clubId!).length, full: promoteError(x, p) !== null, promoted: false });
+        keepers: keepersOf(x, p.clubId!).length, ...replay(x, p, nudge, b.bar, b.without, judged.filter((j) => j.season === from && j.club === p.clubId && j.role !== 'GK' && !j.promoted && !j.together.length).map((j) => j.id)), promoted: false });
     },
     joined: (x, c, id, how) => {
       if (!computers.includes(c)) return;
@@ -125,10 +130,17 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
   };
   look(true);
 
+  const books = (x: GameState) => Object.values(x.clubs).map((c) => c.cash - (x.ledgerCarry[c.id] ?? 0) - x.txns.filter((t) => t.clubId === c.id).reduce((a, t) => a + t.amount, 0));
+  const opened = books(s);
+  /** What each season offered the manager, and what the computer clubs did in it. */
+  const world: object[] = [];
+  let seen = 0, covered = 0;
   const rows: object[] = [];
   for (let y = 0; y < YEARS; y++) {
     const start = new Map(computers.map((c) => [c, { keepers: keepersOf(s, c).map((p) => ({ id: p.id, age: age(p, s.day), ovr: r1(ovr(p)), wage: p.contract!.wage })), squad: permanent(s, c).map((p) => p.id), wages: permanent(s, c).reduce((t, p) => t + p.contract!.wage, 0) }]));
     const day = s.day;
+    const names = Object.values(s.people).filter((p) => p.squad === 'pool' && age(p, day) <= 18), good = names.filter((p) => p.ceiling >= worthSigning(s, p)).map((p) => p.id);
+    const short = computers.map((c) => { const k = lineCounts(permanent(s, c)); return { below: (Object.keys(COVERAGE) as Line[]).some((l) => k[l] < COVERAGE[l]) || permanent(s, c).length < SENIOR_MIN, under22: permanent(s, c).length < 22, lines: k }; });
     while (nextFixture(s)) { s = must(settle(s), { type: 'play' }); look(); }
     const people = Object.values(s.people);
     for (const c of computers) {
@@ -144,24 +156,43 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
         u21Players: young.length,
       });
     }
+    const lost = (ids: string[]) => ids.filter((id) => s.people[id].clubId && s.people[id].clubId !== s.userClub).length;
+    const cover = s.emergencies.slice(covered).filter((e) => computers.includes(e.clubId));
+    world.push({
+      season: y, names: names.length, good: good.length, namesLost: lost(names.map((p) => p.id)), goodLost: lost(good),
+      below: short.filter((x) => x.below).length, under22: short.filter((x) => x.under22).length,
+      lines: Object.fromEntries((Object.keys(COVERAGE) as Line[]).map((l) => [l, short.reduce((t, x) => t + x.lines[l], 0) / short.length])),
+      cover: cover.length, coverKeepers: cover.filter((e) => s.people[e.personId].role === 'GK').length,
+      cash: computers.map((c) => s.clubs[c].cash), userCash: s.clubs[s.userClub].cash,
+    });
+    covered = s.emergencies.length;
     from = s.season; turning = true;
     s = must(settle(s), { type: 'endSeason', letContractsLapse: true });
     while (s.season === from) s = must(settle(s), { type: 'endSeason', letContractsLapse: true });
     turning = false;
     look();
+    expect(books(s)).toEqual(opened);
+    const moves = s.transfers.slice(seen);
+    seen = s.transfers.length;
+    Object.assign(world[y], { sales: moves.filter((t) => t.from && t.to && t.fee > 0).length, fees: moves.filter((t) => t.from && t.to).reduce((a, t) => a + t.fee, 0), fromPool: moves.filter((t) => !t.from && t.to && computers.includes(t.to)).length });
   }
   // The same career without the hooks, so looking has changed nothing.
   hook.on = null;
   if (process.env.CHECK) { let plain = createCareer(seed); for (let y = 0; y < YEARS; y++) plain = fullSeason(plain); expect(serialize(s)).toBe(serialize(plain)); }
 
+  // Our reading of the rollover's test agrees with the game on every player.
+  for (const j of judged) expect([j.id, j.season, !j.before.length]).toEqual([j.id, j.season, j.promoted]);
+
   // What became of every academy player a computer club judged at 19 or took into its seniors early.
   const best = (p: Person, season: number, years: number) => Math.max(0, ...Array.from({ length: years }, (_, i) => minutesIn(p, season + 1 + i)));
   const graduates = judged.map((j) => ({ ...j, ovr: r1(j.ovr), nudge: r1(j.nudge), bar: r1(j.bar), barWithoutSpare: r1(j.barWithoutSpare),
-    // The exact test, before rounding: would they have reached the bar had the spare keepers not been counted in it?
-    blocked: j.ovr + j.nudge < j.bar && j.ovr + j.nudge >= j.barWithoutSpare, reached: j.ovr + j.nudge >= j.bar,
+    // Unrounded, so the tables never judge a close case on a rounded number.
+    reached: j.ovr + j.nudge >= j.bar,
+    /** Refused, and nothing would have stood in the way had the spare keepers been gone. */
+    turnedAway: !j.promoted && !j.after.length, turnedAwayTogether: !j.promoted && !j.together.length,
     origin: origin(j.id),
     best5: best(s.people[j.id], j.season, 5), bestOwn5: Math.max(0, ...Array.from({ length: 5 }, (_, i) => minutesIn(s.people[j.id], j.season + 1 + i, j.club))) }));
   mkdirSync('test-output', { recursive: true });
-  writeFileSync(`test-output/keeper-trace-${seed}.json`, JSON.stringify({ seed, years: YEARS, rules: s.rules, fourth, spells, ends, rows, graduates }));
+  writeFileSync(`test-output/keeper-trace-${seed}${ARM && `-${ARM}`}.json`, JSON.stringify({ seed, years: YEARS, rules: s.rules, arm: ARM || 'control', world, saveBytes: Buffer.byteLength(serialize(s)), fourth, spells, ends, rows, graduates }));
   expect(s.season).toBe(YEARS);
 });

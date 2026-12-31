@@ -1,6 +1,6 @@
 # Why computer clubs gather goalkeepers, and what it costs young players
 
-**Measurement only.** Nothing in `src/` changed, and nothing here is approved. Built on the trial branch at `ac6880b`, rules 13. Asked for in issue #1, comment 8204503180.
+**Measurement only.** Nothing in `src/` changed, and nothing here is approved. Built on the trial branch at `ac6880b`, rules 13. Asked for in issue #1, comment 8204503180. The count of players turned away was corrected after comment 8241642465, and the trial at the end was asked for in 8241646814.
 
 - `tests/keeper-trace.longrun.ts`: seeds 1-8, 30 seasons, 56 club careers, every offer for the manager's players declined. It reads the state where the rollover makes its decisions. With `CHECK=1` it proves the career is byte for byte the same without it (run on seed 1, 6 seasons). `node scripts/keeper-trace.mjs` prints every figure below and more.
 - `tests/late-world.longrun.ts`: seeds 1-4, 45 seasons, rules 12 against 13.
@@ -71,8 +71,20 @@ Second keepers play 66-97 minutes a season; third and lower, 0-7. In seasons 21-
 ## What it costs young players
 
 - **Minutes:** in the same world and season, clubs with four or more keepers gave outfield players of 21 or under 102 fewer minutes than the rest. The eight seeds ran from -725 to +356, so this is not distinguishable from none.
-- **Places:** of 4,821 outfield academy players judged at 19 with five seasons to follow, 296 (6%) were turned away with spare keepers in the way. Either the spares raised the bar above them, or they reached it but found no place at a club with a third keeper. Over all 30 seasons there were 410: 21 in seasons 1-5, 45 in 6-10, 148 in 11-20, 196 in 21-30.
-- **Regulars:** 619 of the 4,821 (13%) reached 900 league minutes in a season within five. Players promoted from within three points of the bar did so 16% of the time. At that rate the 296 would have given about 47 more, 8% on top. That is an upper estimate: they would compete with the others for the same minutes.
+- **Places:** of 4,821 outfield academy players judged at 19 with five seasons to follow, 296 (6%) were turned away by spare keepers: refused, and accepted when the same decision was put again to a copy of the world without the club's third and lower keepers, their places and their wages. Over all 30 seasons there were 409: 21 in seasons 1-5, 45 in 6-10, 148 in 11-20, 195 in 21-30.
+
+  | Refused for | Five seasons to follow | All 30 seasons |
+  |---|---|---|
+  | Below the bar the spares raised | 180 | 263 |
+  | No place | 82 | 100 |
+  | Both of those | 28 | 33 |
+  | Wage cap, alone or with another | 6 | 13 |
+  | Money held for agreed deals | 0 | 0 |
+  | **Total** | **296** | **409** |
+
+  Each is judged on his own. If those turned away before him at that club that summer had come in first, 286 and 398 would still have been taken.
+- **Correction:** the first version counted anyone refused above the bar at a club with a third keeper, without asking whether he would have been refused anyway. That test was wrong, and the reviewer showed it. In these careers it had miscounted one player, refused at the wage cap either way (410, now 409). `tests/keeper-eligibility.test.ts` holds the controls, and the trace checks its reading of the rule against the game's decision for every player judged.
+- **Regulars:** 619 of the 4,821 (13%) reached 900 league minutes in a season within five. Players promoted from within three points of the bar did so 16% of the time. If the 296 did as well, that would be about 47 more. This is a scenario, not a bound: they might do better or worse than that group, and they would compete with others for the same minutes.
 - **Cohorts:** outfield graduates of the opening academies reached 900 minutes 17% of the time, those of later intakes 12%. From season 6 on it does not fall further as keepers pile up.
 
 These are first-order counts. They do not replay the career without the spare keepers. The earlier trial of a role-and-succession rule (`docs/proposals/keeper-succession.patch`, older rules, seeds 21-28) did, and youth minutes there went *down* 7% while keepers fell to 2.7 a club. Clearing keepers alone should not be expected to raise youth minutes.
@@ -94,10 +106,39 @@ Seeds 1-4, 45 seasons. The manager asks for more on every offer that allows it, 
 - **History:** at every season end in all eight careers, every past season, award, induction and retired player's record was exactly as first written, no milestone or top scorer pointed at a missing person, the books balanced, and the save reopened unchanged.
 - Keepers do not keep climbing: from season 30 to 45 they fell in some worlds and rose in others.
 
+## Trial: fill outfield places first
+
+Cause 1 alone, in a test harness. `vitest.keeper-trial.config.ts` changes one line of `coverSquad` in memory: once a computer club has two fit permanent keepers, places up to 22 go to its thinnest outfield line. `src/` is unchanged, no other config loads it, and the manager's own club keeps the game's rule. Cover for a short line, upgrades, promotion and renewal are untouched. Seeds 1-8, 30 seasons, rules 13. `node scripts/keeper-trial.mjs` prints every measure, seed by seed.
+
+"Give or take" is a 95% interval over the eight paired differences. About 50 measures were compared, so one or two could pass that line by luck.
+
+| Per career, seven computer clubs | Game | Trial | Difference | Give or take |
+|---|---|---|---|---|
+| Keepers signed or promoted to fill a squad that had two | 8.4 | 0 | -8.4 | 1.7 |
+| Keepers a club, seasons 1-5 / 21-30 | 2.50 / 3.89 | 2.24 / 3.68 | -0.26 / -0.20 | 0.09 / 0.16 |
+| Clubs with four or more, seasons 1-5 | 7.9% | 2.1% | -5.7 points | 4.0 |
+| - seasons 21-30 | 56.3% | 50.7% | -5.5 points | 8.8 |
+| Clubs that ever had four, of 7 | 6.63 | 6.63 | 0 | 0.63 |
+| Season the first fourth came | 9.7 | 13.6 | +3.9 | 1.9 |
+| Times a club climbed to four or more | 15.5 | 11.3 | -4.3 | 2.0 |
+| Clubs that did so more than once | 4.9 | 3.5 | -1.4 | 0.4 |
+| Keepers bought from other clubs | 18.6 | 11.9 | -6.8 | 3.5 |
+| Later cohorts' outfield U21 minutes a club, seasons 6 on | 1,666 | 1,690 | +24 | 75 |
+| Graduates reaching 900 league minutes within five seasons | 77.4 | 83.3 | +5.9 | 6.4 |
+| Academy players turned away by spare keepers | 37.0 | 37.0 | 0 | 12.3 |
+| Sales between clubs | 217 | 223 | +6 | 28 |
+| Fees between clubs, £m | 333 | 350 | +17 | 41 |
+| Names worth a place the manager could scout, a season | 2.69 | 2.70 | +0.01 | 0.14 |
+
+- **Cover held.** No computer club started a season short of a legal squad in either arm, and none needed an emergency keeper. Seasons begun with fewer than 22 players: 1.4 against 1.3.
+- **Money held.** Every club's cash matched its ledger at every season end in both arms. No club was in debt at a season end. The lowest cash, club cash, wages and save size did not differ beyond the interval.
+- **It delays the crowd and does not stop it.** Just as many clubs reach four in the end, because promotion and renewal still ignore position: 39 keepers a career are promoted at 19 in the game, 41 in the trial.
+- **No youth gain is shown.** Minutes did not move. Regulars rose in six of eight worlds, but not beyond the interval.
+
 ## For the reviewer to decide
 
-1. Is the crowd worth fixing for believability, given the small cost to young players?
-2. If so, the narrowest place to start looks like cause 1, an arithmetic side effect and not a choice anyone made. Causes 2 and 4 are where a role-and-succession rule would act. Each should be tried alone, on paired seeds.
-3. The save grows without limit. Is 6 MB at season 45 acceptable on a phone?
+1. The trial does what it says, with no harm found, but late in a career half the clubs still carry four. Is that worth a rules change on its own?
+2. If the late crowd matters, causes 2 and 4 (promotion and renewal ignoring position) are the next to try, again one at a time. The earlier role-and-succession trial cost youth minutes, so that needs watching.
+3. Nothing here is a proposal to adopt. A change to the game would need a new rules version and the owner's approval.
 
-Not independently audited. The other long runs were not repeated, since `src/` is unchanged.
+Not independently audited. The other long runs were not repeated, since `src/` is unchanged. Aged saves in real browsers (8241646814, second paragraph) are being tested separately.
