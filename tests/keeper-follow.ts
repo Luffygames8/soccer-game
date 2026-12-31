@@ -19,7 +19,7 @@ export type Stop =
   | 'outside the top five' | 'on the shortlist, not approached' | 'approached';
 export const SHORTLISTED: Stop[] = ['on the shortlist, not approached', 'approached'];
 
-export interface View { stop: Stop; reason: Need['reason'] | null; judged: number | null; rank: number | null; of: number | null }
+export interface View { stop: Stop; reason: Need['reason'] | null; judged: number | null; rank: number | null; of: number | null; /** Would his real ability pass the filter his estimate is put to? */ truly: boolean }
 
 /** Everyone a club rates for a need, not only its first five. The list length is put back before anything else runs. */
 function everyone(s: GameState, club: string, need: Need, skip: ReadonlySet<string>, y: ReturnType<typeof yardstick>) {
@@ -32,7 +32,7 @@ const rowOf = (s: GameState, club: string, window: 0 | 1) => (s.interest ?? []).
 
 /** Just before a club does its business: how each of these free agents stands with it. `settle` finishes it afterwards. */
 export function beforeBusiness(s: GameState, club: string, window: 0 | 1, league: Marks, who: Person[]): { views: Map<string, View>; wanted: boolean; reason: Need['reason'] | null; settle: (after: GameState) => void; got: () => { id: string; status: string } | null } {
-  const views = new Map<string, View>(), all = (stop: Stop, reason: Need['reason'] | null = null) => { for (const p of who) views.set(p.id, { stop, reason, judged: null, rank: null, of: null }); };
+  const views = new Map<string, View>(), all = (stop: Stop, reason: Need['reason'] | null = null) => { for (const p of who) views.set(p.id, { stop, reason, judged: null, rank: null, of: null, truly: false }); };
   const none = { views, wanted: false, reason: null, settle: () => {}, got: () => null };
   if (seniorPlaces(s, club) >= SENIOR_MAX) { all('squad full'); return none; }
   const need = needs(s, club).find((n) => n.role === 'GK');
@@ -57,7 +57,9 @@ export function beforeBusiness(s: GameState, club: string, window: 0 | 1, league
     else if ((need.reason === 'age' || need.reason === 'expiry') && j.level < own - 4) stop = 'rated over 4 below the first keeper';
     else if (need.reason === 'age' || need.reason === 'expiry') stop = 'not younger than the first keeper';
     else throw new Error(`${p.id} left ${club}'s list for ${need.reason} and nothing says why`);
-    views.set(p.id, { stop, reason: need.reason, judged: j.level, rank: i < 0 ? null : i + 1, of: list.length });
+    const real = ovr(p), young = need.incumbent ? age(p, s.day) <= age(need.incumbent, s.day) - 3 : true;
+    const truly = need.reason === 'gap' ? real >= 50 : need.reason === 'upgrade' ? real >= own + 1 : need.reason === 'prospect' ? age(p, s.day) <= 21 : real >= own - 4 && young;
+    views.set(p.id, { stop, reason: need.reason, judged: j.level, rank: i < 0 ? null : i + 1, of: list.length, truly });
   }
   const triedBefore = new Set(row?.tried ?? []);
   let got: { id: string; status: string } | null = null;

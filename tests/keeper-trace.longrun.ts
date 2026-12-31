@@ -95,11 +95,11 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
   /** Keepers whose contracts were up, as the club stood when it decided. `route` is the renewal trial's rule: true if he would be let go. */
   const expiring = new Map<string, { season: number; club: string; id: string; ovr: number; age: number; ahead: number; needed: boolean; overBar: boolean; lapse: boolean }>();
   /** Keepers refused for want of a route, or let go by the renewal rule, for five seasons from then. One entry a man and departure. */
-  interface Followed { season: number; club: string; id: string; kind: 'graduate' | 'lapsed'; stops: Record<string, number>; judged: number[]; real: number[]; eligible: number; visits: number; cover: { judged: number; rank: number | null; of: number; by: string }[]; status: string[] }
+  interface Followed { season: number; club: string; id: string; kind: 'graduate' | 'lapsed'; stops: Record<string, number>; judged: number[]; real: number[]; truly: number; eligible: number; visits: number; cover: { judged: number; rank: number | null; of: number; by: string; real: number; chosen: number }[]; status: string[] }
   const followed = new Map<string, Followed>();
   /** Every time a club wanted a keeper, or filled a place with one, while any of them was free. */
   const vacancies: object[] = [];
-  const add = (season: number, club: string, id: string, kind: Followed['kind']) => { const key = `${season}:${id}`; if (!followed.has(key)) followed.set(key, { season, club, id, kind, stops: {}, judged: [], real: [], eligible: 0, visits: 0, cover: [], status: [] }); };
+  const add = (season: number, club: string, id: string, kind: Followed['kind']) => { const key = `${season}:${id}`; if (!followed.has(key)) followed.set(key, { season, club, id, kind, stops: {}, judged: [], real: [], truly: 0, eligible: 0, visits: 0, cover: [], status: [] }); };
   const following = (x: GameState): Followed[] => {
     for (const j of judged) if (j.season === from && ARM === 'promotion' && j.noRoute && !j.before.length) add(j.season, j.club, j.id, 'graduate');
     for (const e of expiring.values()) if (e.season === from && ARM === 'renewal' && e.lapse && !e.needed && e.overBar && !tight.has(`${from}:${e.club}`)) add(e.season, e.club, e.id, 'lapsed');
@@ -125,7 +125,7 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
         const v = look.views.get(f.id)!, key = `${v.reason ?? '-'}|${v.stop}`;
         f.visits++; f.stops[key] = (f.stops[key] ?? 0) + 1;
         if (can[i]) f.eligible++;
-        if (v.judged !== null) { f.judged.push(r1(v.judged)); f.real.push(r1(ovr(men[i]))); }
+        if (v.judged !== null) { f.judged.push(r1(v.judged)); f.real.push(r1(ovr(men[i]))); if (v.truly) f.truly++; }
       });
       const got = look.got();
       if (look.wanted) vacancies.push({ season: x.season, club: c, how: 'window', reason: look.reason, open: who.length, got: got && { ...was.get(got.id)!, age: age(x.people[got.id], x.day) } });
@@ -155,7 +155,7 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
       const p = x.people[id];
       if (when === 'cover' && p.role === 'GK') {
         const who = following(x), short = tight.has(`${from}:${c}`);
-        if (!short) for (const v of beforeCover(x, c, id, who.map((f) => x.people[f.id]))) followed.get(`${who.find((f) => f.id === v.id)!.season}:${v.id}`)!.cover.push({ judged: r1(v.judged), rank: v.rank, of: v.of, by: c });
+        if (!short) for (const v of beforeCover(x, c, id, who.map((f) => x.people[f.id]))) followed.get(`${who.find((f) => f.id === v.id)!.season}:${v.id}`)!.cover.push({ judged: r1(v.judged), rank: v.rank, of: v.of, by: c, real: r1(ovr(x.people[v.id])), chosen: r1(ovr(p)) });
         vacancies.push({ season: x.season, club: c, how: short ? 'rebuild' : 'cover', reason: null, open: who.length, got: { ...came2(p), age: age(p, x.day) } });
       }
     },
