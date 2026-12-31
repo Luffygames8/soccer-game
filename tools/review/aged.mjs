@@ -89,6 +89,7 @@ async function check(engine,{age,text}){
     page.on('pageerror',e=>problems.push(`${tag} ${age} page error ${e.message}`))
     // A store with no room, for an engine whose quota cannot be set from outside.
     await page.addInitScript(()=>{
+      addEventListener('pagehide',()=>sessionStorage.setItem('left',document.querySelector('[data-save]')?.getAttribute('data-save')??'nothing'))
       const put=IDBObjectStore.prototype.put
       IDBObjectStore.prototype.put=function(...a){if(window.__full||sessionStorage.getItem('full'))throw new DOMException('no room','QuotaExceededError');return put.apply(this,a)}
     })
@@ -186,21 +187,28 @@ async function check(engine,{age,text}){
     row.reportedUseMB=mb(await page.evaluate(async()=>(await navigator.storage?.estimate?.())?.usage??0))
     same('change',held.current);same('change',held.backup,'the backup')
 
-    await step('reload at once',async name=>{
-      let lost=0
-      for(let i=0;i<8;i++){
-        const n=i%3+1
-        if(i%4===3)await page.locator('.choice').nth(n===1?2:1).tap()
+    /**
+     * Reload with no wait at all. `left` is what the screen said as the page went: a change lost while it said
+     * Saved is a false promise, one lost while it said Saving is a change the browser dropped.
+     */
+    const reloads=(label,quick)=>step(label,async name=>{
+      const lost=[], tries=6
+      for(let i=0;i<tries;i++){
+        const n=i%3+1, first=n%3+1
+        if(quick)await page.locator('.choice').nth(first).tap()
         await page.locator('.choice').nth(n).tap()
         await page.reload();await ready()
-        const now=await records()
-        if(focus(now.current)!==families[n])lost++
+        const now=await records(), left=await page.evaluate(()=>sessionStorage.getItem('left')), f=focus(now.current)
+        if(f!==families[n])lost.push(`${quick&&f===families[first]?'the change before it is stored':'an older change is stored'}, screen said ${left}`)
         same(name,now.current);same(name,now.backup,'the backup')
         await plan()
+        await until('saved')
       }
-      row.lostOnReload=`${lost}/8`
-      if(lost)fault(name,`change lost, ${lost} of 8`)
+      row[quick?'lostAfterTwoQuickChanges':'lostOnReload']=`${lost.length}/${tries}`
+      if(lost.length)fault(name,`last change lost, ${lost.length} of ${tries} (${[...new Set(lost)].join('; ')})`)
     })
+    await reloads('reload at once',false)
+    await reloads('two quick changes, reload at once',true)
     await step('killed mid-save',async name=>{
       let kept=0
       for(const wait of [0,20,50,100,200,400]){
