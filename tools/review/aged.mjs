@@ -17,7 +17,7 @@ const ages=(process.env.AGES??'30,45,60').split(',').map(Number).sort((a,b)=>a-b
 const out='tools/review/reports', url=`http://127.0.0.1:${port}/`
 mkdirSync(out,{recursive:true})
 mkdirSync('test-output',{recursive:true})
-const rows=[]
+const rows=[], traces=[]
 /** Problems and timings are printed as they happen, so that a run which is cut off still says where it was. */
 const problems={found:[],push(what){this.found.push(what);console.log('  problem: '+what)}}
 /** Nothing in the browser may wait for ever: a page asked about storage that has died never answers. */
@@ -89,7 +89,34 @@ async function check(engine,{age,text}){
     page.on('pageerror',e=>problems.push(`${tag} ${age} page error ${e.message}`))
     // A store with no room, for an engine whose quota cannot be set from outside.
     await page.addInitScript(()=>{
-      addEventListener('pagehide',()=>sessionStorage.setItem('left',document.querySelector('[data-save]')?.getAttribute('data-save')??'nothing'))
+      addEventListener('pagehide',()=>{
+        sessionStorage.setItem('left',document.querySelector('[data-save]')?.getAttribute('data-save')??'nothing')
+        sessionStorage.setItem('shown',String([...document.querySelectorAll('.choice')].findIndex(c=>c.getAttribute('aria-pressed')==='true')))
+      })
+      // The order the save's transactions were made and ended in, written synchronously so that a reload keeps it.
+      // Only while `trace` is set: each line says when (ms), which transaction of this page, and what.
+      let made=0
+      const note=line=>{if(sessionStorage.getItem('trace'))localStorage.setItem('trace',(localStorage.getItem('trace')??'')+`${Math.round(performance.now())} ${line}\n`)}
+      addEventListener('click',()=>note('tap'),true)
+      addEventListener('pagehide',()=>note('page hidden'))
+      const transaction=IDBDatabase.prototype.transaction
+      IDBDatabase.prototype.transaction=function(...a){
+        const tx=transaction.apply(this,a), n=++made
+        tx.__n=n
+        note(`t${n} made ${a[1]??'readonly'}`)
+        for(const type of ['complete','abort','error'])tx.addEventListener(type,()=>note(`t${n} ${type}`))
+        return tx
+      }
+      for(const what of ['get','getAllKeys','put','delete']){
+        const real=IDBObjectStore.prototype[what]
+        IDBObjectStore.prototype[what]=function(...a){
+          const n=this.transaction.__n, key=what==='put'?a[1]:a[0]??''
+          note(`t${n} ${what} ${String(key)}`)
+          const request=real.apply(this,a)
+          request.addEventListener('success',()=>note(`t${n} ${what} ${String(key)} done`))
+          return request
+        }
+      }
       const put=IDBObjectStore.prototype.put
       IDBObjectStore.prototype.put=function(...a){if(window.__full||sessionStorage.getItem('full'))throw new DOMException('no room','QuotaExceededError');return put.apply(this,a)}
     })
@@ -195,11 +222,18 @@ async function check(engine,{age,text}){
       const lost=[], tries=6
       for(let i=0;i<tries;i++){
         const n=i%3+1, first=n%3+1
+        await page.evaluate(()=>{localStorage.removeItem('trace');sessionStorage.setItem('trace','1')})
         if(quick)await page.locator('.choice').nth(first).tap()
         await page.locator('.choice').nth(n).tap()
         await page.reload();await ready()
+        const {trace,shown}=await page.evaluate(()=>{sessionStorage.removeItem('trace');return {trace:localStorage.getItem('trace')??'',shown:Number(sessionStorage.getItem('shown'))}})
+        // The page that opens next writes to the trace too, so only what the old page did is kept.
+        const before_=trace.split('page hidden')[0].trim().split('\n')
         const now=await records(), left=await page.evaluate(()=>sessionStorage.getItem('left')), f=focus(now.current)
-        if(f!==families[n])lost.push(`${quick&&f===families[first]?'the change before it is stored':'an older change is stored'}, screen said ${left}`)
+        const kept=f===families[n]
+        traces.push({step:name,try:i+1,kept,screenShowedNewest:shown===n,lines:before_})
+        if(!kept||process.env.TRACE==='all')console.log(`  trace, ${tag}, ${age} seasons, ${name}, try ${i+1}, ${kept?'kept':'LOST'}, newest on screen at leaving: ${shown===n}\n    ${before_.join(' | ')}`)
+        if(!kept)lost.push(`${quick&&f===families[first]?'the change before it is stored':'an older change is stored'}, screen said ${left}`)
         same(name,now.current);same(name,now.backup,'the backup')
         await plan()
         await until('saved')
@@ -347,7 +381,7 @@ try{
   if(ran){const careers=await grow();console.log(`Careers ready: ${careers.map(c=>`${c.age} seasons, ${mb(bytes(c.text))} MB`).join('; ')}`);for(const engine of engines)for(const career of careers)await within(900_000,`${engine.name()}, ${career.age} seasons`,check(engine,career)).catch(e=>problems.push(e.stack.split('\n').slice(0,3).join(' ')))}
 }catch(e){problems.push('stopped: '+e.stack)}
 finally{await new Promise(done=>server.httpServer.close(done))}
-writeFileSync(out+'/aged.json',JSON.stringify({seed,problems:problems.found,rows},null,2))
+writeFileSync(out+'/aged.json',JSON.stringify({seed,problems:problems.found,rows,traces},null,2))
 if(problems.found.length){console.error('FAIL\n  '+problems.found.join('\n  '));process.exitCode=1}
 else if(!ran)console.log('NOT RUN: this build does not mark a change as saved, so it is from before the save fix')
 else console.log(`PASS: careers of ${ages.join(', ')} seasons, ${engines.map(e=>e.name()).join(' and ')}`)
