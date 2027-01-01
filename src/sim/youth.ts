@@ -112,11 +112,11 @@ export function youthTable(s: GameState, league = DOMESTIC): YouthRow[] {
   return Object.values(rows).sort((a, b) => b.points - a.points || b.gf - b.ga - (a.gf - a.ga) || b.gf - a.gf || a.clubId.localeCompare(b.clubId));
 }
 
-/** This season's leading academy players of a league, those with enough matches to be judged. */
-export function youthLeaders(s: GameState, league = DOMESTIC, minApps: number = YOUTH.minApps): { p: Person; line: YouthLine }[] {
+/** A season's leading academy players of a league (this one unless told), those with enough matches to be judged. */
+export function youthLeaders(s: GameState, league = DOMESTIC, minApps: number = YOUTH.minApps, season = s.season): { p: Person; line: YouthLine }[] {
   const clubs = new Set(clubsIn(s, league));
   return Object.values(s.people)
-    .map((p) => ({ p, line: youthLine(p, s.season)! }))
+    .map((p) => ({ p, line: youthLine(p, season)! }))
     .filter((x) => x.line && clubs.has(x.line.clubId) && x.line.apps >= minApps)
     .sort((a, b) => youthRating(b.line) - youthRating(a.line) || b.line.goals - a.line.goals || a.p.id.localeCompare(b.p.id));
 }

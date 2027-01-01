@@ -204,21 +204,23 @@ test('6. a schema-15 save loads and round-trips', () => {
   expect(serialize(parseSave(serialize(s)))).toBe(serialize(s));
 });
 
-test('7. over three seasons on seeds 1-3: computer squads stay 18 to 26, no club files more than three plans a window, and academy and veteran clubs sign differently', () => {
+test('7. over three seasons on seeds 1-3: computer squads stay 18 to 26, no club files more than three plans and one backup a window, and academy and veteran clubs sign differently', () => {
   const hires: { policy: string; age: number; seed: number }[] = [];
   for (const seed of [1, 2, 3]) {
     let s = createCareer(seed);
     for (let season = 0; season < 3; season++) {
       const before = s.transfers.length;
       s = playSeason(s);
-      const perWindow = new Map<string, number>();
+      const perWindow = new Map<string, number>(), backups: string[] = [];
       for (const x of s.interest ?? []) {
         expect(x.clubId).not.toBe(s.userClub);
+        if (x.reason === 'depth') { backups.push(`${season}:${x.window}:${x.clubId}`); continue; }
         const key = `${x.clubId}:${x.window}`;
         perWindow.set(key, (perWindow.get(key) ?? 0) + 1);
       }
       expect(perWindow.size, `seed ${seed} season ${season} has plans`).toBeGreaterThan(0);
       for (const [key, n] of perWindow) expect(n, `seed ${seed} ${key}`).toBeLessThanOrEqual(RECRUIT.needs);
+      expect(new Set(backups).size, `seed ${seed}: one backup a window`).toBe(backups.length);
       s = fullSeasonEnd(s);
       expect(s.season).toBe(season + 1);
       for (const c of computers(s)) {

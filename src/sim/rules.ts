@@ -1,6 +1,6 @@
 // Versioned, tunable game rules. Proposed values from docs/06-08; not real-world claims.
-/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. 8: player conversations. 9: career stories. 11: rival recruitment. 12: watching briefs. 13: offers open below the ceiling, and computer clubs hold development costs to their fee limit. A career moves up only at a season boundary. */
-export const RULES_VERSION = 13;
+/** 2: goalkeepers influence saves. 3: academy coaching is individual. 5: individual development plans. 6: dynamic development. 7: academy competition. 8: player conversations. 9: career stories. 11: rival recruitment. 12: watching briefs. 13: offers open below the ceiling, and computer clubs hold development costs to their fee limit. 14: computer clubs count an academy record when judging a player, and look among players without a club for backups. A career moves up only at a season boundary. */
+export const RULES_VERSION = 14;
 /** Rules 13: a computer club opens its offer for the manager's player at this share of the most it would pay. */
 export const OPENING = [0.9, 0.95] as const;
 /** What the manager asks for when countering: above the offer by this share, so it can succeed or fail. */
@@ -203,4 +203,12 @@ export const RECRUIT = {
   offers: 2,
   /** The chance a computer club takes an unattached youngster when their time comes. */
   trialChance: 0.25,
+  /** Rules 14, backups: how far behind the first choice a second choice may be, the least a club settles for, and the squad size at which it stops looking. */
+  backup: { behind: 10, level: 50, squad: 24, keepers: 2 },
 };
+/**
+ * Rules 14: what an academy record says about a player not yet seen in senior football. An average match mark is worth
+ * `level` at `mark` and `age`, with `perMark` for a whole mark and `perYear` for each year since, up to `until`.
+ * From the players clubs released on seeds 11-18, where it came within about four points two times in three.
+ */
+export const ACADEMY_RECORD = { seasons: 3, apps: 10, level: 47, mark: 6.3, perMark: 15, age: 19, perYear: 0.8, until: 23 };

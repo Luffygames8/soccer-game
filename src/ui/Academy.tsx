@@ -10,6 +10,7 @@ import { ovr } from '../sim/ratings';
 import { promoteError } from '../sim/market';
 import { DOMESTIC, leagueOf } from '../sim/leagues';
 import { academyRecognition, alumni, appearances, creditDay, goalsScored } from '../sim/careers';
+import { LEADERS } from '../sim/released';
 import { youthLeaders, youthLine, youthOn, youthRating, youthTable } from '../sim/youth';
 import { Portrait, Stadium } from './art';
 import { Header, PlayerRow, RowHead, Section, Stats, Tabs, useGame } from './common';
@@ -150,7 +151,7 @@ function Competition() {
   const squad = Object.values(s.people)
     .flatMap((p) => { const line = youthLine(p, s.season); return line?.clubId === me ? [{ p, line }] : []; })
     .sort((a, b) => youthRating(b.line) - youthRating(a.line) || a.p.id.localeCompare(b.p.id));
-  const leaders = youthLeaders(s, league).slice(0, 10);
+  const leaders = youthLeaders(s, league).slice(0, LEADERS);
   const past = (s.youthHistory ?? []).filter((h) => (h.league ?? DOMESTIC) === league).reverse();
   return (
     <>

@@ -10,6 +10,7 @@ import { Header, PlayerRow, Section, Tabs, useGame } from './common';
 import { TrackRecord } from './Watch';
 import { ability, dateLabel, marketView, playerAge } from './view';
 import { ScoutInterest } from './Interest';
+import { ReleasedList } from './Released';
 
 export function Scout() {
   const { s, act, tab } = useGame();
@@ -17,7 +18,7 @@ export function Scout() {
   const [region, setRegion] = useState<string>(REGIONS[0]);
   const days = tripDays(s, s.userClub, region);
   const finds = (s.finds ?? []).filter((f) => deskCovers(s, s.userClub, f.region, f.day));
-  const known = Object.values(s.dossiers).map((d) => ({ d, p: s.people[d.personId] }))
+  const known = view === 'Released' ? [] : Object.values(s.dossiers).map((d) => ({ d, p: s.people[d.personId] }))
     .filter(({ p }) => p.clubId !== s.userClub && p.squad !== 'retired' && p.squad !== 'departed')
     .filter(({ d }) => !watching(s) || (view === 'Passed') === (d.passed !== undefined))
     .filter(({ d, p }) => (view === 'Passed' && watching(s) ? true : view === 'Shortlist' ? d.shortlisted : view === 'League' ? p.squad === 'senior' : p.squad !== 'senior'))
@@ -80,8 +81,8 @@ export function Scout() {
         <label className="check"><input type="checkbox" checked={!!s.pauseReports} onChange={(e) => act({ type: 'pauseReports', value: e.target.checked })} />Pause Play when a search returns names</label>
       </Section>
       <ScoutInterest />
-      <Tabs value={view} onChange={setView} items={watching(s) ? ['Prospects', 'League', 'Shortlist', 'Passed'] : ['Prospects', 'League', 'Shortlist']} />
-      <div className="row head"><span className="who">Player</span><span className="col">Est.</span><span className="col wide-col">Pot.</span><span className="col">Seen</span></div>
+      <Tabs value={view} onChange={setView} items={watching(s) ? ['Prospects', 'League', 'Released', 'Shortlist', 'Passed'] : ['Prospects', 'League', 'Released', 'Shortlist']} />
+      {view !== 'Released' && <div className="row head"><span className="who">Player</span><span className="col">Est.</span><span className="col wide-col">Pot.</span><span className="col">Seen</span></div>}
       {known.map(({ d, p }) => {
         const a = ability(s, p);
         const tipped = p.squad === 'pool' && d.observations.length === 1 && d.observations[0].scout === LOCAL_CONTACT;
@@ -89,7 +90,8 @@ export function Scout() {
           cols={[a.currentLabel, <span className="range">{a.potentialLabel}</span>, `${Math.round(d.knowledge * 100)}%`]} />;
       })}
       {league.map((p) => <PlayerRow key={p.id} person={p} sub={`${playerAge(s, p)} · ${p.role} · ${s.clubs[p.clubId!].short}`} cols={['—', '—', 'none']} />)}
-      {!known.length && !league.length && <p className="empty">{view === 'Passed' && watching(s) ? 'Players you pass on are kept here.' : view === 'Shortlist' ? 'Shortlist a player from their report.' : 'Send a scout to a region to find prospects.'}</p>}
+      {view === 'Released' && <ReleasedList />}
+      {view !== 'Released' && !known.length && !league.length && <p className="empty">{view === 'Passed' && watching(s) ? 'Players you pass on are kept here.' : view === 'Shortlist' ? 'Shortlist a player from their report.' : 'Send a scout to a region to find prospects.'}</p>}
       <p className="meta pad">Estimates are opinions, not facts. "Seen" is how much has been observed. Academy places: {members(s, s.userClub, 'academy').length} of 12 used.</p>
     </>
   );

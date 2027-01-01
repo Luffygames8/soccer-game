@@ -28,6 +28,17 @@ function everyone(s: GameState, club: string, need: Need, skip: ReadonlySet<stri
   try { return shortlist(s, club, need, skip, y); } finally { RECRUIT.shortlist = was; }
 }
 
+/**
+ * Whether the manager had a file on a player when his club decided on him, and at each season start after that. Asked at
+ * the time, so a file opened years later is never taken for one he already had.
+ */
+export class FileLog {
+  private log = new Map<string, { id: string; then: boolean; later: boolean[] }>();
+  decided(s: GameState, season: number, id: string): void { this.log.set(`${season}:${id}`, { id, then: !!s.dossiers[id], later: [] }); }
+  seasonStart(s: GameState): void { for (const x of this.log.values()) if (x.later.length < 5) x.later.push(!!s.dossiers[x.id]); }
+  of(season: number, id: string): { file: boolean; fileLater: boolean[] } { const x = this.log.get(`${season}:${id}`)!; return { file: x.then, fileLater: x.later }; }
+}
+
 const rowOf = (s: GameState, club: string, window: 0 | 1) => (s.interest ?? []).find((x) => x.season === s.season && x.window === window && x.clubId === club && x.role === 'GK');
 
 /** Just before a club does its business: how each of these free agents stands with it. `settle` finishes it afterwards. */

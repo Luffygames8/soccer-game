@@ -33,7 +33,8 @@ step('  first choice there', (x) => x.cover.some((c) => c.rank === 1));
 step('signed by a club within five seasons', (x) => x.next?.within5);
 step('  signed later than that', (x) => x.next && !x.next.within5);
 step('played league minutes within five seasons', (x) => x.minutes5);
-step('the manager had a file on him', (x) => x.file);
+step('the manager had a file on him when his club let him go', (x) => x.file);
+for (let y = 0; y < 5; y++) step(`  at the start of season +${y + 1}`, (x) => x.fileLater[y]);
 if (arm === 'promotion') { const lead = new Map(trial.flatMap((r) => r.graduates.map((g) => [`${r.seed}:${g.season}:${g.id}`, g.leader]))); step("named on the academy league's page in his last season", (x) => lead.get(`${x.seed}:${x.season}:${x.id}`)); }
 for (let y = 0; y < 5; y++) say(`  at the start of season +${y + 1}: ${tally(full.map((x) => x.status[y]))}`);
 

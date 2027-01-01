@@ -19,7 +19,7 @@ const { settle, fullSeasonEnd, playSeason } = await sim.ssrLoadModule('/tests/he
 const isOffer = (d) => d.kind === 'offer';
 /** The first career, by seed, that reaches a state the check needs. */
 function reach(what, wanted) {
-  for (let seed = 1; seed < 20; seed++) {
+  for (let seed = 1; seed < 80; seed++) {
     let s = createCareer(seed);
     for (let i = 0; i < 28; i++) {
       const next = dispatch(settle(s), { type: 'play' });

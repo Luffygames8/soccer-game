@@ -153,7 +153,12 @@ export function recruitDay(s: GameState): void {
   let league: Marks | undefined;
   for (const l of leagueIds(s)) {
     const due = clubsIn(s, l).filter((c) => c !== s.userClub && recruitDates(s, c, window).includes(d));
-    for (const club of new Rng(s.seed, 'recruit-order', s.day, ...keyTail(l)).shuffle(due)) recruit(s, club, window, league ??= marks(s));
+    for (const club of new Rng(s.seed, 'recruit-order', s.day, ...keyTail(l)).shuffle(due)) {
+      const deals = s.transfers.length + s.bids.length;
+      recruit(s, club, window, league ??= marks(s));
+      // A backup waits for the club's second day, and for any more pressing business that day.
+      if (s.rules >= 14 && d === recruitDates(s, club, window)[1] && s.transfers.length + s.bids.length === deals) signBackup(s, club, window, league);
+    }
   }
 }
 
@@ -195,7 +200,7 @@ export interface Target { person: Person; judgement: Judgement; score: number }
 const unit = (v: number) => clamp(v, -1, 1);
 
 /** The players a club rates for one need, best first. Only public evidence about outsiders goes in. */
-export function shortlist(s: GameState, clubId: string, need: Need, skip: ReadonlySet<string>, y: Yardstick = yardstick(s, clubId)): Target[] {
+export function shortlist(s: GameState, clubId: string, need: Need, skip: ReadonlySet<string>, y: Yardstick = yardstick(s, clubId), want: (p: Person, j: Judgement) => boolean = () => true): Target[] {
   const club = s.clubs[clubId];
   const plan = PHILOSOPHY[club.policy];
   // Two clubs with one policy still do not weigh a player quite alike.
@@ -214,11 +219,13 @@ export function shortlist(s: GameState, clubId: string, need: Need, skip: Readon
     if ((p.squad !== 'senior' && p.squad !== 'free') || p.clubId === clubId || p.temporary || skip.has(p.id) || released.has(p.id)) continue;
     const natural = p.role === need.role;
     if (!natural && !p.secondary.includes(need.role)) continue;
+    if (need.reason === 'depth' && (p.clubId || !natural)) continue;
     const years = age(p, s.day);
     if (leftForManager(s, clubId, p, false)) continue;
     if (years < 17 || (need.reason === 'prospect' && years > 21) || !sameMarket(s, clubId, p) || agreedDeal(s, p.id)) continue;
     if (marketFactor(s, clubId, p).standing < club.minStanding) continue;
     const j = judge(s, clubId, p, y);
+    if (!want(p, j)) continue;
     const level = j.level - (natural ? 0 : 3);
     const safe = level - plan.doubt * j.spread * 0.25;
     if (need.reason === 'gap' && level < 50) continue;
@@ -253,6 +260,8 @@ function approach(s: GameState, clubId: string, { person: p, judgement: j }: Tar
     }
     move(s, p, clubId, 'senior', cost);
     p.contract = { wage, until: s.season + 2 };
+    // From rules 14 the manager hears of it when he had a file on him, as he does for a trialist.
+    if (s.rules >= 14 && s.dossiers[p.id]) s.inbox.push({ id: `in-rival-${p.id}-${s.day}`, day: s.day, title: `${fullName(p)} signed elsewhere`, body: `${club.name} moved first. Your report stays on file.`, rank: 2, link: `scout:${p.id}` });
     return 'signed';
   }
   if (sellError(s, p)) return 'unavailable';
@@ -313,8 +322,46 @@ export function recruit(s: GameState, clubId: string, window: 0 | 1, league: Mar
   }
 }
 
+/** The places where a club's second choice is missing or far behind its first, worst first. Keepers only until it has a spare. */
+export function backupNeeds(s: GameState, clubId: string): { role: Role; second: number }[] {
+  const squad = registered(s, clubId), { behind, keepers } = RECRUIT.backup;
+  return ROLES.flatMap((role) => {
+    const [first, second] = squad.filter((p) => p.role === role).map(ovr).sort((a, b) => b - a);
+    if (first === undefined || (second !== undefined && first - second < behind)) return [];
+    if (role === 'GK' && squad.filter((p) => p.role === 'GK').length > keepers) return [];
+    return [{ role, second: second ?? 0, short: first - (second ?? 0) }];
+  }).sort((a, b) => b.short - a.short || ROLES.indexOf(a.role) - ROLES.indexOf(b.role)).map(({ role, second }) => ({ role, second }));
+}
+
+/** Rules 14: a club with room, and money to spare, may add one backup a window from the players without a club. */
+function signBackup(s: GameState, clubId: string, window: 0 | 1, league: Marks): void {
+  const { level, squad } = RECRUIT.backup;
+  const mine = (s.interest ?? []).filter((x) => x.season === s.season && x.window === window && x.clubId === clubId);
+  if (seniorPlaces(s, clubId) >= squad || stretched(s, clubId) || mine.some((x) => x.reason === 'depth')) return;
+  const y = yardstick(s, clubId, league);
+  const skip = new Set(mine.flatMap((x) => x.tried));
+  for (const { role, second } of backupNeeds(s, clubId)) {
+    // A place already on this window's list has had its answer.
+    if (mine.some((x) => x.role === role)) continue;
+    const need: Need = { role, reason: 'depth', severity: 0.2, incumbent: null };
+    const targets = shortlist(s, clubId, need, skip, y, (_, j) => j.level >= Math.max(level, second + 2));
+    if (!targets.length) continue;
+    const row: Interest = { id: `${s.season}:${window}:${clubId}:${role}`, season: s.season, window, day: s.day, clubId, role, personId: null, tried: [], reason: 'depth', status: 'watching' };
+    (s.interest ??= []).push(row);
+    for (const target of targets.slice(0, RECRUIT.tries)) {
+      const outcome = approach(s, clubId, target, need, 0);
+      row.personId = target.person.id;
+      row.tried.push(target.person.id);
+      if (outcome === 'signed') { row.status = 'signed'; delete row.walk; return; }
+      row.status = 'walked';
+      row.walk = outcome as Interest['walk'];
+    }
+    return;
+  }
+}
+
 export interface PublicInterest {
-  id: string; clubId: string; role: Role; reason: Interest['reason']; day: number;
+  id: string; clubId: string; role: Role; reason: Exclude<Interest['reason'], 'depth'>; day: number;
   status: 'looking' | 'offer' | 'signed' | 'no agreement';
   /** Named only once there is an offer or a signing to see. */
   personId: string | null;
@@ -322,14 +369,15 @@ export interface PublicInterest {
 
 /**
  * What anyone can read about other clubs' business this season, newest first. Why talks failed and who was
- * merely considered are not public: both follow a club's private judgement.
+ * merely considered are not public: both follow a club's private judgement. Nor is a search for a backup, which would say
+ * how far a club's second choice is behind its first: only the signing is, as cover.
  */
 export function publicInterest(s: GameState): PublicInterest[] {
-  return (s.interest ?? []).filter((x) => x.season === s.season).map((x): PublicInterest => {
+  return (s.interest ?? []).filter((x) => x.season === s.season && (x.reason !== 'depth' || x.status === 'signed')).map((x): PublicInterest => {
     // An offer to the manager is followed to what became of it.
     const bid = x.status === 'bid' ? s.bids.find((b) => b.buyer === x.clubId && b.personId === x.personId && b.day === x.day)?.status : undefined;
     const status = x.status === 'watching' ? 'looking' : x.status === 'signed' || bid === 'completed' ? 'signed'
       : x.status === 'bid' && (bid === 'open' || bid === 'agreed') ? 'offer' : 'no agreement';
-    return { id: x.id, clubId: x.clubId, role: x.role, reason: x.reason, day: x.day, status, personId: status === 'offer' || status === 'signed' ? x.personId : null };
+    return { id: x.id, clubId: x.clubId, role: x.role, reason: x.reason === 'depth' ? 'gap' : x.reason, day: x.day, status, personId: status === 'offer' || status === 'signed' ? x.personId : null };
   }).sort((a, b) => b.day - a.day || a.id.localeCompare(b.id));
 }

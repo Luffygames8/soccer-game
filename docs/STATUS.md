@@ -7,7 +7,7 @@ This is the trial combination branch `claude/project-thread-btv59l`: tonight's f
 
 On branch `claude/project-thread-yvrqht` only: scouting stages 1 to 3 are built and await review (`docs/SCOUTING.md`; schema 17, rules 12). The rest of this page describes the development branch.
 
-On branch `claude/project-thread-hsh0dq` only, awaiting review: match, tactics, club and history work, the goalkeeper investigation and balance proposals. See `docs/MATCH_AND_CLUB_UPDATE.md`.
+On branch `claude/project-thread-hsh0dq` only, awaiting review: match, tactics, club and history work, the goalkeeper investigation and balance proposals. See `docs/MATCH_AND_CLUB_UPDATE.md`. Newest there: players without a club (`docs/FREE_AGENTS.md`; schema 19, rules 14), on top of the trial combination.
 
 Rival Recruitment Intelligence (owner-approved) and the three remaining Phase 2C matters are built and submitted for review on issue #1. The next milestone, `docs/SCOUTING_EXPANSION_PROPOSAL.md`, is a proposal only.
 

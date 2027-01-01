@@ -104,7 +104,7 @@ async function tour(browser,engine,[phone,width,height]){
     await view('Overview')
     await button('Compare players').tap();await look('compare')
     await tab('Scout')
-    for(const v of ['Prospects','League','Shortlist']){await view(v);await look('scout-'+v)}
+    for(const v of ['Prospects','League','Released','Shortlist','Passed']){await view(v);await look('scout-'+v)}
     await tab('Academy')
     for(const v of ['Prospects','Training','Competition','Alumni']){await view(v);await look('academy-'+v)}
     await view('Prospects')
@@ -148,6 +148,31 @@ async function tour(browser,engine,[phone,width,height]){
     await look('second-opinion')
     await button('Remove from shortlist').tap()
     await saved('leaving the shortlist',x=>!x.dossiers[p.id].shortlisted)
+  })
+
+  await path('released players',async()=>{
+    await start(made.honoured.text)
+    await tab('Scout');await view('Released')
+    const s=await career(), rows=main.locator('button.row[data-player]')
+    const ids=await rows.evaluateAll(r=>r.map(e=>e.dataset.player))
+    assert.ok(ids.length>2,'nobody listed as released')
+    assert.ok(ids.every(id=>s.people[id].squad==='free'),'someone listed still has a club')
+    const id=ids.find(id=>!s.dossiers[id])
+    assert.ok(id,'everyone listed already has a report')
+    const own=main.locator(`button.row[data-player="${id}"]`)
+    assert.ok(!/~|%/.test(await own.innerText()),'an unscouted player shows an estimate')
+    await own.tap()
+    await look('released-player')
+    // Anyone without a club can be watched and offered terms like any other player without one.
+    assert.ok(await main.getByLabel(/^Weekly wage/).count(),'no way to offer them terms')
+    await button(/^(Send |Watch|Scout)/).tap()
+    const next=await saved('the scouting trip',x=>x.assignments.some(a=>a.personId===id))
+    assert.ok(next.dossiers[id],'no file opened')
+    await reload()
+    await tab('Scout');await view('Released')
+    await own.scrollIntoViewIfNeeded()
+    assert.ok((await own.innerText()).includes('~'),'the first report is missing from the list')
+    await look('released-watched')
   })
 
   await path('academy focus',async()=>{

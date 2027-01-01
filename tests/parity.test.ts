@@ -10,9 +10,9 @@ import { age } from '../src/sim/ratings';
 import type { GameState } from '../src/sim/types';
 
 const FILE = 'tests/fixtures/single-league-parity.json';
-// Re-recorded for rules 13, which changes computer clubs' offers and development spending. With the rules held at 12
-// the earlier hashes still matched. The labels below are replaced so that a later schema-only change does not move them.
-const hash = (s: GameState) => createHash('sha256').update(serialize(s).replace('"schema":18,"rules":13,', '"schema":16,"rules":11,')).digest('hex').slice(0, 24);
+// Re-recorded for rules 14, which changes how computer clubs judge players with an academy record and lets them sign
+// backups. With the rules held at 13 the earlier hashes still matched. The labels below are replaced so that a later schema-only change does not move them.
+const hash = (s: GameState) => createHash('sha256').update(serialize(s).replace('"schema":19,"rules":14,', '"schema":16,"rules":11,')).digest('hex').slice(0, 24);
 
 /** Scouting, a desk, a trialist, a bid and lapsing contracts, so the market paths are covered too. */
 function busy(seed: number): GameState {

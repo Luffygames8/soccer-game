@@ -10,9 +10,9 @@ import { serialize } from '../src/sim/save';
 import type { GameState } from '../src/sim/types';
 
 const FILE = 'tests/fixtures/late-career-parity.json';
-// Re-recorded for rules 13; with the rules held at 12 the earlier hashes still matched. Schema numbers are replaced so
+// Re-recorded for rules 14; with the rules held at 13 the earlier hashes still matched. Schema numbers are replaced so
 // that a later schema-only change does not move them.
-const hash = (s: GameState) => createHash('sha256').update(serialize(s).replace(/"schema":(20)?18,"rules":13,/, (_, world) => `"schema":${world ? 1008 : 16},"rules":11,`)
+const hash = (s: GameState) => createHash('sha256').update(serialize(s).replace(/"schema":(20)?19,"rules":14,/, (_, world) => `"schema":${world ? 1008 : 16},"rules":11,`)
   .replace('Only you can move players across: contracted seniors there can be bought.', 'Nobody can move between the two.')).digest('hex').slice(0, 24);
 
 test('two-league and 25-year careers are unchanged', () => {

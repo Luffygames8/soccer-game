@@ -214,7 +214,7 @@ export interface Delegation { lineup: boolean; interviews: boolean; contracts: b
 
 /**
  * What a computer club went looking for in one window (rules 11): at most one record for each place it wants to
- * fill, at most three a window. Kept for the current season only.
+ * fill, at most three a window and one backup (rules 14). Kept for the current season only.
  */
 export interface Interest {
   id: string; season: number; window: 0 | 1; day: number; clubId: string; role: Role;
@@ -222,7 +222,7 @@ export interface Interest {
   personId: string | null;
   /** Everyone approached this window, so nobody is asked twice. */
   tried: string[];
-  reason: 'gap' | 'expiry' | 'age' | 'upgrade' | 'prospect';
+  reason: 'gap' | 'expiry' | 'age' | 'upgrade' | 'prospect' | 'depth';
   status: 'watching' | 'bid' | 'signed' | 'walked';
   walk?: 'price' | 'wages' | 'player' | 'unavailable';
 }

@@ -3,7 +3,7 @@
  * of the player; `judge` turns those facts into an estimate. Hidden figures (skills, ceiling, curve, traits,
  * spells, wishes) and private ones (trust, chances, the manager's files, other clubs' wages) are never read.
  */
-import { ROLE_LINE, type Line, type Role } from './rules';
+import { ACADEMY_RECORD, ROLE_LINE, type Line, type Role } from './rules';
 import type { GameState, Person, SeasonLine } from './types';
 import { Rng, clamp } from './rng';
 import { age, ovr } from './ratings';
@@ -24,6 +24,8 @@ export interface PublicFacts {
   contractLeft: number | null;
   /** On a club's books. Being without one says something. */
   attached: boolean;
+  /** Matches and average mark in academy football over the last few seasons (rules 14). Null under earlier rules. */
+  academy: { apps: number; rating: number } | null;
 }
 
 const WEIGHT = [1, 0.6, 0.3];
@@ -52,7 +54,15 @@ export function publicFacts(s: GameState, p: Person): PublicFacts {
     club: main?.clubId ?? p.clubId,
     competition: main ? s.clubs[main.clubId]?.strength ?? null : p.clubId ? s.clubs[p.clubId].strength : null,
     contractLeft: p.contract ? p.contract.until - s.season : null, attached: p.clubId !== null,
+    academy: academyRecord(s, p),
   };
+}
+
+function academyRecord(s: GameState, p: Person): PublicFacts['academy'] {
+  if (s.rules < 14) return null;
+  const lines = (p.youth ?? []).filter((l) => l.season > s.season - 1 - ACADEMY_RECORD.seasons && l.apps > 0);
+  const apps = lines.reduce((t, l) => t + l.apps, 0);
+  return apps ? { apps, rating: lines.reduce((t, l) => t + l.ratingSum, 0) / apps } : null;
 }
 
 /** Each line's ordinary match mark and its spread, over the last two seasons of public marks. */
@@ -90,6 +100,13 @@ function record(f: PublicFacts, y: Yardstick): Judgement {
   const where = f.competition === null ? 0 : 0.8 * (f.competition - y.strength);
   // With nothing seen on a senior pitch it is a guess from age and the company he keeps.
   let base = Math.min(y.mean - 6, y.mean - 16 + 2 * (f.age - 17)) + where / 2;
+  // An academy record is evidence of its own, and worth the same whether or not a club still holds him.
+  const schooled = f.academy ? f.academy.apps / (f.academy.apps + ACADEMY_RECORD.apps * (1.4 - 0.6 * y.quality)) : 0;
+  if (f.academy) {
+    const a = ACADEMY_RECORD;
+    const shown = a.level + a.perMark * (f.academy.rating - a.mark) + a.perYear * (Math.min(f.age, a.until) - a.age);
+    base += (shown - base) * schooled;
+  }
   if (f.minutes > 0) {
     const line = y.marks[ROLE_LINE[f.role]];
     const form = f.rating === null ? 0 : clamp((f.rating - line.mean) / Math.max(line.sd, 0.25), -2, 2);
@@ -98,8 +115,8 @@ function record(f: PublicFacts, y: Yardstick): Judgement {
     base += (seen - base) * Math.min(1, f.minutes / 900);
   }
   // Being without a club counts against him most where there is little else to go on.
-  if (!f.attached) base -= 14 * (1 - confidence);
-  return { level: base, spread: 2.5 + (6 + (f.age <= 21 ? 2 : 0)) * (1 - confidence), confidence };
+  if (!f.attached) base -= 14 * (1 - Math.max(confidence, schooled));
+  return { level: base, spread: 2.5 + (6 + (f.age <= 21 ? 2 : 0)) * (1 - Math.max(confidence, schooled * 0.8)), confidence };
 }
 
 /** A league first team's usual level and club strength over long careers (seeds 21-23: 67-70 and 65). Fixed, so nobody's squad moves it. */
@@ -108,9 +125,9 @@ const UNSEEN: Marks = { GK: { mean: 0, sd: 1 }, DEF: { mean: 0, sd: 1 }, MID: { 
 /**
  * How an ordinary observer would rate a player from what the manager can also see: age, senior minutes, whether he
  * has a club, and that club's standing, which is where it finished last season. Unlike a computer club's judgement
- * it leaves out match marks, because the manager is not shown other clubs' and could work them back from the range.
+ * it leaves out match marks, academy ones included, because the manager is not shown other clubs' and could work them back from the range.
  */
-export const publicView = (s: GameState, p: Person): Judgement => record({ ...publicFacts(s, p), rating: null }, { ...COMMON, marks: UNSEEN });
+export const publicView = (s: GameState, p: Person): Judgement => record({ ...publicFacts(s, p), rating: null, academy: null }, { ...COMMON, marks: UNSEEN });
 
 export function judgeFacts(s: GameState, clubId: string, f: PublicFacts, y: Yardstick): Judgement {
   const { level: base, spread, confidence } = record(f, y);

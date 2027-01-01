@@ -281,7 +281,7 @@ function check(s: Obj): void {
     club(x.clubId, 'interest');
     need(x.clubId !== s.userClub && x.season === s.season && (x.window === 0 || x.window === 1) && (x.day as number) <= (s.day as number)
       && (ROLES as readonly unknown[]).includes(x.role) && x.id === `${x.season}:${x.window}:${x.clubId}:${x.role}`, 'interest');
-    need(['gap', 'expiry', 'age', 'upgrade', 'prospect'].includes(x.reason as string) && ['watching', 'bid', 'signed', 'walked'].includes(x.status as string), 'interest');
+    need(['gap', 'expiry', 'age', 'upgrade', 'prospect', 'depth'].includes(x.reason as string) && ['watching', 'bid', 'signed', 'walked'].includes(x.status as string), 'interest');
     need(x.status === 'walked' ? ['price', 'wages', 'player', 'unavailable'].includes(x.walk as string) : x.walk === undefined, 'interest');
     for (const id of list(x.tried, 'interest')) person(id, 'interest');
     personOrNull(x.personId, 'interest');

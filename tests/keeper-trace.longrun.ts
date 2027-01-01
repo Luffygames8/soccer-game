@@ -13,6 +13,8 @@ type Seen = { stretched: (s: GameState, club: string) => void; judged: (s: GameS
   /** One club's day of business. `go` does it. */
   business: (s: GameState, club: string, window: 0 | 1, league: Marks, go: () => void) => void };
 const hook = vi.hoisted(() => ({ on: null as Seen | null }));
+// The study is of rules 13, and its write-up quotes it: a later rules version must not change what it replays.
+vi.mock('../src/sim/rules', async (original) => ({ ...(await original<Record<string, unknown>>()), RULES_VERSION: 13 }));
 vi.mock('../src/sim/planning', async (original) => {
   const real = await original<typeof import('../src/sim/planning')>();
   return { ...real, stretched: (s: GameState, c: string) => { hook.on?.stretched(s, c); return real.stretched(s, c); } };
@@ -63,7 +65,7 @@ import { COVERAGE, SENIOR_MAX, SENIOR_MIN, YEAR, type Line } from '../src/sim/ru
 import { lineCounts } from '../src/sim/generate';
 import { replay, type Refusal } from './keeper-eligibility';
 import { lapses, noRoute, noRouteAtFirst, rivals, type Rival } from './keeper-route';
-import { beforeBusiness, beforeCover } from './keeper-follow';
+import { beforeBusiness, beforeCover, FileLog } from './keeper-follow';
 
 const SEEDS = (process.env.SEEDS ?? '1,2,3,4,5,6,7,8').split(',').map(Number);
 const YEARS = Number(process.env.YEARS ?? 30);
@@ -93,6 +95,7 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
   let turning = false, from = 0;
   const tight = new Set<string>();
   /** Keepers whose contracts were up, as the club stood when it decided. `route` is the renewal trial's rule: true if he would be let go. */
+  const files = new FileLog();
   const expiring = new Map<string, { season: number; club: string; id: string; ovr: number; age: number; ahead: number; needed: boolean; overBar: boolean; lapse: boolean }>();
   /** Keepers refused for want of a route, or let go by the renewal rule, for five seasons from then. One entry a man and departure. */
   interface Followed { season: number; club: string; id: string; kind: 'graduate' | 'lapsed'; stops: Record<string, number>; judged: number[]; real: number[]; truly: number; eligible: number; visits: number; cover: { judged: number; rank: number | null; of: number; by: string; real: number; chosen: number }[]; status: string[] }
@@ -112,6 +115,7 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
     expiring: (x, c, p, needed) => {
       if (!turning || x.season !== from || p.role !== 'GK' || p.squad !== 'senior' || p.clubId !== c || p.temporary || !computers.includes(c) || p.contract!.until > x.season) return;
       // The last asking is the club's own decision; earlier ones are other rules looking ahead.
+      files.decided(x, from, p.id);
       expiring.set(`${from}:${p.id}`, { season: from, club: c, id: p.id, ovr: ovr(p), age: age(p, x.day), ahead: rivals(x, c, p).filter((v) => v.fit).length, needed, overBar: ovr(p) >= (bars.get(`${from}:${c}`)?.bar ?? 0), lapse: lapses(x, c, p) });
     },
     business: (x, c, window, league, go) => {
@@ -145,7 +149,7 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
         keepers: keepersOf(x, p.clubId!).length, ...replay(x, p, nudge, b.bar, b.without, judged.filter((j) => j.season === from && j.club === p.clubId && j.role !== 'GK' && !j.promoted && !j.together.length).map((j) => j.id)), ahead: p.role === 'GK' ? rivals(x, p.clubId!, p) : [], noRoute: noRoute(x, p.clubId!, p), atFirst: noRouteAtFirst(x, p.clubId!, p),
         // Named to the manager on the academy league's page, one of two ways to hear of another club's youngster.
         leader: p.role === 'GK' && youthLeaders(x).slice(0, 10).some((l) => l.p.id === p.id), promoted: false });
-      if (p.role === 'GK') levels.set(p.id, []);
+      if (p.role === 'GK') { levels.set(p.id, []); files.decided(x, from, p.id); }
     },
     joined: (x, c, id, how) => {
       if (!computers.includes(c)) return;
@@ -260,6 +264,7 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
     turning = false;
     look();
     following(s);
+    files.seasonStart(s);
     for (const f of followed.values()) if (f.status.length < 5) { const p = s.people[f.id]; f.status.push(p.squad === 'senior' ? (p.clubId === f.club ? 'same club' : p.clubId === s.userClub ? 'manager' : 'another club') : p.squad); }
     for (const [id, v] of levels) v.push(r1(ovr(s.people[id])));
     expect(books(s)).toEqual(opened);
@@ -284,7 +289,7 @@ test.each(SEEDS)('seed %i', { timeout: 3_600_000 }, (seed) => {
     const next = s.transfers.filter((t) => t.personId === id && t.to && t.day >= (season + 1) * YEAR - 1)[0];
     return { next: next ? { own: next.to === club, summer: next.day <= (season + 1) * YEAR, season: Math.floor(next.day / YEAR), within5: next.day < (season + 6) * YEAR } : null, unsigned: unsigned.has(`${season + 1}:${id}`),
       /** Seasons played after the decision before the career ended. */
-      observed: YEARS - season - 1, file: !!s.dossiers[id],
+      observed: YEARS - season - 1, ...files.of(season, id),
       minutes5: Array.from({ length: 5 }, (_, i) => minutesIn(s.people[id], season + 1 + i)).reduce((a, b) => a + b, 0) };
   };
   const graduates = judged.map((j) => ({ ...j, ovr: r1(j.ovr), nudge: r1(j.nudge), bar: r1(j.bar), barWithoutSpare: r1(j.barWithoutSpare),
