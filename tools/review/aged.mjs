@@ -96,13 +96,15 @@ async function check(engine,{age,text}){
       // The order the save's transactions were made and ended in, written synchronously so that a reload keeps it.
       // Only while `trace` is set: each line says when (ms), which transaction of this page, and what.
       let made=0
-      const note=line=>{if(sessionStorage.getItem('trace'))localStorage.setItem('trace',(localStorage.getItem('trace')??'')+`${Math.round(performance.now())} ${line}\n`)}
+      const tracing=()=>sessionStorage.getItem('trace')
+      const note=line=>{if(tracing())localStorage.setItem('trace',(localStorage.getItem('trace')??'')+`${Math.round(performance.now())} ${line}\n`)}
       addEventListener('click',()=>note('tap'),true)
       addEventListener('pagehide',()=>note('page hidden'))
       const transaction=IDBDatabase.prototype.transaction
       IDBDatabase.prototype.transaction=function(...a){
         const tx=transaction.apply(this,a), n=++made
         tx.__n=n
+        if(!tracing())return tx
         note(`t${n} made ${a[1]??'readonly'}`)
         for(const type of ['complete','abort','error'])tx.addEventListener(type,()=>note(`t${n} ${type}`))
         return tx
@@ -110,6 +112,7 @@ async function check(engine,{age,text}){
       for(const what of ['get','getAllKeys','put','delete']){
         const real=IDBObjectStore.prototype[what]
         IDBObjectStore.prototype[what]=function(...a){
+          if(!tracing())return real.apply(this,a)
           const n=this.transaction.__n, key=what==='put'?a[1]:a[0]??''
           note(`t${n} ${what} ${String(key)}`)
           const request=real.apply(this,a)
@@ -218,11 +221,11 @@ async function check(engine,{age,text}){
      * Reload with no wait at all. `left` is what the screen said as the page went: a change lost while it said
      * Saved is a false promise, one lost while it said Saving is a change the browser dropped.
      */
-    const reloads=(label,quick)=>step(label,async name=>{
+    const reloads=(label,quick,traced=false)=>step(label,async name=>{
       const lost=[], tries=6
       for(let i=0;i<tries;i++){
         const n=i%3+1, first=n%3+1
-        await page.evaluate(()=>{localStorage.removeItem('trace');sessionStorage.setItem('trace','1')})
+        await page.evaluate(traced=>{localStorage.removeItem('trace');if(traced)sessionStorage.setItem('trace','1')},traced)
         if(quick)await page.locator('.choice').nth(first).tap()
         await page.locator('.choice').nth(n).tap()
         await page.reload();await ready()
@@ -231,18 +234,20 @@ async function check(engine,{age,text}){
         const before_=trace.split('page hidden')[0].trim().split('\n')
         const now=await records(), left=await page.evaluate(()=>sessionStorage.getItem('left')), f=focus(now.current)
         const kept=f===families[n]
-        traces.push({step:name,try:i+1,kept,screenShowedNewest:shown===n,lines:before_})
-        if(!kept||process.env.TRACE==='all')console.log(`  trace, ${tag}, ${age} seasons, ${name}, try ${i+1}, ${kept?'kept':'LOST'}, newest on screen at leaving: ${shown===n}\n    ${before_.join(' | ')}`)
+        if(traced)traces.push({engine:tag,seasons:age,seed,step:name,try:i+1,kept,screenShowedNewest:shown===n,lines:before_})
+        if(traced&&(!kept||process.env.TRACE==='all'))console.log(`  trace, ${tag}, ${age} seasons, ${name}, try ${i+1}, ${kept?'kept':'LOST'}, newest on screen at leaving: ${shown===n}\n    ${before_.join(' | ')}`)
         if(!kept)lost.push(`${quick&&f===families[first]?'the change before it is stored':'an older change is stored'}, screen said ${left}`)
         same(name,now.current);same(name,now.backup,'the backup')
         await plan()
         await until('saved')
       }
-      row[quick?'lostAfterTwoQuickChanges':'lostOnReload']=`${lost.length}/${tries}`
+      row[(quick?'lostAfterTwoQuickChanges':'lostOnReload')+(traced?'Traced':'')]=`${lost.length}/${tries}`
       if(lost.length)fault(name,`last change lost, ${lost.length} of ${tries} (${[...new Set(lost)].join('; ')})`)
     })
     await reloads('reload at once',false)
     await reloads('two quick changes, reload at once',true)
+    // Writing the trace takes time of its own, so it has a lane to itself and the checks above run without it.
+    await reloads('two quick changes, traced',true,true)
     await step('killed mid-save',async name=>{
       let kept=0
       for(const wait of [0,20,50,100,200,400]){

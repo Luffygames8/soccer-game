@@ -1,6 +1,6 @@
 // A change survives an immediate reload, and never replaces a newer version's save.
 import 'fake-indexeddb/auto';
-import { IDBDatabase, IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory, IDBObjectStore, IDBTransaction } from 'fake-indexeddb';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createCareer, must } from './helpers';
 import { parseSave, serialize } from '../src/sim/save';
@@ -44,6 +44,29 @@ test('a change is with the browser before anything is awaited, and quick ones la
   expect(put.mock.calls.map((x) => x[1])).toEqual([`pending:${SCHEMA}`, `pending:${SCHEMA}`]);
   put.mockRestore();
   await Promise.all([third, second]);
+  expect(await raw()).toEqual({ current: serialize(c), backup: serialize(b) });
+});
+
+/** Wait until the store has been asked to write `key`, as it has when the read before it is done. */
+const askedFor = (key: string) => new Promise<void>((resolve) => {
+  const real = IDBObjectStore.prototype.put;
+  const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, at) {
+    if (at === key) { spy.mockRestore(); resolve(); }
+    return real.call(this, value, at);
+  });
+});
+
+test('a later change stops the one still being made current, so its own first write does not wait behind it', async () => {
+  const [a, b, c] = three();
+  await writeCareer(a);
+  const making = askedFor('current');
+  const second = writeCareer(b);
+  await making;
+  const abort = vi.spyOn(IDBTransaction.prototype, 'abort');
+  const third = writeCareer(c);
+  expect(abort).toHaveBeenCalledTimes(1);
+  abort.mockRestore();
+  await Promise.all([second, third]);
   expect(await raw()).toEqual({ current: serialize(c), backup: serialize(b) });
 });
 

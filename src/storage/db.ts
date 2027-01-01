@@ -15,6 +15,9 @@ const parkedKey = (which: Store) => `pending:${own(which)}`;
 /** The save this session last read or wrote successfully, so it need not be re-checked on every action. */
 const trusted: Partial<Record<Store, string>> = {};
 
+/** The change still being made current, which the next one takes over. `stop` gives back its text if it was in time. */
+const inFlight: Partial<Record<Store, { stop: () => string | undefined }>> = {};
+
 /**
  * One connection per store, kept. With it ready, a write starts its transaction in the same task as the change
  * that made it, so a reload straight afterwards cannot get in first. `factory` notices a replaced database engine.
@@ -135,8 +138,12 @@ function park(db: IDBDatabase, which: Store, text: string): void {
  * Current save and previous save change in one transaction: both or neither. What is there is read first: only a
  * save that passes validation becomes the backup, a damaged one is set aside, and nothing is written over a save,
  * current or parked, from a newer version of the game. Without `text`, finishes a change an earlier page parked.
+ *
+ * A later change stops this one: the next park cannot start while this transaction holds the store, and a reload
+ * in that time would lose it. `passed` is the change stopped that way, and is the previous save for this one.
+ * Resolves false when stopped, with nothing written here.
  */
-function promote(db: IDBDatabase, which: Store, text?: string): Promise<void> {
+function promote(db: IDBDatabase, which: Store, text?: string, passed?: string): Promise<boolean> {
   const tx = db.transaction(STORE, 'readwrite');
   const store = tx.objectStore(STORE);
   let refused: Error | null = null;
@@ -152,12 +159,25 @@ function promote(db: IDBDatabase, which: Store, text?: string): Promise<void> {
       for (const x of left) store.delete(x.key);
       if (found === 'newer') return refuse();
       if (next === undefined) return;
-      if (found === 'valid') store.put(current, 'backup');
+      const previous = passed ?? (found === 'valid' ? current : undefined);
+      if (previous !== undefined) store.put(previous, 'backup');
       if (found === 'damaged') store.put(current, 'damaged');
       store.put(next, 'current');
     };
   });
-  return committed(tx, () => refused);
+  let stopped = false;
+  if (text !== undefined) {
+    inFlight[which] = { stop: () => {
+      // Throws once the transaction is committing or over, and then there is nothing to take over.
+      try { tx.abort(); } catch { return undefined; }
+      stopped = true;
+      return text;
+    } };
+  }
+  return committed(tx, () => refused).then(() => true, (e) => {
+    if (stopped && !refused) return false;
+    throw e;
+  });
 }
 
 export async function writeCareer(state: GameState): Promise<void> {
@@ -165,17 +185,19 @@ export async function writeCareer(state: GameState): Promise<void> {
   // Never store what a reload would refuse: the last good save and its backup stay as they are.
   parseSave(text);
   const which = storeFor(state);
+  let current: boolean;
   try {
-    await connected(which, (db) => {
+    current = await connected(which, (db) => {
+      const passed = inFlight[which]?.stop();
       park(db, which, text);
-      return promote(db, which, text);
+      return promote(db, which, text, passed);
     });
   } catch (e) {
     // The connection may be what failed, without saying so: the next try opens a fresh one.
     if (!(e instanceof NewerSaveError)) drop(which, links[which]);
     throw e;
   }
-  trusted[which] = text;
+  if (current) trusted[which] = text;
 }
 
 /** Both saves and every parked change, read together in one transaction. */
@@ -206,7 +228,7 @@ export async function loadCareer(which: Store = 'career'): Promise<{ state: Game
     // A newer version's parked change is left exactly where it is, like a newer current save.
     if (parked.some((x) => x.version > own(which))) throw new NewerSaveError('A newer version of the game has saved this career. Reload to update.');
     // A newer current save refuses this and is reported below; any other failure leaves the change parked.
-    await connected(which, (db) => promote(db, which)).catch(() => {});
+    await connected(which, (db) => promote(db, which)).catch(() => false);
     ({ current, backup, parked } = await pair(which));
     const waiting = inspect(which, current) === 'newer' ? undefined : recoverable(which, parked, current, backup);
     if (waiting !== undefined) return { state: parseSave(waiting), warning: 'Your last change is not saved yet.', unsaved: true };
