@@ -21,6 +21,13 @@ export function releases(moves: Transfer[]): Release[] {
   return out;
 }
 
+/**
+ * Academy matches in the season being played out and the two before it: what makes a man a graduate in the tables. A
+ * club's evidence reaches one season further back (`academyRecord` in evidence.ts), because it must still cover three
+ * whole seasons once the next has begun. The two are counted apart.
+ */
+export const academyMatches = (p: Person, season: number): number => (p.youth ?? []).filter((l) => l.season > season - 3).reduce((a, l) => a + l.apps, 0);
+
 /** Seasons each man is followed for, his first included: the two he may spend without a club, and one more. */
 export const WINDOW = 3;
 export interface After { complete: boolean; within: boolean; total: number; /** Most in any one season: 450 and 450 is not 900. */ best: number; seasons: number[] }

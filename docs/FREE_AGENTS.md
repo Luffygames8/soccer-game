@@ -11,7 +11,7 @@
 ## What changed
 | Change | Where |
 |---|---|
-| Clubs count academy matches and average mark from the last three completed seasons. The more matches, and the better the club's recruitment staff, the more it counts. It is worth the same with or without a club, and reduces the penalty for having none. Senior minutes still take over as they come | `evidence.ts` `academyRecord`, `record`; `ACADEMY_RECORD` |
+| Clubs count academy matches and average mark from the last three completed seasons and the one under way. The more matches, and the better the club's recruitment staff, the more it counts. It is worth the same with or without a club, and reduces the penalty for having none. Senior minutes still take over as they come | `evidence.ts` `academyRecord`, `record`; `ACADEMY_RECORD` |
 | On its second business day of a window, a club that did nothing else that day may sign one backup from players without a club: where its second choice is missing or 10 or more behind the first. It needs fewer than 24 seniors, money to spare, and a man it rates 50 or more and better than what it has. Keepers only while it has no third | `recruit.ts` `backupNeeds`, `signBackup`; `RECRUIT.backup` |
 | If you had a file on a player without a club and a rival signs him in a window, you are told | `recruit.ts` `approach` |
 | Scout has a **Released** tab | `released.ts`, `ui/Released.tsx` |
@@ -41,7 +41,7 @@ Releases are read from the game's record of moves, so a man signed again the sam
 | Had played senior football: found a club | 129 of 1,491 (9%) | 97 of 1,469 (7%) |
 | Neither: found a club | 37 of 317 (12%) | 28 of 312 (9%) |
 
-"Graduate" means no senior minutes and eight or more academy matches in three seasons. By seed, 9 to 15 good graduates found a club under rules 14 and none to two under rules 13. Some of the new places came from players who had senior experience.
+"Graduate" means no senior minutes and eight or more academy matches in the season of release and the two before. A club's evidence reaches one season further back, so the two counts are kept apart. By seed, 9 to 15 good graduates found a club under rules 14 and none to two under rules 13. Some of the new places came from players who had senior experience.
 
 **How well one club judges** the same 3,880 graduates on the day before release, each as if just let go (23,757 judgements):
 

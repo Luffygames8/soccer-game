@@ -1,7 +1,8 @@
 // The counting behind tests/free-agents.longrun.ts, on made-up moves.
 import { expect, test } from 'vitest';
 import { createCareer, fullSeason } from './helpers';
-import { after, releases } from './released-cohort';
+import { academyMatches, after, releases } from './released-cohort';
+import { publicFacts } from '../src/sim/evidence';
 import { emptyLine } from '../src/sim/generate';
 import { YEAR } from '../src/sim/rules';
 import type { Person, Transfer } from '../src/sim/types';
@@ -35,6 +36,14 @@ test('450 and 450 is not 900 in a season, and nobody is followed for longer than
   // Signed after the window closes.
   const [late] = releases([move(lastDay, 'a', null), move(lastDay + 4 * YEAR, null, 'b')]);
   expect(after(late, player({ 9: 900 }), 20)).toMatchObject({ within: false, total: 0 });
+});
+
+test('the cohort counts three seasons of academy matches, a club\'s evidence one more', () => {
+  const s = { ...createCareer(5), season: 10 }, p = structuredClone(Object.values(s.people)[0]);
+  const line = (season: number, apps: number) => ({ season, clubId: s.userClub, apps, minutes: 0, goals: 0, assists: 0, ratingSum: 6 * apps });
+  p.youth = [line(6, 5), line(7, 1), line(8, 3), line(9, 2), line(10, 2)];
+  expect(academyMatches(p, 10)).toBe(7);
+  expect(publicFacts(s, p).academy!.apps).toBe(8);
 });
 
 test('the game records releases in its moves, academy players included', () => {
