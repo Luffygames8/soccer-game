@@ -70,11 +70,37 @@ Side effects per world, rules 14 less rules 13, with twice the standard error ac
 Every club's ledger added up at every season end in both arms. No computer club was in debt at a season start under rules 14; one was, once, under rules 13. Emergency signings: 2 and 1. The manager was never in debt in either.
 
 ## Open before adoption
-- **Clubs now read academy players too well and too alike.** One club is nearly as sure as seven together, and a poor recruitment department nearly as good as the best. An average academy mark follows real ability closely, and clubs see it exactly. Options: let each club misread the record by an amount that depends on its staff, or cap how much a record can count. Not tuned here, as the review asked.
+- **Clubs now read academy players too well and too alike.** One club is nearly as sure as seven together, and a poor recruitment department nearly as good as the best. An average academy mark follows real ability closely, and clubs see it exactly. The trial below answers this. It awaits a decision.
 - About half of the good graduates still find no club within three seasons.
 - Unsigned players with neither academy nor senior matches are judged as before, by age alone.
 - It does not fix clubs holding four or more keepers. That is the renewal trial in `docs/KEEPER_INVESTIGATION.md`.
 - Whether the manager's list is too generous, or the desk too strong on it, needs someone to play it.
+
+## Trial: clubs misread academy records (not in the game)
+`vitest.misread-trial.config.ts` changes a copy of `evidence.ts` in memory; `src/` is as it was. It uses the standing opinion each club already holds of each man, so there is no second one. That opinion moves the estimate further when staff are weaker, matches fewer and the academy record counts for more, and not at all after 900 senior minutes. It is the same with or without a club and after a reload. What the manager sees does not change.
+
+Strength 12 was fixed and committed from seeds 11-18 before the others were run. It was chosen so that clubs disagree about one man as much as under rules 13 (2.7 points), not for any rate of mistakes. Seeds 1-8 are for continuity and 101-108 had never been used.
+
+| One club's judgement, same men | Rules 14, seeds 1-8 | Trial, 1-8 | Rules 14, 101-108 | Trial, 101-108 |
+|---|---|---|---|---|
+| Disagreement about one man | 1.1 | 2.8 | 1.1 | 2.7 |
+| Correlation: weaker / better staff | 0.89 / 0.90 | 0.75 / 0.86 | 0.88 / 0.90 | 0.74 / 0.86 |
+| Really under 50, rated 50 or more | 4.6% | 8.5% | 4.7% | 8.5% |
+| Of those rated 50 or more, really under 50 | 12.1% | 20.7% | 12.1% | 20.1% |
+| Really 58 or better, rated under 50 | 3.9% | 8.3% | 5.0% | 10.9% |
+| - weaker / better staff | 5.1% / 3.5% | 12.1% / 4.7% | 5.8% / 4.6% | 20.0% / 6.4% |
+
+| Trial less rules 14, per career, give or take twice the standard error | Seeds 1-8 | Seeds 101-108 |
+|---|---|---|
+| Graduates 58 or better who found a club, points | -5.7 ± 8.5 | -1.8 ± 8.2 |
+| Graduates 50 to 58 who found a club, points | +4.6 ± 1.2 | +3.6 ± 3.2 |
+| Graduates under 50 who found a club, points | +1.4 ± 0.7 | 0.0 ± 0.9 |
+| Had played senior football and found a club, points | +0.3 ± 1.3 | -1.1 ± 1.7 |
+| Of graduates signed, really under 50, points | +8.1 ± 5.1 | -0.9 ± 5.1 |
+| Minutes for players of 21 or under, a season | +759 ± 384 | +272 ± 436 |
+| Average of a club's best 14 | -0.13 ± 0.11 | -0.02 ± 0.12 |
+
+The change in judgement came out the same on both sets. Of the effects on the world only the small rise for graduates of 50 to 58 did. More bad signings, more minutes for the young and a slightly weaker best 14 showed on seeds 1-8 and were not confirmed. Ledgers add up everywhere and no club was in debt. `node scripts/misread.mjs compare 1,2,...` prints every seed.
 
 ## Older careers
 - `tests/parity.test.ts` plays ordinary careers under rules 14 and again with rules held at 13, the second against the hashes the rules 13 build recorded. `RULES=13` does the same for `tests/parity-late.longrun.ts` (25 seasons, one league and two).
