@@ -8,7 +8,7 @@ import { Section, useGame } from './common';
 import { dateLabel, shortName } from './view';
 
 const REASON: Record<PublicInterest['reason'], string> = {
-  gap: 'Short of cover', expiry: 'Contract running out', age: 'Ageing first choice', upgrade: 'Looking to improve', prospect: 'After a young player',
+  gap: 'Short of cover', expiry: 'Contract running out', age: 'Ageing first choice', upgrade: 'Looking to improve', prospect: 'After a young player', cover: 'Signed for cover',
 };
 const STATUS: Record<PublicInterest['status'], string> = { looking: 'Still looking', offer: 'Offer made', signed: 'Signed', 'no agreement': 'No agreement' };
 const FEW = 3;
@@ -31,7 +31,7 @@ function News({ title, list, at, ownClub }: { title: string; list: PublicInteres
         const text = (
           <>
             <b>{ownClub ? role : `${club.name} · ${role}`}</b>
-            <small>{REASON[x.reason]} · {x.status === 'looking' && !live(x.day) ? 'Nobody signed' : STATUS[x.status]} · {dateLabel(x.day)}</small>
+            <small>{REASON[x.reason]}{x.reason === 'cover' ? '' : ` · ${x.status === 'looking' && !live(x.day) ? 'Nobody signed' : STATUS[x.status]}`} · {dateLabel(x.day)}</small>
             {p && <small className="named">{shortName(p)} ›</small>}
             {x.personId && !p && <small className="about">For this player</small>}
           </>

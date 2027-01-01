@@ -1,18 +1,24 @@
 // Two-league and late-career results, byte for byte, so speed work cannot change what happens. Recorded before
 // that work began; regenerate with PARITY=record only for a deliberate rules change.
 //   npx vitest run --config vitest.longrun.config.ts tests/parity-late.longrun.ts
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+const held = vi.hoisted(() => ({ rules: Number(process.env.RULES ?? 0) }));
+vi.mock('../src/sim/rules', async (original) => {
+  const real = await original<{ RULES_VERSION: number }>();
+  return { ...real, get RULES_VERSION() { return held.rules || real.RULES_VERSION; } };
+});
 import { createCareer, fullSeason } from './helpers';
 import { twoLeagueCareer } from '../src/sim/fixtures';
 import { serialize } from '../src/sim/save';
 import type { GameState } from '../src/sim/types';
 
-const FILE = 'tests/fixtures/late-career-parity.json';
-// Re-recorded for rules 14; with the rules held at 13 the earlier hashes still matched. Schema numbers are replaced so
+/** RULES=13 plays under those rules against what the last build on them recorded (`1161f82`), which is never recorded again. */
+const FILE = `tests/fixtures/late-career-parity${process.env.RULES ? `-rules${process.env.RULES}` : ''}.json`;
+// Re-recorded for rules 14; RULES=13 checks the earlier hashes. Schema numbers are replaced so
 // that a later schema-only change does not move them.
-const hash = (s: GameState) => createHash('sha256').update(serialize(s).replace(/"schema":(20)?19,"rules":14,/, (_, world) => `"schema":${world ? 1008 : 16},"rules":11,`)
+const hash = (s: GameState) => createHash('sha256').update(serialize(s).replace(/"schema":(20)?19,"rules":1[34],/, (_, world) => `"schema":${world ? 1008 : 16},"rules":11,`)
   .replace('Only you can move players across: contracted seniors there can be bought.', 'Nobody can move between the two.')).digest('hex').slice(0, 24);
 
 test('two-league and 25-year careers are unchanged', () => {
@@ -26,6 +32,6 @@ test('two-league and 25-year careers are unchanged', () => {
       }
     }
   }
-  if (process.env.PARITY === 'record') writeFileSync(FILE, `${JSON.stringify(now, null, 2)}\n`);
+  if (process.env.PARITY === 'record' && !process.env.RULES) writeFileSync(FILE, `${JSON.stringify(now, null, 2)}\n`);
   expect(now).toEqual(JSON.parse(readFileSync(FILE, 'utf8')));
 });

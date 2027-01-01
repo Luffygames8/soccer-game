@@ -361,7 +361,7 @@ function signBackup(s: GameState, clubId: string, window: 0 | 1, league: Marks):
 }
 
 export interface PublicInterest {
-  id: string; clubId: string; role: Role; reason: Exclude<Interest['reason'], 'depth'>; day: number;
+  id: string; clubId: string; role: Role; reason: Exclude<Interest['reason'], 'depth'> | 'cover'; day: number;
   status: 'looking' | 'offer' | 'signed' | 'no agreement';
   /** Named only once there is an offer or a signing to see. */
   personId: string | null;
@@ -370,7 +370,7 @@ export interface PublicInterest {
 /**
  * What anyone can read about other clubs' business this season, newest first. Why talks failed and who was
  * merely considered are not public: both follow a club's private judgement. Nor is a search for a backup, which would say
- * how far a club's second choice is behind its first: only the signing is, as cover.
+ * how far a club's second choice is behind its first: only the signing is, as made for cover.
  */
 export function publicInterest(s: GameState): PublicInterest[] {
   return (s.interest ?? []).filter((x) => x.season === s.season && (x.reason !== 'depth' || x.status === 'signed')).map((x): PublicInterest => {
@@ -378,6 +378,6 @@ export function publicInterest(s: GameState): PublicInterest[] {
     const bid = x.status === 'bid' ? s.bids.find((b) => b.buyer === x.clubId && b.personId === x.personId && b.day === x.day)?.status : undefined;
     const status = x.status === 'watching' ? 'looking' : x.status === 'signed' || bid === 'completed' ? 'signed'
       : x.status === 'bid' && (bid === 'open' || bid === 'agreed') ? 'offer' : 'no agreement';
-    return { id: x.id, clubId: x.clubId, role: x.role, reason: x.reason === 'depth' ? 'gap' : x.reason, day: x.day, status, personId: status === 'offer' || status === 'signed' ? x.personId : null };
+    return { id: x.id, clubId: x.clubId, role: x.role, reason: x.reason === 'depth' ? 'cover' : x.reason, day: x.day, status, personId: status === 'offer' || status === 'signed' ? x.personId : null };
   }).sort((a, b) => b.day - a.day || a.id.localeCompare(b.id));
 }

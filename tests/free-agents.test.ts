@@ -1,7 +1,7 @@
 // Rules 14: an academy record counts when a club judges a player, clubs look for backups among players without a club,
 // and the manager's list of released players shows only what he could know.
 import { expect, test } from 'vitest';
-import { createCareer, fullSeason, fullSeasonEnd, must, playMatch } from './helpers';
+import { createCareer, dispatch, fullSeason, fullSeasonEnd, must, playMatch } from './helpers';
 import { NAMES } from '../src/sim/data';
 import { judge, publicFacts, publicView, yardstick } from '../src/sim/evidence';
 import { age } from '../src/sim/ratings';
@@ -10,7 +10,7 @@ import { LEADERS, releasedPlayers } from '../src/sim/released';
 import { RECRUIT, YEAR } from '../src/sim/rules';
 import { parseSave, serialize } from '../src/sim/save';
 import { nextFixture } from '../src/sim/season';
-import { discover } from '../src/sim/scout';
+import { assign, completeAssignments, discover, scoutFee } from '../src/sim/scout';
 import { members } from '../src/sim/squad';
 import type { GameState, Person } from '../src/sim/types';
 import { youthLeaders } from '../src/sim/youth';
@@ -100,7 +100,7 @@ test('a club without a second striker signs one who did well in an academy, and 
   expect([got.clubId, got.squad]).toEqual([c, 'senior']);
   expect(s.transfers.find((t) => t.personId === got.id)?.from ?? null).toBeNull();
   // The news is the signing, as cover: not that the second choice was far behind.
-  expect(publicInterest(s).find((x) => x.id === row!.id)).toMatchObject({ reason: 'gap', status: 'signed', personId: got.id });
+  expect(publicInterest(s).find((x) => x.id === row!.id)).toMatchObject({ reason: 'cover', status: 'signed', personId: got.id });
   expect(publicInterest({ ...s, interest: [{ ...row!, status: 'walked', walk: 'wages' }] })).toEqual([]);
   const saved = { ...base, interest: [{ ...row!, season: base.season, day: base.day, id: `${base.season}:0:${c}:ST`, status: 'signed' as const }] };
   expect(parseSave(serialize(saved)).interest).toEqual(saved.interest);
@@ -185,4 +185,54 @@ test('the keeper study: a file opened a season after the decision is not taken f
   log.seasonStart(s);
   expect(log.of(s.season, p.id)).toEqual({ file: false, fileLater: [false, true] });
   expect(log.of(s.season, q.id)).toEqual({ file: true, fileLater: [true, true] });
+});
+
+/** Another club's graduate the manager has no reason to know of, and the same career with a desk in his region. */
+function unknown(): { s: GameState; desk: GameState; p: Person } {
+  const s = structuredClone(base), listed = new Set(releasedPlayers(s).map((x) => x.p.id));
+  const p = graduates(s).find((x) => !listed.has(x.id) && NAMES[x.nat].region === 'Iberia')!;
+  const built = must(s, { type: 'project', kind: 'desk', region: 'Iberia' });
+  return { s, desk: { ...built, day: built.day + YEAR }, p };
+}
+
+test('a manager with a desk finds, watches, passes on and takes up a released player; without one he is not listed', () => {
+  const { s, desk, p } = unknown();
+  expect(releasedPlayers(s).some((x) => x.p.id === p.id)).toBe(false);
+  expect(releasedPlayers(desk).find((x) => x.p.id === p.id)?.why).toBe('desk');
+  let t = structuredClone({ ...desk, day: s.day });
+  // Watching him costs what watching anyone costs, once.
+  const fee = scoutFee(t, p.id), cash = t.clubs[t.userClub].cash, paid = t.txns.length;
+  expect(fee).toBeGreaterThan(0);
+  t = must(t, { type: 'scout', scoutId: t.scouts[0].id, personId: p.id, region: null, watch: true });
+  expect(cash - t.clubs[t.userClub].cash).toBe(fee);
+  expect(t.txns.slice(paid).map((x) => [x.kind, x.amount])).toEqual([['scouting', -fee]]);
+  expect(releasedPlayers(t).find((x) => x.p.id === p.id)?.why).toBe('report');
+  // Passing takes him off this list and keeps the report; taking him up again puts him back.
+  const file = t.dossiers[p.id].observations.length;
+  t = must(t, { type: 'pass', personId: p.id });
+  expect(t.assignments).toEqual([]);
+  expect(releasedPlayers(t).some((x) => x.p.id === p.id)).toBe(false);
+  t = must(t, { type: 'reopen', personId: p.id });
+  expect(releasedPlayers(t).find((x) => x.p.id === p.id)?.why).toBe('report');
+  expect(t.dossiers[p.id].observations).toHaveLength(file);
+  expect(parseSave(serialize(t)).dossiers[p.id]).toEqual(t.dossiers[p.id]);
+});
+
+test('a rival can sign him while he is being watched: the watch goes on, the report stays and the manager is told once', () => {
+  const { s, c, p } = thin();
+  // Anyone else for the place is out of the way.
+  for (const x of Object.values(s.people)) if (x.squad === 'free' && x.role === 'ST' && x.id !== p.id) x.squad = 'departed';
+  discover(s, p.id);
+  assign(s, s.scouts[0].id, p.id, null, true);
+  const estimate = structuredClone(s.dossiers[p.id].estimate);
+  recruitDay(s);
+  expect(p.clubId).toBe(c);
+  expect(releasedPlayers(s).some((x) => x.p.id === p.id)).toBe(false);
+  expect(s.dossiers[p.id].estimate).toEqual(estimate);
+  expect(s.inbox.filter((x) => x.title.endsWith('signed elsewhere') && x.link === `scout:${p.id}`)).toHaveLength(1);
+  // Now a contracted senior, so the watch carries on as it would for any other club's player.
+  completeAssignments(s);
+  expect(s.assignments.some((a) => a.personId === p.id)).toBe(true);
+  // The manager can no longer sign him as a free man.
+  expect(dispatch({ ...s, day: s.day }, { type: 'signTrial', personId: p.id, to: 'senior', wage: 1_000_000 }).error).toBeTruthy();
 });
