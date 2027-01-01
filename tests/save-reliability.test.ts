@@ -41,7 +41,7 @@ test('a change is with the browser before anything is awaited, and quick ones la
   const put = vi.spyOn(IDBObjectStore.prototype, 'put');
   const second = writeCareer(b), third = writeCareer(c);
   // A reload here loses neither.
-  expect(put.mock.calls.map((x) => x[1])).toEqual([`pending:${SCHEMA}`, `pending:${SCHEMA}`]);
+  expect(put.mock.calls.map((x) => x[1])).toEqual([`pending:${SCHEMA}`, `base:${SCHEMA}`, `pending:${SCHEMA}`, `base:${SCHEMA}`]);
   put.mockRestore();
   await Promise.all([third, second]);
   expect(await raw()).toEqual({ current: serialize(c), backup: serialize(b) });
@@ -158,6 +158,48 @@ test('a stale tab whose two quick changes stop one another is refused too', asyn
   const one = stale.writeCareer(c), two = stale.writeCareer(c);
   await expect(two).rejects.toThrow('Another tab has saved');
   await one.catch(() => {});
+  expect(await raw()).toEqual({ current: serialize(b), backup: serialize(a) });
+});
+
+/** Let a write park its change, then lose the page before anything else is done with it. */
+function leaveAfterParking() {
+  const real = IDBObjectStore.prototype.getAllKeys;
+  vi.spyOn(IDBObjectStore.prototype, 'getAllKeys').mockImplementationOnce(function (this: IDBObjectStore) {
+    const asked = real.call(this);
+    this.transaction.abort();
+    return asked;
+  });
+}
+
+test('a stale tab reloaded before it was refused does not bring its change back over the other save', async () => {
+  const [a, b] = three();
+  // The same revision as b, and a different save.
+  const c = must(a, { type: 'tactics', formation: a.clubs[a.userClub].formation, approach: 'defend' });
+  expect(c.rev).toBe(b.rev);
+  await writeCareer(a);
+  const first = await tab(), second = await tab();
+  await first.loadCareer();
+  await second.loadCareer();
+  await first.writeCareer(b);
+  leaveAfterParking();
+  await expect(second.writeCareer(c)).rejects.toThrow();
+  expect((await raw())[`pending:${SCHEMA}`]).toBe(serialize(c));
+  const opened = await (await tab()).loadCareer();
+  expect(serialize(opened.state!)).toBe(serialize(b));
+  expect(opened.warning).toMatch('out-of-date tab');
+  expect(await raw()).toEqual({ current: serialize(b), backup: serialize(a) });
+});
+
+test('a change parked over the save it was made on is still finished', async () => {
+  const [a, b] = three();
+  await writeCareer(a);
+  const only = await tab();
+  await only.loadCareer();
+  leaveAfterParking();
+  await expect(only.writeCareer(b)).rejects.toThrow();
+  const opened = await (await tab()).loadCareer();
+  expect(serialize(opened.state!)).toBe(serialize(b));
+  expect(opened.warning).toBeNull();
   expect(await raw()).toEqual({ current: serialize(b), backup: serialize(a) });
 });
 

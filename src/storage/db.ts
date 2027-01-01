@@ -18,9 +18,15 @@ const trusted: Partial<Record<Store, string>> = {};
 /**
  * The current save as this session last knew it, so that another tab's save is noticed and not written over.
  * `text` is undefined when there was no save yet. Unset until this session has read or written the store.
+ *
+ * `stamp` is a mark of its own, stored beside each current save: two tabs can make different saves with the same
+ * revision. It is null for a save from before stamps, and for no save.
  */
-const known: Partial<Record<Store, { factory: IDBFactory; text: string | undefined }>> = {};
-const remember = (which: Store, text: string | undefined) => { known[which] = { factory: indexedDB, text }; };
+type Seen = { factory: IDBFactory; text: string | undefined; stamp: string | null };
+const known: Partial<Record<Store, Seen>> = {};
+const remember = (which: Store, text: string | undefined, stamp: string | null) => { known[which] = { factory: indexedDB, text, stamp }; };
+const seenBy = (which: Store): Seen | undefined => (known[which]?.factory === indexedDB ? known[which] : undefined);
+const newStamp = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 /** Another tab has saved since this one last read or wrote: writing now would throw that save away. */
 export class OtherTabError extends Error {
@@ -28,7 +34,7 @@ export class OtherTabError extends Error {
 }
 
 /** The change still being made current, which the next one takes over. `stop` gives back its text if it was in time. */
-const inFlight: Partial<Record<Store, { stop: () => string | undefined }>> = {};
+const inFlight: Partial<Record<Store, { stamp: string; stop: () => string | undefined }>> = {};
 
 /**
  * One connection per store, kept. With it ready, a write starts its transaction in the same task as the change
@@ -98,20 +104,33 @@ function claimed(text: string | undefined): number {
   } catch { return 0; }
 }
 
-type Parked = { key: string; version: number; text: string };
+/** `on`: the stamps of the saves a parked change may go over. Absent when the page that parked it did not say. */
+type Parked = { key: string; version: number; text: string; on?: (string | null)[] };
+
+/** The record beside a parked change that says what it was made on. */
+const baseKey = (key: string) => key.replace('pending', 'base');
+
+/** What that record says, if it is about this text and not one parked under the same key since. */
+function madeOn(record: unknown, text: string): (string | null)[] | undefined {
+  try {
+    const { on, length } = JSON.parse(record as string) as { on: (string | null)[]; length: number };
+    return length === text.length && Array.isArray(on) ? on : undefined;
+  } catch { return undefined; }
+}
 
 /**
  * Ask for every parked change. The answer can be read from any request made after this one has succeeded.
  * `pending` with no version is what an earlier trial build wrote: its own text says which version it is.
  */
 function parkedIn(store: IDBObjectStore, then: () => void): () => Parked[] {
-  let asked: { key: string; req: IDBRequest }[] = [];
+  let asked: { key: string; req: IDBRequest; base: IDBRequest }[] = [];
   const keys = store.getAllKeys();
   keys.onsuccess = () => {
-    asked = keys.result.map(String).filter((k) => /^pending(:\d+)?$/.test(k)).map((key) => ({ key, req: store.get(key) }));
+    asked = keys.result.map(String).filter((k) => /^pending(:\d+)?$/.test(k))
+      .map((key) => ({ key, base: store.get(baseKey(key)), req: store.get(key) }));
     then();
   };
-  return () => asked.map(({ key, req }) => ({ key, version: Number(key.split(':')[1] ?? claimed(req.result)), text: req.result as string }))
+  return () => asked.map(({ key, req, base }) => ({ key, version: Number(key.split(':')[1] ?? claimed(req.result)), text: req.result as string, on: madeOn(base.result, req.result as string) }))
     // Newest first, and a versioned one before the unversioned.
     .sort((a, b) => b.version - a.version || b.key.length - a.key.length);
 }
@@ -128,49 +147,63 @@ function follows(text: string, current: string): boolean {
  * The parked change that may still become the current save: whole, and not from an older version than the saves
  * already there, so that one left by a page a later build has since overtaken is not recovered. The unversioned
  * `pending` of an earlier trial build may have been passed over by saves of its own version, which never cleared
- * it, so it is recovered only when it is further on than the current save.
+ * it, so it is recovered only when it is further on than the current save. Nor is a change that was made on a
+ * save another tab has since replaced: see `overtaken`.
  */
-function recoverable(which: Store, parked: Parked[], current: string | undefined, backup: string | undefined): string | undefined {
+function recoverable(which: Store, parked: Parked[], current: string | undefined, backup: string | undefined, stamp: string | null): string | undefined {
   const floor = Math.max(claimed(current), claimed(backup));
-  return parked.find((x) => x.version >= floor && inspect(which, x.text) === 'valid'
+  return parked.find((x) => x.version >= floor && inspect(which, x.text) === 'valid' && !overtaken(which, x, current, stamp)
     && (x.key !== 'pending' || current === undefined || follows(x.text, current)))?.text;
+}
+
+/** Whether another save has taken the place of the one this change was made on. A damaged save takes no place. */
+function overtaken(which: Store, x: Parked, current: string | undefined, stamp: string | null): boolean {
+  return x.on !== undefined && inspect(which, current) === 'valid' && !x.on.includes(stamp);
 }
 
 /**
  * The change goes to a place of its own, put and committed with no answer awaited: a reload that follows at once
  * cannot stop it, and nothing already stored is touched. `promote` then makes it the current save.
  */
-function park(db: IDBDatabase, which: Store, text: string): void {
+function park(db: IDBDatabase, which: Store, text: string, on: (string | null)[] | undefined): void {
   const tx = db.transaction(STORE, 'readwrite');
-  tx.objectStore(STORE).put(text, parkedKey(which));
+  const store = tx.objectStore(STORE);
+  store.put(text, parkedKey(which));
+  if (on) store.put(JSON.stringify({ on, length: text.length }), baseKey(parkedKey(which)));
+  else store.delete(baseKey(parkedKey(which)));
   tx.commit?.();
 }
 
 /**
  * Current save and previous save change in one transaction: both or neither. What is there is read first: only a
  * save that passes validation becomes the backup, a damaged one is set aside, and nothing is written over a save,
- * current or parked, from a newer version of the game. Without `text`, finishes a change an earlier page parked.
+ * current or parked, from a newer version of the game. Without `write`, finishes a change an earlier page parked.
  *
  * A later change stops this one: the next park cannot start while this transaction holds the store, and a reload
  * in that time would lose it. `passed` is the change stopped that way, and is the previous save for this one.
- * Resolves false when stopped, with nothing written here.
+ * Resolves 'stopped' with nothing written here, and 'overtaken' when a parked change was dropped because another
+ * tab's save had taken the place of the one it was made on.
  */
-function promote(db: IDBDatabase, which: Store, text?: string, passed?: string): Promise<boolean> {
+function promote(db: IDBDatabase, which: Store, write?: { text: string; stamp: string; passed?: string }): Promise<'done' | 'stopped' | 'overtaken'> {
+  const text = write?.text, passed = write?.passed;
   const tx = db.transaction(STORE, 'readwrite');
   const store = tx.objectStore(STORE);
   let refused: Error | null = null;
   const refuse = () => { refused = new NewerSaveError('A newer version of the game has saved this career. Reload to update.'); };
-  const seen = known[which]?.factory === indexedDB ? known[which] : undefined;
-  let written: string | undefined;
+  const seen = seenBy(which);
+  let written: { text: string; stamp: string } | undefined;
+  let dropped = false;
   const parked = parkedIn(store, () => {
-    const prior = store.get('current'), behind = store.get('backup');
+    const prior = store.get('current'), mark = store.get('stamp'), behind = store.get('backup');
     behind.onsuccess = () => {
       const current = prior.result as string | undefined;
       const left = parked();
       if (left.some((x) => x.version > own(which))) return refuse();
-      const next = text ?? recoverable(which, left, current, behind.result);
+      const stamp = (mark.result as string | undefined) ?? null;
+      const next = text ?? recoverable(which, left, current, behind.result, stamp);
       const found = inspect(which, current);
-      for (const x of left) store.delete(x.key);
+      for (const x of left) { store.delete(x.key); store.delete(baseKey(x.key)); }
+      dropped = text === undefined && next === undefined && left.some((x) => overtaken(which, x, current, stamp));
       if (found === 'newer') return refuse();
       // A change of this session's own must go over a save it knows. Its own parked copy is dropped above, so that
       // the refused change is not recovered over the other tab's save either. `passed` may have just got there.
@@ -180,22 +213,23 @@ function promote(db: IDBDatabase, which: Store, text?: string, passed?: string):
       const previous = passed ?? (found === 'valid' ? current : undefined);
       if (previous !== undefined) store.put(previous, 'backup');
       if (found === 'damaged') store.put(current, 'damaged');
+      written = { text: next, stamp: write?.stamp ?? newStamp() };
       store.put(next, 'current');
-      written = next;
+      store.put(written.stamp, 'stamp');
     };
   });
   let stopped = false;
-  if (text !== undefined) {
-    inFlight[which] = { stop: () => {
+  if (write) {
+    inFlight[which] = { stamp: write.stamp, stop: () => {
       // Throws once the transaction is committing or over, and then there is nothing to take over.
       try { tx.abort(); } catch { return undefined; }
       stopped = true;
-      return text;
+      return write.text;
     } };
   }
-  tx.addEventListener('complete', () => { if (written !== undefined) remember(which, written); });
-  return committed(tx, () => refused).then(() => true, (e) => {
-    if (stopped && !refused) return false;
+  tx.addEventListener('complete', () => { if (written) remember(which, written.text, written.stamp); });
+  return committed(tx, () => refused).then(() => (dropped ? 'overtaken' as const : 'done' as const), (e) => {
+    if (stopped && !refused) return 'stopped' as const;
     throw e;
   });
 }
@@ -205,29 +239,33 @@ export async function writeCareer(state: GameState): Promise<void> {
   // Never store what a reload would refuse: the last good save and its backup stay as they are.
   parseSave(text);
   const which = storeFor(state);
-  let current: boolean;
+  const stamp = newStamp();
+  let outcome: Awaited<ReturnType<typeof promote>>;
   try {
-    current = await connected(which, (db) => {
-      const passed = inFlight[which]?.stop();
-      park(db, which, text);
-      return promote(db, which, text, passed);
+    outcome = await connected(which, (db) => {
+      const ahead = inFlight[which], seen = seenBy(which);
+      // What this change may go over: the save this session knows, or its own earlier change if that got there.
+      const on = seen && [seen.stamp, ...(ahead ? [ahead.stamp] : [])];
+      const passed = ahead?.stop();
+      park(db, which, text, on);
+      return promote(db, which, { text, stamp, passed });
     });
   } catch (e) {
     // The connection may be what failed, without saying so: the next try opens a fresh one.
     if (!(e instanceof NewerSaveError) && !(e instanceof OtherTabError)) drop(which, links[which]);
     throw e;
   }
-  if (current) trusted[which] = text;
+  if (outcome !== 'stopped') trusted[which] = text;
 }
 
 /** Both saves and every parked change, read together in one transaction. */
-function pair(which: Store): Promise<{ current?: string; backup?: string; parked: Parked[] }> {
+function pair(which: Store): Promise<{ current?: string; backup?: string; stamp: string | null; parked: Parked[] }> {
   return connected(which, (db) => {
     const tx = db.transaction(STORE);
     const store = tx.objectStore(STORE);
-    const current = store.get('current'), backup = store.get('backup');
+    const current = store.get('current'), backup = store.get('backup'), mark = store.get('stamp');
     const parked = parkedIn(store, () => {});
-    return committed(tx).then(() => ({ current: current.result, backup: backup.result, parked: parked() }));
+    return committed(tx).then(() => ({ current: current.result, backup: backup.result, stamp: mark.result ?? null, parked: parked() }));
   });
 }
 
@@ -243,23 +281,26 @@ export async function rawCareer(which: Store = 'career'): Promise<string | null>
  * `unsaved` says that what was opened is such a change and it still could not be made the current save.
  */
 export async function loadCareer(which: Store = 'career'): Promise<{ state: GameState | null; warning: string | null; unsaved?: boolean }> {
-  let { current, backup, parked } = await pair(which);
-  remember(which, current);
+  let { current, backup, stamp, parked } = await pair(which);
+  remember(which, current, stamp);
+  let overwritten: string | null = null;
   if (parked.length) {
     // A newer version's parked change is left exactly where it is, like a newer current save.
     if (parked.some((x) => x.version > own(which))) throw new NewerSaveError('A newer version of the game has saved this career. Reload to update.');
     // A newer current save refuses this and is reported below; any other failure leaves the change parked.
-    await connected(which, (db) => promote(db, which)).catch(() => false);
-    ({ current, backup, parked } = await pair(which));
-    remember(which, current);
-    const waiting = inspect(which, current) === 'newer' ? undefined : recoverable(which, parked, current, backup);
+    await connected(which, (db) => promote(db, which)).then((outcome) => {
+      if (outcome === 'overtaken') overwritten = 'A change made in an out-of-date tab was not kept. This is the save the other tab made.';
+    }, () => {});
+    ({ current, backup, stamp, parked } = await pair(which));
+    remember(which, current, stamp);
+    const waiting = inspect(which, current) === 'newer' ? undefined : recoverable(which, parked, current, backup, stamp);
     if (waiting !== undefined) return { state: parseSave(waiting), warning: 'Your last change is not saved yet.', unsaved: true };
   }
   if (current === undefined) return { state: null, warning: null };
   try {
     const state = parseSave(current);
     trusted[which] = current;
-    return { state, warning: null };
+    return { state, warning: overwritten };
   } catch (e) {
     // A newer save must be left alone rather than replaced with the older backup.
     if (backup !== undefined && !(e instanceof NewerSaveError)) {
