@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createCareer, dispatch, type Command } from '../sim/commands';
 import type { GameState } from '../sim/types';
 import { NewerSaveError, SaveError } from '../sim/save';
-import { loadCareer, rawCareer, resetTestWorld, writeCareer, type Store } from '../storage/db';
+import { loadCareer, OtherTabError, rawCareer, resetTestWorld, writeCareer, type Store } from '../storage/db';
 import { twoLeagueCareer } from '../sim/fixtures';
 import { ClubView } from './ClubView';
 import { DressingRoom } from './DressingRoom';
@@ -81,7 +81,7 @@ export function App() {
     setSaving({ status: 'pending' });
     writeCareer(next).then(() => { if (n === writes.current) setSaving({ status: 'saved' }); }, (e) => {
       if (n === writes.current) setSaving({
-        status: 'failed', why: e instanceof NewerSaveError ? e.message
+        status: 'failed', why: e instanceof NewerSaveError || e instanceof OtherTabError ? e.message
           : e instanceof SaveError ? `Not saved (${e.message}). Your last good save is kept; reload to return to it.`
             : 'Could not save on this device. Export your career from Club settings.',
       });

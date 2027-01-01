@@ -127,6 +127,50 @@ test('a newer version saving between the two changes is not written over', async
   expect((await raw())[`pending:${SCHEMA + 1}`]).toBe(newer);
 });
 
+/** A second tab: the same store through its own copy of the storage module. */
+async function tab() {
+  vi.resetModules();
+  return await import('../src/storage/db');
+}
+
+test('a stale tab is told, and does not write over what another tab saved', async () => {
+  const [a, b, c] = three();
+  await writeCareer(a);
+  const first = await tab(), second = await tab();
+  await first.loadCareer();
+  await second.loadCareer();
+  await first.writeCareer(b);
+  await expect(second.writeCareer(c)).rejects.toThrow('Another tab has saved');
+  expect(await raw()).toEqual({ current: serialize(b), backup: serialize(a) });
+  // Trying again is refused again; a reload reads the other tab's save and carries on from it.
+  await expect(second.writeCareer(c)).rejects.toThrow('Another tab has saved');
+  await second.loadCareer();
+  await second.writeCareer(c);
+  expect(await raw()).toEqual({ current: serialize(c), backup: serialize(b) });
+});
+
+test('a stale tab whose two quick changes stop one another is refused too', async () => {
+  const [a, b, c] = three();
+  await writeCareer(a);
+  const stale = await tab();
+  await stale.loadCareer();
+  await writeCareer(b);
+  const one = stale.writeCareer(c), two = stale.writeCareer(c);
+  await expect(two).rejects.toThrow('Another tab has saved');
+  await one.catch(() => {});
+  expect(await raw()).toEqual({ current: serialize(b), backup: serialize(a) });
+});
+
+test('two tabs that both started a new career do not replace one another', async () => {
+  const [a, b] = three();
+  const first = await tab(), second = await tab();
+  await first.loadCareer();
+  await second.loadCareer();
+  await first.writeCareer(a);
+  await expect(second.writeCareer(b)).rejects.toThrow('Another tab has saved');
+  expect((await raw()).current).toBe(serialize(a));
+});
+
 test('a change left unfinished is finished when the career is next opened', async () => {
   const [a, b] = three();
   await writeCareer(a);

@@ -17,7 +17,7 @@ const ages=(process.env.AGES??'30,45,60').split(',').map(Number).sort((a,b)=>a-b
 const out='tools/review/reports', url=`http://127.0.0.1:${port}/`
 mkdirSync(out,{recursive:true})
 mkdirSync('test-output',{recursive:true})
-const rows=[], traces=[]
+const rows=[], traces=[], losses=[]
 /** Problems and timings are printed as they happen, so that a run which is cut off still says where it was. */
 const problems={found:[],push(what){this.found.push(what);console.log('  problem: '+what)}}
 /** Nothing in the browser may wait for ever: a page asked about storage that has died never answers. */
@@ -164,7 +164,7 @@ async function check(engine,{age,text}){
   const step=async(name,body)=>{
     if(process.env.ONLY&&process.env.ONLY!==name)return
     const from=Date.now()
-    try{await within(150_000,name,body(name));console.log(`  ${tag}, ${age} seasons, ${name}: ${Math.round((Date.now()-from)/1000)} s`)}catch(e){
+    try{await within(150_000*Math.ceil(Number(process.env.TRIES??6)/6),name,body(name));console.log(`  ${tag}, ${age} seasons, ${name}: ${Math.round((Date.now()-from)/1000)} s`)}catch(e){
       fault(name,'could not finish: '+e.message.split('\n').slice(0,3).join(' ')+(/aged\.mjs:(\d+)/.exec(e.stack.split('\n').filter(l=>l.includes('aged.mjs')).join(' '))?.[0]??''))
       await within(5_000,'picture',page.screenshot({path:`${out}/${tag}-aged-${age}-failure.png`})).catch(()=>{})
       rmSync(join(dir,'filler'),{force:true})
@@ -184,6 +184,8 @@ async function check(engine,{age,text}){
     row.openMs=median(opening)
     if((await records()).current!==text)fault('open','opening the career changed it')
     await plan()
+    // A slower processor, as on the busy machines where a loss has been seen. Chromium only.
+    if(process.env.SLOW&&engine===chromium)await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate',{rate:Number(process.env.SLOW)})
     before=parts(text,person)
     await page.locator('nav').getByRole('button',{name:'Home',exact:true}).tap()
     const club=await page.locator('.clubbar').innerText()
@@ -222,7 +224,7 @@ async function check(engine,{age,text}){
      * Saved is a false promise, one lost while it said Saving is a change the browser dropped.
      */
     const reloads=(label,quick,traced=false)=>step(label,async name=>{
-      const lost=[], tries=6
+      const lost=[], tries=Number(process.env.TRIES??6)
       for(let i=0;i<tries;i++){
         const n=i%3+1, first=n%3+1
         await page.evaluate(traced=>{localStorage.removeItem('trace');if(traced)sessionStorage.setItem('trace','1')},traced)
@@ -236,7 +238,13 @@ async function check(engine,{age,text}){
         const kept=f===families[n]
         if(traced)traces.push({engine:tag,seasons:age,seed,step:name,try:i+1,kept,screenShowedNewest:shown===n,lines:before_})
         if(traced&&(!kept||process.env.TRACE==='all'))console.log(`  trace, ${tag}, ${age} seasons, ${name}, try ${i+1}, ${kept?'kept':'LOST'}, newest on screen at leaving: ${shown===n}\n    ${before_.join(' | ')}`)
-        if(!kept)lost.push(`${quick&&f===families[first]?'the change before it is stored':'an older change is stored'}, screen said ${left}`)
+        if(!kept)lost.push(`${quick&&f===families[first]?'the change before it is stored':'an older change is stored'}, ${shown===n?'newest choice on screen':'newest choice NOT on screen'}, screen said ${left}`)
+        // What was on screen as the page went tells a tap that never landed from a change the browser dropped.
+        if(!kept){
+          const screen=shown===n?'the newest choice was on screen':quick&&shown===first?'the screen still showed the first choice':'the screen showed neither choice'
+          losses.push({engine:tag,seasons:age,seed,step:name,try:i+1,wanted:n,shown,left})
+          console.log(`  lost, ${tag}, ${age} seasons, ${name}, try ${i+1}: ${screen}, save mark ${left}`)
+        }
         same(name,now.current);same(name,now.backup,'the backup')
         await plan()
         await until('saved')
@@ -386,7 +394,7 @@ try{
   if(ran){const careers=await grow();console.log(`Careers ready: ${careers.map(c=>`${c.age} seasons, ${mb(bytes(c.text))} MB`).join('; ')}`);for(const engine of engines)for(const career of careers)await within(900_000,`${engine.name()}, ${career.age} seasons`,check(engine,career)).catch(e=>problems.push(e.stack.split('\n').slice(0,3).join(' ')))}
 }catch(e){problems.push('stopped: '+e.stack)}
 finally{await new Promise(done=>server.httpServer.close(done))}
-writeFileSync(out+'/aged.json',JSON.stringify({seed,problems:problems.found,rows,traces},null,2))
+writeFileSync(out+'/aged.json',JSON.stringify({seed,problems:problems.found,rows,losses,traces},null,2))
 if(problems.found.length){console.error('FAIL\n  '+problems.found.join('\n  '));process.exitCode=1}
 else if(!ran)console.log('NOT RUN: this build does not mark a change as saved, so it is from before the save fix')
 else console.log(`PASS: careers of ${ages.join(', ')} seasons, ${engines.map(e=>e.name()).join(' and ')}`)

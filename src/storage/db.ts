@@ -15,6 +15,18 @@ const parkedKey = (which: Store) => `pending:${own(which)}`;
 /** The save this session last read or wrote successfully, so it need not be re-checked on every action. */
 const trusted: Partial<Record<Store, string>> = {};
 
+/**
+ * The current save as this session last knew it, so that another tab's save is noticed and not written over.
+ * `text` is undefined when there was no save yet. Unset until this session has read or written the store.
+ */
+const known: Partial<Record<Store, { factory: IDBFactory; text: string | undefined }>> = {};
+const remember = (which: Store, text: string | undefined) => { known[which] = { factory: indexedDB, text }; };
+
+/** Another tab has saved since this one last read or wrote: writing now would throw that save away. */
+export class OtherTabError extends Error {
+  constructor() { super('Another tab has saved this career since this one read it. Reload to continue from that save.'); }
+}
+
 /** The change still being made current, which the next one takes over. `stop` gives back its text if it was in time. */
 const inFlight: Partial<Record<Store, { stop: () => string | undefined }>> = {};
 
@@ -148,6 +160,8 @@ function promote(db: IDBDatabase, which: Store, text?: string, passed?: string):
   const store = tx.objectStore(STORE);
   let refused: Error | null = null;
   const refuse = () => { refused = new NewerSaveError('A newer version of the game has saved this career. Reload to update.'); };
+  const seen = known[which]?.factory === indexedDB ? known[which] : undefined;
+  let written: string | undefined;
   const parked = parkedIn(store, () => {
     const prior = store.get('current'), behind = store.get('backup');
     behind.onsuccess = () => {
@@ -158,11 +172,16 @@ function promote(db: IDBDatabase, which: Store, text?: string, passed?: string):
       const found = inspect(which, current);
       for (const x of left) store.delete(x.key);
       if (found === 'newer') return refuse();
+      // A change of this session's own must go over a save it knows. Its own parked copy is dropped above, so that
+      // the refused change is not recovered over the other tab's save either. `passed` may have just got there.
+      if (text !== undefined && seen && found === 'valid' && current !== seen.text && current !== passed
+        && current !== known[which]?.text) { refused = new OtherTabError(); return; }
       if (next === undefined) return;
       const previous = passed ?? (found === 'valid' ? current : undefined);
       if (previous !== undefined) store.put(previous, 'backup');
       if (found === 'damaged') store.put(current, 'damaged');
       store.put(next, 'current');
+      written = next;
     };
   });
   let stopped = false;
@@ -174,6 +193,7 @@ function promote(db: IDBDatabase, which: Store, text?: string, passed?: string):
       return text;
     } };
   }
+  tx.addEventListener('complete', () => { if (written !== undefined) remember(which, written); });
   return committed(tx, () => refused).then(() => true, (e) => {
     if (stopped && !refused) return false;
     throw e;
@@ -194,7 +214,7 @@ export async function writeCareer(state: GameState): Promise<void> {
     });
   } catch (e) {
     // The connection may be what failed, without saying so: the next try opens a fresh one.
-    if (!(e instanceof NewerSaveError)) drop(which, links[which]);
+    if (!(e instanceof NewerSaveError) && !(e instanceof OtherTabError)) drop(which, links[which]);
     throw e;
   }
   if (current) trusted[which] = text;
@@ -224,12 +244,14 @@ export async function rawCareer(which: Store = 'career'): Promise<string | null>
  */
 export async function loadCareer(which: Store = 'career'): Promise<{ state: GameState | null; warning: string | null; unsaved?: boolean }> {
   let { current, backup, parked } = await pair(which);
+  remember(which, current);
   if (parked.length) {
     // A newer version's parked change is left exactly where it is, like a newer current save.
     if (parked.some((x) => x.version > own(which))) throw new NewerSaveError('A newer version of the game has saved this career. Reload to update.');
     // A newer current save refuses this and is reported below; any other failure leaves the change parked.
     await connected(which, (db) => promote(db, which)).catch(() => false);
     ({ current, backup, parked } = await pair(which));
+    remember(which, current);
     const waiting = inspect(which, current) === 'newer' ? undefined : recoverable(which, parked, current, backup);
     if (waiting !== undefined) return { state: parseSave(waiting), warning: 'Your last change is not saved yet.', unsaved: true };
   }
@@ -252,7 +274,7 @@ export function resetTestWorld(): Promise<void> {
   drop('two-league', links['two-league']);
   return new Promise((resolve, reject) => {
     const req = indexedDB.deleteDatabase(DB['two-league']);
-    req.onsuccess = () => { delete trusted['two-league']; resolve(); };
+    req.onsuccess = () => { delete trusted['two-league']; delete known['two-league']; resolve(); };
     req.onerror = () => reject(req.error);
   });
 }
