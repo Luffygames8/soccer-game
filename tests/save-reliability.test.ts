@@ -1,6 +1,6 @@
 // A change survives an immediate reload, and never replaces a newer version's save.
 import 'fake-indexeddb/auto';
-import { IDBDatabase, IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory, IDBObjectStore, IDBTransaction } from 'fake-indexeddb';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createCareer, must } from './helpers';
 import { parseSave, serialize } from '../src/sim/save';
@@ -11,7 +11,7 @@ import { brotliDecompressSync } from 'node:zlib';
 import { SCHEMA } from '../src/sim/generate';
 import type { GameState } from '../src/sim/types';
 
-beforeEach(() => { globalThis.indexedDB = new IDBFactory(); });
+beforeEach(() => { vi.restoreAllMocks(); globalThis.indexedDB = new IDBFactory(); });
 
 type Kept = Record<string, string>;
 /** The store as it is, read past the game. */
@@ -45,6 +45,86 @@ test('a change is with the browser before anything is awaited, and quick ones la
   put.mockRestore();
   await Promise.all([third, second]);
   expect(await raw()).toEqual({ current: serialize(c), backup: serialize(b) });
+});
+
+/** Wait until the store has been asked to write `key`, as it has when the read before it is done. */
+const askedFor = (key: string) => new Promise<void>((resolve) => {
+  const real = IDBObjectStore.prototype.put;
+  const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, at) {
+    if (at === key) { spy.mockRestore(); resolve(); }
+    return real.call(this, value, at);
+  });
+});
+
+test('a later change stops the one still being made current, so its own first write does not wait behind it', async () => {
+  const [a, b, c] = three();
+  await writeCareer(a);
+  const making = askedFor('current');
+  const second = writeCareer(b);
+  await making;
+  const abort = vi.spyOn(IDBTransaction.prototype, 'abort');
+  const third = writeCareer(c);
+  expect(abort).toHaveBeenCalledTimes(1);
+  abort.mockRestore();
+  await Promise.all([second, third]);
+  expect(await raw()).toEqual({ current: serialize(c), backup: serialize(b) });
+});
+
+/** Refuse writes to these keys, which must already hold something, the way a full device does: after the call, not in it. */
+const noRoom = (...keys: string[]) => {
+  const real = IDBObjectStore.prototype.put;
+  return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, at) {
+    return keys.includes(String(at)) ? this.add(value, at) : real.call(this, value, at);
+  });
+};
+/** Save A, start B, and take it over with C while B is still being made current. */
+async function takeOver(before: () => void = () => {}) {
+  const [a, b, c] = three();
+  await writeCareer(a);
+  const making = askedFor('current');
+  const second = writeCareer(b);
+  await making;
+  before();
+  const third = writeCareer(c);
+  return { a, b, c, second, third };
+}
+
+test('interrupted after the later change is parked: it is recovered over the last save that was current', async () => {
+  let full!: ReturnType<typeof noRoom>;
+  // Parked, but never made current, as when the page leaves in between.
+  const { a, c, second, third } = await takeOver(() => { full = noRoom('current'); });
+  await second;
+  await expect(third).rejects.toThrow();
+  full.mockRestore();
+  expect(await raw()).toEqual({ current: serialize(a), [`pending:${SCHEMA}`]: serialize(c) });
+  expect(serialize((await loadCareer()).state!)).toBe(serialize(c));
+  expect(await raw()).toEqual({ current: serialize(c), backup: serialize(a) });
+});
+
+test('the later change cannot even be parked: the stopped one is still there to finish', async () => {
+  let full!: ReturnType<typeof noRoom>;
+  const { a, b, second, third } = await takeOver(() => { full = noRoom('current', `pending:${SCHEMA}`); });
+  await second;
+  await expect(third).rejects.toThrow();
+  full.mockRestore();
+  expect(await raw()).toEqual({ current: serialize(a), [`pending:${SCHEMA}`]: serialize(b) });
+  expect(serialize((await loadCareer()).state!)).toBe(serialize(b));
+  expect(await raw()).toEqual({ current: serialize(b), backup: serialize(a) });
+});
+
+test('a newer version saving between the two changes is not written over', async () => {
+  const newer = newerThan(three()[0]);
+  await raw();
+  const other = await new Promise<IDBDatabase>((resolve) => {
+    const open = indexedDB.open('football-annual', 1);
+    open.onsuccess = () => resolve(open.result);
+  });
+  // Asked for before the later change, so the store takes it first.
+  const { second, third } = await takeOver(() => { other.transaction('career', 'readwrite').objectStore('career').put(newer, `pending:${SCHEMA + 1}`); });
+  await second;
+  await expect(third).rejects.toBeInstanceOf(NewerSaveError);
+  other.close();
+  expect((await raw())[`pending:${SCHEMA + 1}`]).toBe(newer);
 });
 
 test('a change left unfinished is finished when the career is next opened', async () => {
