@@ -190,6 +190,48 @@ test('a stale tab reloaded before it was refused does not bring its change back 
   expect(await raw()).toEqual({ current: serialize(b), backup: serialize(a) });
 });
 
+/** What a build from before parked changes said what they were made on does to save: the two records only. */
+const olderBuildSaves = (text: string, previous: string) => raw((store) => { store.put(previous, 'backup'); store.put(text, 'current'); });
+
+test('a save by a tab running an older build is kept too, though it writes nothing beside the save', async () => {
+  const [a, b] = three();
+  const c = must(a, { type: 'tactics', formation: a.clubs[a.userClub].formation, approach: 'defend' });
+  expect([c.rev, serialize(c) === serialize(b)]).toEqual([b.rev, false]);
+  await writeCareer(a);
+  const newer = await tab();
+  await newer.loadCareer();
+  await olderBuildSaves(serialize(b), serialize(a));
+  leaveAfterParking();
+  await expect(newer.writeCareer(c)).rejects.toThrow();
+  const opened = await (await tab()).loadCareer();
+  expect(serialize(opened.state!)).toBe(serialize(b));
+  expect(opened.warning).toMatch('out-of-date tab');
+  expect(await raw()).toEqual({ current: serialize(b), backup: serialize(a) });
+});
+
+test('saves of one length are told apart by what is in them', async () => {
+  const [a, b] = three();
+  await writeCareer(a);
+  const only = await tab();
+  await only.loadCareer();
+  // Another save of the same revision and length as the one this tab read.
+  const other = serialize(a).replace(/"seed":8/, '"seed":9');
+  expect([other.length, other === serialize(a)]).toEqual([serialize(a).length, false]);
+  await olderBuildSaves(other, serialize(a));
+  leaveAfterParking();
+  await expect(only.writeCareer(b)).rejects.toThrow();
+  await (await tab()).loadCareer().catch(() => {});
+  expect((await raw()).current).toBe(other);
+});
+
+test('a change parked by an older build, which says nothing of what it was made on, is still finished', async () => {
+  const [a, b] = three();
+  await writeCareer(a);
+  await raw((store) => store.put(serialize(b), `pending:${SCHEMA}`));
+  const opened = await (await tab()).loadCareer();
+  expect([serialize(opened.state!), opened.warning]).toEqual([serialize(b), null]);
+});
+
 test('a change parked over the save it was made on is still finished', async () => {
   const [a, b] = three();
   await writeCareer(a);
