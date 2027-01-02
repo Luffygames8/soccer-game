@@ -79,7 +79,9 @@ Every club's ledger added up at every season end in both arms. No computer club 
 ## Trial: clubs misread academy records (not in the game)
 `vitest.misread-trial.config.ts` changes a copy of `evidence.ts` in memory; `src/` is as it was. It uses the standing opinion each club already holds of each man, so there is no second one. That opinion moves the estimate further when staff are weaker, matches fewer and the academy record counts for more, and not at all after 900 senior minutes. It is the same with or without a club and after a reload. What the manager sees does not change.
 
-Strength 12 was fixed and committed from seeds 11-18 before the others were run. It was chosen so that clubs disagree about one man as much as under rules 13 (2.7 points), not for any rate of mistakes. Seeds 1-8 are for continuity and 101-108 had never been used.
+More matches never make a club less sure of what a record says, but they do make the record count for more. So the whole move grows up to 14 matches and shrinks after: at most 4.8 points at 8 matches, 6.5 at 14 and 5.4 at 42 for the weakest staff.
+
+**Kept as a candidate by the review (8290030196): not in the game, and rules 14 is not to be changed in place for it.** Strength 12 was fixed and committed from seeds 11-18 before the others were run. It was chosen so that clubs disagree about one man as much as under rules 13 (2.7 points), not for any rate of mistakes. Seeds 1-8 are for continuity and 101-108 had never been used.
 
 | One club's judgement, same men | Rules 14, seeds 1-8 | Trial, 1-8 | Rules 14, 101-108 | Trial, 101-108 |
 |---|---|---|---|---|

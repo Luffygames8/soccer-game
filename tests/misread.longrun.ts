@@ -27,7 +27,13 @@ test('opinions hold still, better evidence and staff narrow them, and the manage
     line(28);
     const weak = Math.abs(moved(c, 0.35)), strong = Math.abs(moved(c, 0.9));
     expect(strong).toBeLessThan(weak);
-    line(140); expect(Math.abs(moved(c, 0.35))).toBeLessThan(weak);
+    // The whole move grows to 14 matches, as the record comes to count, and shrinks after. Per unit of the record used,
+    // which is how unsure the club is of it, more matches never make it worse.
+    const size = [4, 8, 13, 14, 15, 28, 42, 140].map((n) => { line(n); const m = Math.abs(moved(c, 0.35)); return { m, unsure: m / (n / (n + 11.9)) }; });
+    for (let i = 1; i < size.length; i++) {
+      if (i <= 3) expect(size[i].m).toBeGreaterThan(size[i - 1].m); else expect(size[i].m).toBeLessThan(size[i - 1].m);
+      expect(size[i].unsure).toBeLessThanOrEqual(size[i - 1].unsure + 1e-9);
+    }
     line(28);
     // The same way and by the same amount with a club or without, and after a reload.
     expect(moved(c, 0.5, { ...p, clubId: clubs[0], squad: 'senior' })).toBeCloseTo(moved(c, 0.5));
